@@ -8,60 +8,27 @@
 // lives in src/nwroutine-gallery.js and the import/export UI in
 // src/ui-nwroutine-gallery.js. Human-readable reference: docs/nwroutine.md.
 
+import { listKnownEventTypes } from './routine-handlers.js';
+import { DEFAULT_RENDERER_PARAMS } from './renderer-params.js';
+import { PHENOMENON_PRESETS } from './phenomena/index.js';
+import { validatePhenomenon } from './phenomena/schema.js';
+
 export const NWROUTINE_FORMAT = 'nwroutine';
 export const NWROUTINE_FORMAT_VERSION = '1.0.0';
 
-// Every event type registered by src/routine-handlers/*.js plus the
-// hardcoded fallback switch in RoutinePlayer.executeEvent(). Kept here as a
-// flat allowlist so imported packages can be linted without instantiating
-// the engine. RoutinePlayer.registerHandler() lets consumers add custom
-// types at runtime; such types must be listed explicitly via
-// validateRoutine's `extraAllowedTypes` option rather than silently passing.
-export const KNOWN_EVENT_TYPES = new Set([
-  // core.js
-  'stimulus', 'style', 'mode-transition', 'param', 'lerp', 'calm', 'reset',
-  'stress', 'synapse_kinetics', 'dynamic_weather', 'flow_state',
-  'stroke_lesion', 'pathway_pulse', 'pathway_block', 'tms_distortion',
-  'apply_tms', 'fluid', 'visual_cortex_filter',
-  // neuromodulators.js
-  'serotonin', 'cortisol', 'shake', 'light', 'dopamine', 'endorphin',
-  'glial_cleanup', 'gaba', 'atp_depletion', 'endocannabinoid', 'melatonin',
-  'sleep_deprivation', 'immune_migration', 'immune_surge', 'immune_resolve',
-  'histamine', 'electrical',
-  'mercury', 'heavy_metal', 'cognitive_load', 'myelin_degradation',
-  'heartbeat', 'acetylcholine', 'noradrenaline', 'sensory_overload',
-  'drug_delivery', 'adrenaline',
-  // effects-audio.js
-  'cinematic', 'modulate_speed', 'glitch', 'camera', 'haptic', 'clip',
-  'binaural', 'sound',
-  // narrative-flow.js
-  'circadian_rhythm', 'flashback', 'dmn', 'dmn_to_tpn', 'oxytocin', 'speed',
-  'text', 'cssFilter', 'overlay', 'choice', 'call', 'branch', 'state',
-  'wait', 'signal', 'math', 'visual_cortex_fatigue', 'auditory_hallucination',
-  'neuroplasticity', 'neuroplasticity_decay', 'dendritic_growth',
-  'memory_formation', 'dynamic_topology', 'sync_burst',
-  'spatial_memory_retrieval', 'psychedelic_trip', 'signal_trails',
-  'spatial_memory',
-  // synaptix.js
-  'synaptiXLoad', 'synaptiXBlend', 'injectAIStimulus', 'resonanceBurst',
-  'multi_brain',
-  // biosync.js
-  'neural_pruning', 'neuromodulator', 'environmental_noise',
-  'pupillary_dilation', 'gsr_sync', 'neurotransmitter_depletion',
-  'cognitive_dissonance', 'hrv_sync', 'hypothermia', 'cellular_apoptosis',
-  // training.js
-  'training_start', 'training_checkpoint', 'training_end',
-  // bci.js
-  'bci_connect', 'bci_threshold', 'bci_record',
-  // paint.js
-  'paint_enable', 'paint_disable', 'paint_snapshot',
-  // sonification.js
-  'sonify_enable', 'sonify_disable', 'sonify_preset', 'sonify_param',
-  // reactivity.js
-  'reactivity_map',
-  // fallback switch in routine-player.js
-  'clear_lerps', 'marker', 'pause', 'resume', 'stop',
-]);
+// Every event type RoutinePlayer handles: the built-in handler registry
+// (src/routine-handlers.js, including one type per phenomenon preset), the
+// aliases in src/routine-registry.js, and the integration types the app
+// registers at startup. Derived, so it cannot drift from the engine. Types
+// a host registers beyond those must be passed to validateRoutine's
+// `extraAllowedTypes` option rather than silently passing.
+export const KNOWN_EVENT_TYPES = new Set(listKnownEventTypes());
+
+// Inline `phenomenon` events may only animate params the renderer has.
+const KNOWN_PARAMS = Object.keys(DEFAULT_RENDERER_PARAMS);
+const PHENOMENON_IDS = new Set(PHENOMENON_PRESETS.map((preset) => preset.id));
+
+export { validatePhenomenon };
 
 // Event types that are structurally valid but disallowed in imported
 // community packages by default: they can pause/redirect playback in ways
@@ -203,6 +170,14 @@ export function validateRoutine(routine, options = {}) {
     }
     if (!options.allowSandboxedTypes && SANDBOX_DISALLOWED_TYPES.has(event.type)) {
       errors.push(`routine[${i}].type "${event.type}" is disallowed in imported packages (pass allowSandboxedTypes to override)`);
+    }
+    if (event.type === 'phenomenon') {
+      if (event.envelopes !== undefined) {
+        const result = validatePhenomenon(event, { requireId: false, knownParams: KNOWN_PARAMS });
+        result.errors.forEach((e) => errors.push(`routine[${i}]: ${e}`));
+      } else if (!PHENOMENON_IDS.has(event.id)) {
+        errors.push(`routine[${i}] ("phenomenon") must name a preset in "id" (src/phenomena/presets/) or carry inline "envelopes"`);
+      }
     }
     if (event.type === 'call') {
       if (typeof event.routine !== 'string') {

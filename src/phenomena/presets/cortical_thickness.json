@@ -1,0 +1,17 @@
+{
+  "id": "cortical_thickness",
+  "description": "Cortical thickness modulation: negative intensity thins, positive swells.",
+  "defaults": {
+    "duration": 5
+  },
+  "ease": "sineInOut",
+  "envelopes": [
+    {
+      "param": "corticalThickness",
+      "to": {
+        "base": 0.11,
+        "scale": 0.05
+      }
+    }
+  ]
+}

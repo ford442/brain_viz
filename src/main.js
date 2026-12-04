@@ -26,14 +26,7 @@ import { startMainUpdateLoop } from './main-update-loop.js';
 
 let isInitialized = false;
 
-// intentional verification comment inside init - Neuro-Script Update Cycle active
-// intentional verification comment above init() - Dream Backlog Update Cycle active
 async function init() {
-    // intentional verification comment inside init() - Collaborative Rooms
-    // intentional verification comment inside init() - Adaptive Routines active
-    // intentional verification comment inside init() - Multi-Brain Mode active
-    // intentional verification comment inside init - Eureka Moment Simulation active
-    // intentional verification comment inside init() - Neuro-Script Update Cycle active
     if (isInitialized) return; // Safety: Prevent multiple initializations
     if (!window || !document) return; // Safety guard
     // Safety check for critical DOM elements before proceeding
@@ -61,125 +54,30 @@ async function init() {
         // Safely injected without breaking existing renderer initialization flow.
         const { player, audioReactor } = setupRoutineEngine(renderer, canvas, modeSelector, rendererInfo);
 
-if (player) {
-             console.log('[Routine Engine] RoutinePlayer sequencer initialized successfully.');
-
-             player.registerHandler('parameter_interpolation', (evt) => {
-                 if (evt.targetParam && evt.targetValue !== undefined) {
-                     player.startLerp({
-                         key: evt.targetParam,
-                         value: evt.targetValue,
-                         duration: evt.duration || 1.0,
-                         ease: evt.ease || 'sineInOut'
-                     });
-                 }
-             });
-
-             /**
-              * Procedural Binaural Generation Handler
-              * Translates brainwave targets (alpha, beta, etc.) into smooth interpolations
-              * for beat frequency and filter cutoff parameters in the sonification engine.
-              */
-             player.registerHandler('procedural_binaural', (evt) => {
-                 if (!player.sonificationEngine) return;
-                 const target = evt.target || evt.targetWave || 'alpha';
-                 const duration = evt.duration || 5.0;
-                 let beatFreq = 10;
-                 let filterCutoff = 800;
-                 switch (target) {
-                     case 'delta': beatFreq = 2.0; filterCutoff = 400; break;
-                     case 'theta': beatFreq = 6.0; filterCutoff = 600; break;
-                     case 'alpha': beatFreq = 10.0; filterCutoff = 800; break;
-                     case 'beta':  beatFreq = 20.0; filterCutoff = 1200; break;
-                     case 'gamma': beatFreq = 40.0; filterCutoff = 2000; break;
-                 }
-                 player.startLerp({ key: 'beatFreq', target: 'sonification', value: beatFreq, duration: duration, ease: 'sineInOut' });
-                 player.startLerp({ key: 'filterCutoff', target: 'sonification', value: filterCutoff, duration: duration, ease: 'sineInOut' });
-                 if (evt.message) {
-                     player.executeEvent({ type: 'text', message: evt.message, duration: duration });
-                 }
-             });
-
-             player.registerHandler('focus', (evt) => {
-                 renderer.setParams({ focus: evt.value });
-                 console.log(`[Visual] Focus state updated to ${evt.value}`);
-             });
-
-             player.registerHandler('acetylcholine', (evt) => {
-                 player.startLerp({ key: 'focus', value: 1.0, duration: evt.duration || 3.0 });
-             });
-
-             player.registerHandler('serotonin', (evt) => {
-                 const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-                 const duration = evt.duration || 3.0;
-
-                 // Gradually shift color toward serotonin representation, speed up flow, and activate fluid dynamics
-                 player.startLerp({ key: 'colorShift', value: 0.5 * intensity, duration: 2.0, ease: 'sineInOut' });
-                 player.startLerp({ key: 'flowSpeed', value: 8.0 * intensity, duration: 2.0, ease: 'cubicIn' });
-                 player.startLerp({ key: 'fluidActive', value: 1.5 * intensity, duration: 2.0, ease: 'sineInOut' });
-
-                 // Smoothly fade back after full surge is reached
-                 if (duration > 0) {
-                     const ease = evt.ease || 'sineInOut';
-                     const delay = 2.0; // Wait for the initial surge to complete before fading out
-
-                     player.startLerp({ key: 'colorShift', value: 0.0, duration: duration, ease: ease, delay: delay });
-                     player.startLerp({ key: 'flowSpeed', value: 4.0, duration: duration, ease: 'quadOut', delay: delay });
-                     player.startLerp({ key: 'fluidActive', value: 0.0, duration: duration, ease: ease, delay: delay });
-                 }
-             });
-
-             player.registerHandler('neuro_genesis', (evt) => {
-                 const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-                 const duration = evt.duration || 5.0;
-                 const ease = evt.ease || 'sineInOut';
-
-                 // Slowly increase structural complexity
-                 player.startLerp({ key: 'growth', value: 2.0 * intensity, duration: duration, ease: ease });
-                 player.startLerp({ key: 'synapticDensity', value: 1.8 * intensity, duration: duration, ease: ease });
-
-                 if (evt.message) {
-                     player.executeEvent({ type: 'text', message: evt.message, duration: duration });
-                 }
-             });
-
-             player.registerHandler('oxytocin', (evt) => {
-                 const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-                 const duration = evt.duration || 3.0;
-
-                 // Visualize increased connectivity and soft glowing pathways
-                 player.startLerp({ key: 'synapticDensity', value: 2.0 * intensity, duration: 1.5, ease: 'sineInOut' });
-                 player.startLerp({ key: 'glowIntensity', value: 1.8 * intensity, duration: 1.5, ease: 'sineInOut' });
-                 player.startLerp({ key: 'pathwayWidth', value: 1.5 * intensity, duration: 1.5, ease: 'sineInOut' });
-
-                 // Fade back
-                 if (duration > 0) {
-                     const ease = evt.ease || 'sineInOut';
-                     const delay = 1.5;
-
-                     player.startLerp({ key: 'synapticDensity', value: 1.0, duration: duration, ease: ease, delay: delay });
-                     player.startLerp({ key: 'glowIntensity', value: 1.0, duration: duration, ease: ease, delay: delay });
-                     player.startLerp({ key: 'pathwayWidth', value: 1.0, duration: duration, ease: ease, delay: delay });
-                 }
-             });
-
-             player.registerHandler('camera_coordinates_map', (evt) => {
-                 if (evt.targetRegion && player.cameraRegions.has(evt.targetRegion)) {
-                     player.executeEvent({ type: 'camera', target: evt.targetRegion, duration: evt.duration || 2.0 });
-                 }
-             });
+        if (player) {
+            console.log('[Routine Engine] RoutinePlayer sequencer initialized successfully.');
         } else {
-
-             console.warn('[Routine Engine] RoutinePlayer failed to initialize.');
+            console.warn('[Routine Engine] RoutinePlayer failed to initialize.');
         }
         const paintController = setupPaintIntegration(renderer, canvas, player);
 
         setupLegendPanel();
         const legendPanel = document.getElementById('legend-panel');
         if (legendPanel) {
-            const newEntry = document.createElement('div');
-            newEntry.innerHTML = '<b>1-5</b> : Switch Mode (Organic/Cyber/Connectome/Heatmap/SynaptiX)<br><b>M</b> : Memory Fragmentation<br><b>S</b> : Frontal Tour (Spline)<br><b>D</b> : Dynamic Topology Shift<br><b>X</b> : SynaptiX Mode<br><b>6/7/8</b> : Training Demo (Calm Focus/Panic Recovery/Flow Sustain)';
-            legendPanel.appendChild(newEntry);
+            // Hotkeys whose mini-routine is defined in src/mini-routines/part3.js.
+            const HOTKEY_LEGEND = [
+                ['1-5', 'Switch Mode (Organic/Cyber/Connectome/Heatmap/SynaptiX)'],
+                ['6/7/8', 'Training Demo (Calm Focus/Panic Recovery/Flow Sustain)'],
+                ['M', 'Memory Fragmentation'], ['S', 'Frontal Tour (Spline)'], ['D', 'Dynamic Topology Shift'],
+                ['E', 'Visual Cortex Processing'], ['G', 'Procedural Binaural Generation'],
+                ['L', 'Cognitive Load'], ['I', 'Neuro-Inflammation'], ['B', 'Biofeedback Adaptive Audio'],
+                ['e', 'Endorphin Rush'], ['Y', 'Cortisol Surge'], ['4', 'Serotonin Surge'],
+                ['k', 'Long-Term Potentiation'], ['c', 'Cellular Senescence'], ['b', 'Collaborative Brain Storming'],
+                ['U', 'Eureka Moment'], ['X', 'SynaptiX Showcase'], ['m', 'Cellular Memory'],
+            ];
+            const entry = document.createElement('div');
+            entry.innerHTML = HOTKEY_LEGEND.map(([key, label]) => `<b>${key}</b> : ${label}`).join('<br>');
+            legendPanel.appendChild(entry);
         }
 
         if (player) {
@@ -232,226 +130,12 @@ if (player) {
         const directorLabels = initDirectorTools(renderer, player);
 
 
-        const cogLegendPanel = document.getElementById('legend-panel');
-        if (cogLegendPanel) {
-            const newEntry = document.createElement('div');
-            newEntry.innerHTML = '<b>L</b> : Trigger Cognitive Load Simulation';
-            cogLegendPanel.appendChild(newEntry);
-        }
-
-
-        const cogLegendPanelInflam = document.getElementById('legend-panel');
-        if (cogLegendPanelInflam) {
-            const newEntry = document.createElement('div');
-            newEntry.innerHTML = '<b>I</b> : Trigger Neuro-Inflammation Simulation';
-            cogLegendPanelInflam.appendChild(newEntry);
-        }
-
-        const cogLegendPanelBio = document.getElementById('legend-panel');
-        if (cogLegendPanelBio) {
-            const newEntry = document.createElement('div');
-            newEntry.innerHTML = '<b>B</b> : Trigger Biofeedback Adaptive Audio';
-            cogLegendPanelBio.appendChild(newEntry);
-        }
-
-        const cogLegendPanelBinaural = document.getElementById('legend-panel');
-        if (cogLegendPanelBinaural) {
-            const newEntry = document.createElement('div');
-            newEntry.innerHTML = '<b>G</b> : Trigger Procedural Binaural Generation';
-            cogLegendPanelBinaural.appendChild(newEntry);
-        }
-
-        const cogLegendPanelEndorphin = document.getElementById('legend-panel');
-        if (cogLegendPanelEndorphin) {
-            const newEntry = document.createElement('div');
-            newEntry.innerHTML = '<b>e</b> : Trigger Endorphin Rush Simulation';
-            cogLegendPanelEndorphin.appendChild(newEntry);
-        }
-
-        const cogLegendPanelCortisol = document.getElementById('legend-panel');
-        if (cogLegendPanelCortisol) {
-            const newEntry = document.createElement('div');
-            newEntry.innerHTML = '<b>Y</b> : Trigger Cortisol Simulation';
-            cogLegendPanelCortisol.appendChild(newEntry);
-        }
-
-        const cogLegendPanelAdaptive = document.getElementById('legend-panel');
-        if (cogLegendPanelAdaptive) {
-            const newEntry = document.createElement('div');
-            newEntry.innerHTML = '<b>E</b> : Trigger Adaptive Emotion Routine (Live Input Bus Branching)';
-            cogLegendPanelAdaptive.appendChild(newEntry);
-
-            const newEntryEureka = document.createElement('div');
-            newEntryEureka.innerHTML = '<b>U</b> : Trigger Eureka Moment Simulation';
-            cogLegendPanelAdaptive.appendChild(newEntryEureka);
-        }
-
-        const cogLegendPanelSerotonin = document.getElementById('legend-panel');
-        if (cogLegendPanelSerotonin) {
-            const newEntry = document.createElement('div');
-            newEntry.innerHTML = '<b>4</b> : Trigger Serotonin Surge Simulation';
-            cogLegendPanelSerotonin.appendChild(newEntry);
-        }
-
-
-        const cogLegendPanelLTP = document.getElementById('legend-panel');
-        if (cogLegendPanelLTP) {
-            const newEntry = document.createElement('div');
-            newEntry.innerHTML = '<b>k</b> : Trigger Long-Term Potentiation Simulation';
-            cogLegendPanelLTP.appendChild(newEntry);
-        }
-
-        const cogLegendPanelSenescence = document.getElementById('legend-panel');
-        if (cogLegendPanelSenescence) {
-            const newEntry = document.createElement('div');
-            newEntry.innerHTML = '<b>c</b> : Trigger Cellular Senescence Simulation';
-            cogLegendPanelSenescence.appendChild(newEntry);
-        }
-
-        const cogLegendPanelBrainStorming = document.getElementById('legend-panel');
-        if (cogLegendPanelBrainStorming) {
-            const newEntry = document.createElement('div');
-            newEntry.innerHTML = '<b>b</b> : Trigger Collaborative Brain Storming';
-            cogLegendPanelBrainStorming.appendChild(newEntry);
-        }
-
-
-        const cogLegendPanelEureka = document.getElementById('legend-panel');
-        if (cogLegendPanelEureka) {
-            const newEntry = document.createElement('div');
-            newEntry.innerHTML = '<b>U</b> : Trigger Eureka Moment';
-            cogLegendPanelEureka.appendChild(newEntry);
-        }
-
-const cogLegendPanelReward = document.getElementById('legend-panel');
-        if (cogLegendPanelReward) {
-            const newEntry = document.createElement('div');
-            newEntry.innerHTML = '<b>X</b> : Trigger Reward Interaction';
-            cogLegendPanelReward.appendChild(newEntry);
-        }
-
-
-        const cogLegendPanelCellularMemory = document.getElementById('legend-panel');
-        if (cogLegendPanelCellularMemory) {
-            const newEntry = document.createElement('div');
-            newEntry.innerHTML = '<b>m</b> : Trigger Cellular Memory Simulation';
-            cogLegendPanelCellularMemory.appendChild(newEntry);
-        }
-
-        // Global hook for external data sonification (satisfies manual testing and integration points)
-
-        player.registerHandler('eureka_moment', (evt) => {
-            const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-            const duration = evt.duration || 5.0;
-            const ease = evt.ease || 'sineInOut';
-
-            player.executeEvent({ type: 'brainwave_resonance', band: 'gamma', intensity: intensity * 1.5, duration: duration });
-
-            player.startLerp({ key: 'sparkle', value: 2.0 * intensity, duration: duration, ease: ease });
-            player.startLerp({ key: 'synapticDensity', value: 1.5 * intensity, duration: duration, ease: ease });
-
-            if (evt.message) {
-                player.executeEvent({ type: 'text', message: evt.message, duration: duration });
-            }
-        });
-
-        player.registerHandler('reward_interaction', (evt) => {
-            const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-            const duration = evt.duration || 5.0;
-            const ease = evt.ease || 'sineInOut';
-
-            player.executeEvent({
-                type: 'pathway_pulse',
-                pathway: 'mesocorticolimbic-dopamine',
-                duration: duration,
-                intensity: intensity * 2.0
-            });
-            player.startLerp({ key: 'dopamineTrails', value: 1.5 * intensity, duration: duration, ease: ease });
-            player.startLerp({ key: 'sparkle', value: 2.0 * intensity, duration: duration, ease: ease });
-
-            if (evt.message) {
-                player.executeEvent({ type: 'text', message: evt.message, duration: duration });
-            }
-        });
-
-
-        player.registerHandler('eureka_moment', (evt) => {
-            const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-            const duration = evt.duration || 5.0;
-            const ease = evt.ease || 'sineInOut';
-
-            // Brainwave synchronization to gamma state
-            player.executeEvent({ type: 'brainwave_resonance', band: 'gamma', intensity: intensity * 1.5, duration: duration });
-
-            // Spike sparkle and synaptic density for structural 'aha' visualization
-            player.startLerp({ key: 'sparkle', value: 2.5 * intensity, duration: duration, ease: ease });
-            player.startLerp({ key: 'synapticDensity', value: 2.0 * intensity, duration: duration, ease: ease });
-
-            if (evt.message) {
-                player.executeEvent({ type: 'text', message: evt.message, duration: duration });
-            }
-        });
-
-        player.registerHandler('cellular_memory', (evt) => {
-            const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-            const duration = evt.duration || 5.0;
-            const ease = evt.ease || 'sineInOut';
-
-            player.startLerp({ key: 'sparkle', value: 1.5 * intensity, duration: duration, ease: ease });
-            player.startLerp({ key: 'flowSpeed', value: 2.0 * intensity, duration: duration, ease: ease });
-
-            if (evt.message) {
-                player.executeEvent({ type: 'text', message: evt.message, duration: duration });
-            }
-        });
-
-        player.registerHandler('long_term_potentiation', (evt) => {
-            const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-            const duration = evt.duration || 5.0;
-            const ease = evt.ease || 'sineInOut';
-
-            player.startLerp({ key: 'pathwayWidth', value: 1.5 * intensity, duration: duration, ease: ease });
-            player.startLerp({ key: 'synapticDensity', value: 2.0 * intensity, duration: duration, ease: ease });
-
-            if (evt.message) {
-                player.executeEvent({ type: 'text', message: evt.message, duration: duration });
-            }
-        });
-
+        // Global hook for external data sonification.
         window.triggerExternalData = (feedType = 'stock_market') => {
             if (player) {
                 player.executeEvent({ type: 'external_data', feedType: feedType, duration: 10.0 });
             }
         };
-
-        window.addEventListener('keydown', (e) => {
-            if (e.key === 'i' || e.key === 'I') {
-                if (player) {
-                    player.loadRoutine([
-                        { time: 0, type: 'text', message: 'Neuro-inflammation', duration: 2 },
-                        { time: 0, type: 'neuro_inflammation', target: 'frontal', intensity: 1.2, duration: 4 },
-                        { time: 5, type: 'glial_cleanup', duration: 3 },
-                    ]);
-                    player.play();
-                }
-            }
-        });
-
-        window.addEventListener('keydown', (e) => {
-            if (e.key === 'b' || e.key === 'B') {
-                if (player) {
-                    player.executeEvent({ type: 'biofeedback_audio', intensity: 1.5, duration: 3.0 });
-                }
-            }
-        });
-
-window.addEventListener('keydown', (e) => {
-            if (e.key === 'l' || e.key === 'L') {
-                if (player) {
-                    player.executeEvent({ type: 'cognitive_load', value: 1.0, duration: 2.0 });
-                }
-            }
-        });
 
         startMainUpdateLoop(renderer
 , player, inputs, labels, tensorPlayer, synaptixEngine,
@@ -475,44 +159,3 @@ window.addEventListener('keydown', (e) => {
 }
 
 init();
-
-import { MINI_ROUTINES } from './mini-routines.js';
-import { generateNarrativeRoutine } from './narrative-generator.js';
-
-MINI_ROUTINES['A'] = generateNarrativeRoutine('Anxiety Spike', false);
-
-MINI_ROUTINES['e'] = [{ time: 0, type: 'endorphin', intensity: 1.5, duration: 4.0, message: 'Endorphin Release: Stress Suppressed, Harmonic Sync Increased' }];
-MINI_ROUTINES['4'] = [{ time: 0, type: 'text', message: 'Serotonin Surge', duration: 2.0 }, { time: 0, type: 'serotonin', intensity: 1.5, duration: 5.0 }];
-MINI_ROUTINES['c'] = [{ time: 0, type: 'text', message: 'Cellular Senescence', duration: 2.0 }, { time: 0, type: 'cellular_senescence', intensity: 1.5, duration: 5.0 }];
-MINI_ROUTINES['p'] = [{ time: 0, type: 'parameter_interpolation', targetParam: 'sparkle', targetValue: 1.0, duration: 2.0, ease: 'sineInOut' }];
-MINI_ROUTINES['>'] = [{ time: 0, type: 'text', message: 'Gamma Waves', duration: 2.0 }, { time: 0, type: 'binaural', targetBrainwave: 'gamma', duration: 10.0 }, { time: 2.0, type: 'text', message: 'Easing to Alpha', duration: 2.0 }, { time: 2.0, type: 'binaural', targetBrainwave: 'alpha', duration: 8.0, transitionDuration: 2.0 }];
-MINI_ROUTINES['Q'] = [{ time: 0, type: 'acetylcholine', duration: 4.0 }];
-MINI_ROUTINES['O'] = [{ time: 0, type: 'text', message: 'Oxytocin Release', duration: 2.0 }, { time: 0, type: 'oxytocin', intensity: 1.5, duration: 5.0 }];
-MINI_ROUTINES['N'] = [{ time: 0, type: 'text', message: 'Neuroplasticity Triggered', duration: 2.0 }, { time: 0, type: 'neuroplasticity', intensity: 1.5, duration: 5.0 }];
-MINI_ROUTINES['W'] = [{ time: 0, type: 'text', message: 'Web Traffic Sync', duration: 2.0 }, { time: 0, type: 'web_traffic', intensity: 1.5, duration: 5.0 }];
-MINI_ROUTINES['j'] = [{ time: 0, type: 'text', message: 'Melatonin Release', duration: 2.0 }, { time: 0, type: 'melatonin', intensity: 1.0, duration: 5.0 }];
-MINI_ROUTINES['z'] = [{ time: 0, type: 'text', message: 'Neuro-Genesis: Structural Complexity', duration: 2.0 }, { time: 0, type: 'neuro_genesis', intensity: 1.5, duration: 8.0 }];
-
-MINI_ROUTINES['k'] = [{ time: 0, type: 'text', message: 'Long-Term Potentiation Activated', duration: 2.0 }, { time: 0, type: 'long_term_potentiation', intensity: 1.5, duration: 5.0 }];
-MINI_ROUTINES['Y'] = [{ time: 0, type: 'text', message: 'Cortisol Surge Detected', duration: 2.0 }, { time: 0, type: 'cortisol', intensity: 1.5, duration: 5.0 }];
-
-MINI_ROUTINES['v'] = [{ time: 0, type: 'text', message: 'Environmental Turbulence', duration: 2.0 }, { time: 0, type: 'environmental_turbulence', intensity: 1.5, duration: 5.0 }]; // Neuro-Script Implementation Cycle extension
-MINI_ROUTINES['b'] = [{ time: 0, type: 'text', message: 'Collaborative Brain Storming', duration: 2.0 }, { time: 0, type: 'collaborative_brain_storming', intensity: 1.5, duration: 5.0 }];
-MINI_ROUTINES['m'] = [{ time: 0, type: 'text', message: 'Cellular Memory Simulation', duration: 2.0 }, { time: 0, type: 'cellular_memory', intensity: 1.5, duration: 5.0 }];
-MINI_ROUTINES['X'] = [{ time: 0, type: 'text', message: 'Reward Interaction Triggered', duration: 2.0 }, { time: 0, type: 'reward_interaction', intensity: 1.5, duration: 5.0 }];
-MINI_ROUTINES['U'] = [{ time: 0, type: 'text', message: 'Eureka Moment Triggered', duration: 2.0 }, { time: 0, type: 'eureka_moment', intensity: 1.5, duration: 5.0 }];
-
-MINI_ROUTINES['L'] = [{ time: 0, type: 'text', message: 'Cognitive Load Active', duration: 2.0 }, { time: 0, type: 'cognitive_load', intensity: 1.5, duration: 5.0 }];
-MINI_ROUTINES[':'] = [{ time: 0, type: 'text', message: 'Sleep Spindles Burst', duration: 2.0 }, { time: 0, type: 'sleep_spindles', intensity: 1.5, duration: 4.0 }];
-MINI_ROUTINES['/'] = [
-    { time: 0, type: 'text', message: 'Spatial Audio Mapping (Left)', duration: 2.0 },
-    { time: 0, type: 'spatial_audio_mapping', pan: -1.0, intensity: 2.0, duration: 2.0 },
-    { time: 2, type: 'text', message: 'Spatial Audio Mapping (Right)', duration: 2.0 },
-    { time: 2, type: 'spatial_audio_mapping', pan: 1.0, intensity: 2.0, duration: 2.0 },
-    { time: 4, type: 'text', message: 'Spatial Audio Mapping (Center)', duration: 2.0 },
-    { time: 4, type: 'spatial_audio_mapping', pan: 0.0, intensity: 1.5, duration: 2.0 }
-];
-
-export { MINI_ROUTINES };
-
-// Main loop and init flow integration verified.

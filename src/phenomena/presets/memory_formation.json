@@ -1,0 +1,29 @@
+{
+  "id": "memory_formation",
+  "description": "[Phase 19] Memory formation: sparkle, growth and faster flow.",
+  "defaults": {
+    "intensity": 2.0,
+    "duration": 5
+  },
+  "ease": "sineInOut",
+  "envelopes": [
+    {
+      "param": "sparkle",
+      "to": {
+        "scale": 1.0
+      }
+    },
+    {
+      "param": "growth",
+      "to": {
+        "scale": 1.5
+      }
+    },
+    {
+      "param": "flowSpeed",
+      "to": {
+        "scale": 5.0
+      }
+    }
+  ]
+}

@@ -1,13 +1,16 @@
+// @ts-check
+// [Neuro-Weaver] Core routine events: stimulus, params, lerps, style, TMS,
+// lesions, pathways. Pure "lerp these params" effects are phenomenon presets
+// (src/phenomena/presets/), not handlers.
+import { withDefaults, emitText, resolveTarget } from './helpers.js';
 
+/**
+ * @param {import('../routine-registry.js').HandlerRegistry} handlers
+ * @param {any} player
+ */
 export function registerCoreHandlers(handlers, player) {
     handlers.set('stimulus', (evt) => {
-        let coords = [0,0,0];
-        if (typeof evt.target === 'string' && player.regions[evt.target]) {
-            coords = player.regions[evt.target];
-        } else if (Array.isArray(evt.target)) {
-            coords = evt.target;
-        }
-
+        const coords = resolveTarget(player, evt.target);
         const intensity = evt.intensity || 1.0;
         const duration = evt.duration || 0.0;
         player.renderer.injectStimulus(coords[0], coords[1], coords[2], intensity, duration);
@@ -44,12 +47,27 @@ export function registerCoreHandlers(handlers, player) {
         player.startLerp(evt);
     });
 
-    // Calm State
+    // `lerp` with targetParam/targetValue field names (kept for existing routines).
+    handlers.set('parameter_interpolation', (evt) => {
+        if (evt.targetParam && evt.targetValue !== undefined) {
+            player.startLerp({
+                key: evt.targetParam,
+                value: evt.targetValue,
+                duration: evt.duration || 1.0,
+                ease: evt.ease || 'sineInOut'
+            });
+        }
+    });
+
+    // [Phase 7] Depth-of-field focus distance (instant).
+    handlers.set('focus', (evt) => {
+        player.renderer.setParams({ focus: evt.value });
+    });
+
     handlers.set('calm', () => {
         player.renderer.calmState();
     });
 
-    // Reset Activity
     handlers.set('reset', () => {
         player.renderer.resetActivity();
     });
@@ -58,97 +76,40 @@ export function registerCoreHandlers(handlers, player) {
     handlers.set('stress', (evt) => {
         const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
         if (evt.duration) {
-            player.startLerp({
-                key: 'stress',
-                value: intensity,
-                duration: evt.duration,
-                ease: evt.ease || 'linear'
-            });
+            player.startLerp({ key: 'stress', value: intensity, duration: evt.duration, ease: evt.ease || 'linear' });
         } else {
             player.renderer.setParams({ stress: intensity });
         }
     });
 
-    // [Phase 6] Procedural Volumetric Fluid Dynamics
-
-    // [Phase 17] TMS Spatial Distortions
-    const tmsHandler = (evt) => {
-        let coords = [0, 0, 0];
-        if (typeof evt.target === 'string' && player.regions[evt.target]) {
-            coords = player.regions[evt.target];
-        } else if (Array.isArray(evt.target)) {
-            coords = evt.target;
-        }
-
+    // [Phase 17] TMS Spatial Distortions (alias: apply_tms)
+    handlers.set('tms_distortion', (evt) => {
+        const coords = resolveTarget(player, evt.target);
         const intensity = evt.intensity !== undefined ? evt.intensity : 1.2;
         const radius = evt.radius !== undefined ? evt.radius : 0.28;
-        const duration = evt.duration !== undefined ? evt.duration * 1000 : 650; // duration is in ms for renderer
-
-        player.renderer.triggerTMS(coords, intensity, radius, duration);
-    };
-    // [Phase 2.5] Synaptic Binding Kinetics
-    handlers.set('synapse_kinetics', (evt) => {
-        const duration = evt.duration || 2.0;
-        const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-        const ease = evt.ease || 'quadOut';
-
-        // Modulate sparkle for particle effect and saturation for kinetic energy
-        player.startLerp({ key: 'sparkle', value: intensity * 1.5, duration: duration, ease: ease });
-        player.startLerp({ key: 'pulseSaturation', value: 1.0 + (intensity * 0.5), duration: duration, ease: ease });
-
-        if (evt.message) {
-            player.executeEvent({ type: 'text', message: evt.message, duration: duration });
-        }
+        const durationMs = evt.duration !== undefined ? evt.duration * 1000 : 650; // renderer takes ms
+        player.renderer.triggerTMS(coords, intensity, radius, durationMs);
     });
 
     handlers.set('dynamic_weather', (evt) => {
-        const duration = evt.duration || 5.0;
-        const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-        const ease = evt.ease || 'sineInOut';
-
-        player.startLerp({ key: 'fogDensity', value: 0.1 * intensity, duration: duration, ease: ease });
-        player.startLerp({ key: 'dirIntensity', value: 0.2 + (0.5 * (1.0 / intensity)), duration: duration, ease: ease });
-        player.startLerp({ key: 'ambientLight', value: 0.05 + (0.1 * (1.0 / intensity)), duration: duration, ease: ease });
-
-        if (evt.message) {
-            player.executeEvent({ type: 'text', message: evt.message, duration: duration });
-        }
+        const { intensity, duration, ease } = withDefaults(evt, { duration: 5.0, ease: 'sineInOut' });
+        player.startLerp({ key: 'fogDensity', value: 0.1 * intensity, duration, ease });
+        player.startLerp({ key: 'dirIntensity', value: 0.2 + (0.5 * (1.0 / intensity)), duration, ease });
+        player.startLerp({ key: 'ambientLight', value: 0.05 + (0.1 * (1.0 / intensity)), duration, ease });
+        emitText(player, evt, duration);
     });
-
-    handlers.set('flow_state', (evt) => {
-        const duration = evt.duration || 3.0;
-        const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-        const ease = evt.ease || 'sineInOut';
-
-        // Glowing harmonic waves
-        player.startLerp({ key: 'sparkle', value: intensity * 1.8, duration: duration, ease: ease });
-        player.startLerp({ key: 'flowSpeed', value: 2.0 + (intensity * 8.0), duration: duration, ease: ease });
-        player.startLerp({ key: 'amplitude', value: 0.8 + (intensity * 1.2), duration: duration, ease: ease });
-        player.startLerp({ key: 'frequency', value: 1.0 + (intensity * 3.0), duration: duration, ease: ease });
-
-        if (evt.message) {
-            player.executeEvent({ type: 'text', message: evt.message, duration: duration });
-        }
-    });
-
 
     handlers.set('stroke_lesion', (evt) => {
-        let coords = [0, 0, 0];
-        if (typeof evt.target === 'string' && player.regions[evt.target]) {
-            coords = player.regions[evt.target];
-        } else if (Array.isArray(evt.target)) {
-            coords = evt.target;
-        } else if (evt.target?.pathway && evt.target?.edge) {
+        let coords = resolveTarget(player, evt.target);
+        if (evt.target?.pathway && evt.target?.edge) {
             const edge = player.renderer.getPathwayState?.().edges.find((candidate) => candidate.id === evt.target.edge);
             if (edge?.selections?.length) coords = edge.selections[0].samplePosition;
         }
-
         const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
         const radius = evt.radius !== undefined ? evt.radius : 0.5;
         const duration = evt.duration || 5.0;
-
         player.renderer.triggerLesion(coords, radius);
-        player.startLerp({ key: 'lesionActive', value: intensity, duration: duration, ease: 'quadOut' });
+        player.startLerp({ key: 'lesionActive', value: intensity, duration, ease: 'quadOut' });
     });
 
     handlers.set('pathway_pulse', (evt) => {
@@ -166,93 +127,47 @@ export function registerCoreHandlers(handlers, player) {
         }
     });
 
-    handlers.set('tms_distortion', tmsHandler);
-    handlers.set('apply_tms', tmsHandler);
-
+    // [Phase 6] Procedural Volumetric Fluid Dynamics
     handlers.set('fluid', (evt) => {
         const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
         if (evt.duration) {
-            player.startLerp({
-                key: 'fluidActive',
-                value: intensity,
-                duration: evt.duration,
-                ease: evt.ease || 'linear'
-            });
+            player.startLerp({ key: 'fluidActive', value: intensity, duration: evt.duration, ease: evt.ease || 'linear' });
         } else {
             player.renderer.setParams({ fluidActive: intensity });
         }
     });
 
-    // Memory Fragmentation Simulation
+    // Memory Fragmentation: cumulative distortion (aberration, grain, shake
+    // build up across events; flow slows) plus a glitch. `value` is the step.
     handlers.set('memory_fragmentation', (evt) => {
-        const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-        const duration = evt.duration || 2.0;
-        const ease = evt.ease || 'sineInOut';
-
-        player.startLerp({ key: 'sparkle', value: 2.0 * intensity, duration: duration, ease: ease });
-        player.startLerp({ key: 'flowSpeed', value: 8.0 * intensity, duration: duration, ease: ease });
-        player.startLerp({ key: 'shake', value: 0.2 * intensity, duration: duration, ease: ease });
-        player.startLerp({ key: 'ambientLight', value: 0.1 * intensity, duration: duration, ease: ease });
-
-        if (evt.message) {
-            player.executeEvent({ type: 'text', message: evt.message, duration: duration });
-        }
-    });
-
-    // [Phase 2] Serotonin Color Shift & Fluid Sim
-
-    handlers.set('visual_cortex_filter', (evt) => {
-        const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-        const duration = evt.duration || 2.0;
-        const ease = evt.ease || 'sineInOut';
-
-        player.startLerp({ key: 'edgeDetection', value: intensity, duration: duration, ease: ease });
-
-        if (evt.message) {
-            player.executeEvent({ type: 'text', message: evt.message, duration: duration });
-        }
+        const p = player.renderer.params;
+        if (!p) return;
+        player.renderer.setParams({
+            aberration: (p.aberration || 0) + (evt.value || 0.5),
+            grain: (p.grain || 0) + (evt.value || 0.5),
+            shake: (p.shake || 0) + (evt.value || 0.2),
+            flowSpeed: Math.max(0.1, (p.flowSpeed || 4.0) - (evt.value || 2.0)),
+        });
+        player.executeEvent({ type: 'glitch', duration: evt.duration || 1.0, intensity: evt.value || 0.8 });
+        emitText(player, evt, evt.duration || 2.0);
     });
 
     handlers.set('brainwave_resonance', (evt) => {
         const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
         const duration = evt.duration || 1.5;
-        const band = evt.band || 'alpha';
-
-        let flowSpeed = 4.0;
-        let amplitude = 1.0;
-        let colorShift = 0.0;
-
-        switch (band) {
-            case 'delta':
-                flowSpeed = 1.0 * intensity;
-                amplitude = 2.0 * intensity;
-                colorShift = 0.8 * intensity;
-                break;
-            case 'theta':
-                flowSpeed = 2.0 * intensity;
-                amplitude = 1.5 * intensity;
-                colorShift = 0.6 * intensity;
-                break;
-            case 'alpha':
-                flowSpeed = 4.0 * intensity;
-                amplitude = 1.0 * intensity;
-                colorShift = 0.4 * intensity;
-                break;
-            case 'beta':
-                flowSpeed = 8.0 * intensity;
-                amplitude = 0.8 * intensity;
-                colorShift = 0.2 * intensity;
-                break;
-            case 'gamma':
-                flowSpeed = 16.0 * intensity;
-                amplitude = 0.5 * intensity;
-                colorShift = 0.0 * intensity;
-                break;
-        }
-
-        player.startLerp({ key: 'flowSpeed', value: flowSpeed, duration: duration, ease: 'sineInOut' });
-        player.startLerp({ key: 'amplitude', value: amplitude, duration: duration, ease: 'sineInOut' });
-        player.startLerp({ key: 'colorShift', value: colorShift, duration: duration, ease: 'sineInOut' });
+        // band → [flowSpeed, amplitude, colorShift] at intensity 1
+        const BANDS = {
+            delta: [1.0, 2.0, 0.8],
+            theta: [2.0, 1.5, 0.6],
+            alpha: [4.0, 1.0, 0.4],
+            beta: [8.0, 0.8, 0.2],
+            gamma: [16.0, 0.5, 0.0],
+        };
+        const band = BANDS[evt.band || 'alpha'];
+        // An unknown band keeps the unscaled baseline (4.0, 1.0, 0.0).
+        const [flow, amp, color] = band ? band.map((v) => v * intensity) : [4.0, 1.0, 0.0];
+        player.startLerp({ key: 'flowSpeed', value: flow, duration, ease: 'sineInOut' });
+        player.startLerp({ key: 'amplitude', value: amp, duration, ease: 'sineInOut' });
+        player.startLerp({ key: 'colorShift', value: color, duration, ease: 'sineInOut' });
     });
-
 }

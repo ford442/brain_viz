@@ -1,0 +1,22 @@
+{
+  "id": "cognitive_dissonance",
+  "description": "Cognitive dissonance: shake and stress (\u00a73.3 criticality).",
+  "defaults": {
+    "duration": 5
+  },
+  "ease": "sineInOut",
+  "envelopes": [
+    {
+      "param": "shake",
+      "to": {
+        "scale": 0.1
+      }
+    },
+    {
+      "param": "stress",
+      "to": {
+        "scale": 0.5
+      }
+    }
+  ]
+}

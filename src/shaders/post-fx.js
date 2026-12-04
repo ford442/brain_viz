@@ -1,6 +1,8 @@
 // src/shaders/post-fx.js
 // [Neuro-Weaver] Full-screen post-processing shaders (chromatic aberration,
-// film grain, focus/DoF, vignette).
+// film grain, focus/DoF, bloom, and the routine-driven screen effects:
+// edgeDetection (Sobel edges), psychedelic (hue rotation), visualFatigue
+// (desaturate, soften, dim)).
 // Split out of the former monolithic shaders.js.
 
 // [Phase 7] Post-Processing Shaders
@@ -24,6 +26,15 @@ ${UNIFORMS_STRUCT_WGSL}
 @group(0) @binding(1) var tDiffuse: texture_2d<f32>;
 @group(0) @binding(2) var sDiffuse: sampler;
 @group(0) @binding(3) var tDepth: texture_depth_2d;
+
+const LUMA = vec3<f32>(0.299, 0.587, 0.114);
+
+// Rotate a colour's hue by angle radians around the grey axis.
+fn hueRotate(c: vec3<f32>, angle: f32) -> vec3<f32> {
+    let k = vec3<f32>(0.57735027);
+    let cosA = cos(angle);
+    return c * cosA + cross(k, c) * sin(angle) + k * dot(k, c) * (1.0 - cosA);
+}
 
 @fragment
 fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
@@ -96,6 +107,45 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
             let depthFade = clamp(1.0 - coc * 0.4, 0.45, 1.0);
             color += (bloom / max(0.0001, bloomWeight)) * 0.42 * depthFade;
         }
+    }
+
+    let texelSize = 1.0 / vec2<f32>(textureDimensions(tDiffuse));
+
+    // [Neuro-Weaver] Visual cortex filter: Sobel luminance edges, tinted cyan.
+    if (uniforms.edgeDetection > 0.0) {
+        var gx = 0.0;
+        var gy = 0.0;
+        for (var i = -1; i <= 1; i++) {
+            for (var j = -1; j <= 1; j++) {
+                let l = dot(textureSample(tDiffuse, sDiffuse, uv + vec2<f32>(f32(i), f32(j)) * texelSize).rgb, LUMA);
+                gx += l * f32(i) * select(1.0, 2.0, j == 0);
+                gy += l * f32(j) * select(1.0, 2.0, i == 0);
+            }
+        }
+        let edge = clamp(length(vec2<f32>(gx, gy)) * 2.0, 0.0, 1.0);
+        let edgeColor = mix(color * 0.25, vec3<f32>(0.55, 0.95, 1.0), edge);
+        color = mix(color, edgeColor, clamp(uniforms.edgeDetection, 0.0, 1.0));
+    }
+
+    // [Neuro-Weaver] Visual cortex fatigue: desaturate, soften, dim the rim.
+    if (uniforms.visualFatigue > 0.0) {
+        let f = clamp(uniforms.visualFatigue, 0.0, 1.0);
+        let r = texelSize * (1.5 + 3.0 * f);
+        let soft = (textureSample(tDiffuse, sDiffuse, uv + vec2<f32>(r.x, r.y)).rgb
+            + textureSample(tDiffuse, sDiffuse, uv + vec2<f32>(-r.x, r.y)).rgb
+            + textureSample(tDiffuse, sDiffuse, uv + vec2<f32>(r.x, -r.y)).rgb
+            + textureSample(tDiffuse, sDiffuse, uv - r).rgb) * 0.25;
+        color = mix(color, soft, f * 0.6);
+        color = mix(color, vec3<f32>(dot(color, LUMA)), f * 0.75);
+        color *= (1.0 - 0.3 * f) * (1.0 - 0.6 * f * smoothstep(0.3, 0.8, dist));
+    }
+
+    // [Neuro-Weaver] Psychedelic: hue cycles over time and radius, saturation up.
+    if (uniforms.psychedelic > 0.0) {
+        let p = clamp(uniforms.psychedelic, 0.0, 2.0);
+        let rotated = hueRotate(color, p * (uniforms.time * 1.5 + dist * 6.0));
+        let vivid = mix(vec3<f32>(dot(rotated, LUMA)), rotated, 1.0 + 0.6 * p);
+        color = mix(color, max(vivid, vec3<f32>(0.0)), min(p, 1.0));
     }
 
     // Film Grain

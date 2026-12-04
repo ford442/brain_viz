@@ -1,0 +1,22 @@
+{
+  "id": "cellular_memory",
+  "description": "Cellular memory: sparkle with slowed flow.",
+  "defaults": {
+    "duration": 5
+  },
+  "ease": "sineInOut",
+  "envelopes": [
+    {
+      "param": "sparkle",
+      "to": {
+        "scale": 1.5
+      }
+    },
+    {
+      "param": "flowSpeed",
+      "to": {
+        "scale": 2.0
+      }
+    }
+  ]
+}

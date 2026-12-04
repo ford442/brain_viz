@@ -1,0 +1,40 @@
+{
+  "id": "endocannabinoid",
+  "description": "[Phase 5] Endocannabinoids: stress/shake suppressed, moderate flow, warm shift.",
+  "defaults": {
+    "duration": 5
+  },
+  "envelopes": [
+    {
+      "param": "stress",
+      "to": 0.0,
+      "attack": 0
+    },
+    {
+      "param": "shake",
+      "to": 0.0,
+      "attack": 0
+    },
+    {
+      "param": "flowSpeed",
+      "to": {
+        "scale": 6.0
+      },
+      "ease": "sineOut"
+    },
+    {
+      "param": "amplitude",
+      "to": {
+        "scale": 0.8
+      },
+      "ease": "sineOut"
+    },
+    {
+      "param": "colorShift",
+      "to": {
+        "scale": 0.3
+      },
+      "ease": "sineOut"
+    }
+  ]
+}

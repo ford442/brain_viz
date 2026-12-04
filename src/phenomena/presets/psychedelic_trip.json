@@ -1,0 +1,31 @@
+{
+  "id": "psychedelic_trip",
+  "description": "Psychedelic trip: hue rotation, chromatic aberration, faster flow. Intensity 0 returns to baseline.",
+  "defaults": {
+    "duration": 1
+  },
+  "envelopes": [
+    {
+      "param": "psychedelic",
+      "to": {
+        "scale": 1.0
+      },
+      "ease": "sineInOut"
+    },
+    {
+      "param": "aberration",
+      "to": {
+        "scale": 2.0
+      },
+      "ease": "sineInOut"
+    },
+    {
+      "param": "flowSpeed",
+      "to": {
+        "base": 4.0,
+        "scale": 2.0
+      },
+      "ease": "sineInOut"
+    }
+  ]
+}

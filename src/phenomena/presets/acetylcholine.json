@@ -1,0 +1,14 @@
+{
+  "id": "acetylcholine",
+  "description": "[Phase 5] Acetylcholine: attention sharpens (focus distance to 1.0).",
+  "defaults": {
+    "duration": 3
+  },
+  "envelopes": [
+    {
+      "param": "focus",
+      "to": 1.0,
+      "ease": "linear"
+    }
+  ]
+}

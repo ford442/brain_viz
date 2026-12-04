@@ -1,0 +1,16 @@
+{
+  "id": "neuro_genesis",
+  "description": "Neuro-genesis: structural complexity grows.",
+  "defaults": {
+    "duration": 5
+  },
+  "ease": "sineInOut",
+  "envelopes": [
+    {
+      "param": "growth",
+      "to": {
+        "scale": 2.0
+      }
+    }
+  ]
+}

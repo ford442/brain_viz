@@ -1,0 +1,23 @@
+{
+  "id": "synapse_kinetics",
+  "description": "[Phase 2.5] Synaptic binding kinetics: sparkle and soma saturation.",
+  "defaults": {
+    "duration": 2
+  },
+  "ease": "quadOut",
+  "envelopes": [
+    {
+      "param": "sparkle",
+      "to": {
+        "scale": 1.5
+      }
+    },
+    {
+      "param": "pulseSaturation",
+      "to": {
+        "base": 1.0,
+        "scale": 0.5
+      }
+    }
+  ]
+}

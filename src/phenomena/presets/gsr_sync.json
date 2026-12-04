@@ -1,0 +1,23 @@
+{
+  "id": "gsr_sync",
+  "description": "Galvanic skin response: arousal drives stress (\u00a73.3) and flow.",
+  "defaults": {
+    "duration": 3
+  },
+  "ease": "sineInOut",
+  "envelopes": [
+    {
+      "param": "stress",
+      "to": {
+        "scale": 1.5
+      }
+    },
+    {
+      "param": "flowSpeed",
+      "to": {
+        "base": 4.0,
+        "scale": 2.0
+      }
+    }
+  ]
+}

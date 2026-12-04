@@ -1,0 +1,26 @@
+{
+  "id": "neural_pruning",
+  "description": "Neural network pruning: connections decay from disuse.",
+  "defaults": {
+    "duration": 5
+  },
+  "ease": "quadInOut",
+  "envelopes": [
+    {
+      "param": "growth",
+      "to": 0.1
+    },
+    {
+      "param": "sparkle",
+      "to": 0.0
+    },
+    {
+      "param": "flowSpeed",
+      "to": 0.2
+    },
+    {
+      "param": "ambientLight",
+      "to": 0.1
+    }
+  ]
+}

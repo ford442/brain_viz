@@ -1,0 +1,37 @@
+{
+  "id": "flow_state",
+  "description": "Flow state: glowing harmonic waves.",
+  "defaults": {
+    "duration": 3
+  },
+  "ease": "sineInOut",
+  "envelopes": [
+    {
+      "param": "sparkle",
+      "to": {
+        "scale": 1.8
+      }
+    },
+    {
+      "param": "flowSpeed",
+      "to": {
+        "base": 2.0,
+        "scale": 8.0
+      }
+    },
+    {
+      "param": "amplitude",
+      "to": {
+        "base": 0.8,
+        "scale": 1.2
+      }
+    },
+    {
+      "param": "frequency",
+      "to": {
+        "base": 1.0,
+        "scale": 3.0
+      }
+    }
+  ]
+}

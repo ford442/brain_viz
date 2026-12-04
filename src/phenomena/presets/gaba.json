@@ -1,0 +1,32 @@
+{
+  "id": "gaba",
+  "description": "[Phase 5] GABA deceleration: slower flow and playback, calmer colours.",
+  "defaults": {
+    "duration": 3
+  },
+  "envelopes": [
+    {
+      "param": "flowSpeed",
+      "to": {
+        "base": 1.0,
+        "scale": -0.5
+      },
+      "ease": "quadOut"
+    },
+    {
+      "param": "playbackSpeed",
+      "to": {
+        "base": 1.0,
+        "scale": -0.5
+      },
+      "ease": "quadOut"
+    },
+    {
+      "param": "colorShift",
+      "to": {
+        "scale": -0.2
+      },
+      "ease": "quadOut"
+    }
+  ]
+}

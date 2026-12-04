@@ -1,0 +1,22 @@
+{
+  "id": "long_term_potentiation",
+  "description": "Long-term potentiation: pathways strengthen (longer connectome trails, more synaptic sparkle).",
+  "defaults": {
+    "duration": 5
+  },
+  "ease": "sineInOut",
+  "envelopes": [
+    {
+      "param": "trailLength",
+      "to": {
+        "scale": 1.5
+      }
+    },
+    {
+      "param": "sparkle",
+      "to": {
+        "scale": 2.0
+      }
+    }
+  ]
+}

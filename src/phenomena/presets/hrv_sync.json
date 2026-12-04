@@ -1,0 +1,28 @@
+{
+  "id": "hrv_sync",
+  "description": "Heart-rate variability glitch sync: aberration, grain, shake.",
+  "defaults": {
+    "duration": 2
+  },
+  "ease": "sineInOut",
+  "envelopes": [
+    {
+      "param": "aberration",
+      "to": {
+        "scale": 2.0
+      }
+    },
+    {
+      "param": "grain",
+      "to": {
+        "scale": 1.5
+      }
+    },
+    {
+      "param": "shake",
+      "to": {
+        "scale": 0.2
+      }
+    }
+  ]
+}

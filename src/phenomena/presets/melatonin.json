@@ -1,0 +1,38 @@
+{
+  "id": "melatonin",
+  "description": "[Phase 5] Melatonin sleep onset: slowing, dimming, soft focus, desaturation.",
+  "defaults": {
+    "duration": 5
+  },
+  "envelopes": [
+    {
+      "param": "flowSpeed",
+      "to": 1.0,
+      "ease": "sineOut"
+    },
+    {
+      "param": "amplitude",
+      "to": 0.1,
+      "ease": "sineOut"
+    },
+    {
+      "param": "aperture",
+      "to": {
+        "scale": 0.8
+      },
+      "ease": "sineOut"
+    },
+    {
+      "param": "focus",
+      "to": 0.5,
+      "ease": "sineOut"
+    },
+    {
+      "param": "colorShift",
+      "to": {
+        "scale": -0.5
+      },
+      "ease": "sineOut"
+    }
+  ]
+}

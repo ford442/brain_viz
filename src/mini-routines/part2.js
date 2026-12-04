@@ -6,7 +6,7 @@ export const MINI_ROUTINES_PART2 = {
         { time: 0.0, type: 'circadian_rhythm', duration: 12.0 },
         { time: 12.0, type: 'text', message: 'CIRCADIAN CYCLE COMPLETE', duration: 2.0 }
     ],
-    '$': [ // Cortical Spreading Depression
+    'cortical_spreading_depression': [ // Cortical Spreading Depression
         { time: 0.0, type: 'text', message: 'CORTICAL SPREADING DEPRESSION', duration: 2.0 },
         { time: 0.0, type: 'csd', duration: 8.0, intensity: 1.0 },
         { time: 8.0, type: 'text', message: 'CSD SUPPRESSION RECOVERING...', duration: 2.0 }
@@ -30,7 +30,7 @@ export const MINI_ROUTINES_PART2 = {
         { time: 0.0, type: 'lerp', key: 'fogDensity', value: 0.5, duration: 2.0, ease: 'quadOut' },
         { time: 3.0, type: 'lerp', key: 'fogDensity', value: 0.0, duration: 2.0, ease: 'quadIn' }
     ],
-    'f': [ // CSS Filter Demo
+    'css_filter_demo': [ // CSS Filter Demo
         { time: 0.0, type: 'text', message: 'Applying CSS Filters...', duration: 2.0 },
         { time: 0.0, type: 'cssFilter', filter: 'blur(5px) sepia(0.8)' },
         { time: 2.0, type: 'text', message: 'High Contrast', duration: 2.0 },
@@ -95,7 +95,7 @@ export const MINI_ROUTINES_PART2 = {
         { time: 2.5, type: 'calm' },
         { time: 2.5, type: 'cinematic', aberration: 0.0, grain: 0.0, duration: 0.5 }
     ],
-    'm': [ // Memory Flashback
+    'memory_flashback': [ // Memory Flashback
         { time: 0.0, type: 'flashback', message: 'MEMORY FRAGMENT #42', intensity: 1.5 },
         { time: 0.0, type: 'haptic', duration: 200 },
         { time: 0.0, type: 'sound', frequency: 1200, oscType: 'sine', duration: 0.5, volume: 0.3 }, // High pitch ring
@@ -114,28 +114,28 @@ export const MINI_ROUTINES_PART2 = {
     ],
 
 
-    'B': [ // Endocannabinoid Flow
+    'endocannabinoid_flow': [ // Endocannabinoid Flow
         { time: 0.0, type: 'text', message: 'Endocannabinoid Release: Flow & Appetite', duration: 4.0 },
         { time: 0.0, type: 'style', value: 2 }, // Connectome
         { time: 0.0, type: 'endocannabinoid', duration: 5.0 },
         { time: 6.0, type: 'text', message: 'Baseline restored.', duration: 2.0 },
         { time: 7.0, type: 'calm' }
     ],
-    'j': [ // Melatonin Sleep Onset
+    'melatonin_sleep_onset': [ // Melatonin Sleep Onset
         { time: 0.0, type: 'text', message: 'Melatonin Release: Sleep Onset', duration: 4.0 },
         { time: 0.0, type: 'style', value: 0 }, // Organic
         { time: 0.0, type: 'melatonin', duration: 5.0 },
         { time: 6.0, type: 'calm' },
         { time: 6.0, type: 'text', message: 'Deep Sleep', duration: 2.0 }
     ],
-    'U': [ // Sleep Deprivation
+    'sleep_deprivation_demo': [ // Sleep Deprivation
         { time: 0.0, type: 'text', message: 'Sleep Deprivation Simulation Initiated...', duration: 3.0 },
         { time: 0.0, type: 'style', value: 2 }, // Connectome
         { time: 0.0, type: 'sleep_deprivation', intensity: 1.0, duration: 10.0 },
         { time: 10.0, type: 'text', message: 'Critical Fatigue Level Reached', duration: 2.0 },
         { time: 13.0, type: 'calm' }
     ],
-    'J': [ // Visual Cortex Fatigue (Dynamic LoD)
+    'visual_cortex_fatigue_lod': [ // Visual Cortex Fatigue (Dynamic LoD)
         { time: 0.0, type: 'text', message: 'High Cognitive Load Detected', duration: 3.0 },
         { time: 0.0, type: 'cognitive_load', intensity: 0.8, duration: 5.0 },
         { time: 3.0, type: 'text', message: 'Visual Cortex Fatigue: Lowering Resolution', duration: 3.0 },
@@ -143,7 +143,7 @@ export const MINI_ROUTINES_PART2 = {
         { time: 8.0, type: 'cognitive_load', intensity: 0.0, duration: 4.0 },
         { time: 12.0, type: 'calm' }
     ],
-    'e': [ // Endorphin Rush
+    'endorphin_rush_demo': [ // Endorphin Rush
         { time: 0.0, type: 'text', message: 'Endorphin Rush: Immunity to Stress', duration: 2.0 },
         { time: 0.0, type: 'style', value: 2 }, // Connectome
         { time: 0.0, type: 'stress', intensity: 2.0, duration: 0.0 }, // simulate prior stress
@@ -168,7 +168,7 @@ export const MINI_ROUTINES_PART2 = {
         { time: 4.0, type: 'text', message: 'Stabilized.', duration: 2.0 },
         { time: 5.0, type: 'calm' }
     ],
-    'c': [ // Custom Audio Support
+    'custom_audio_demo': [ // Custom Audio Support
         { time: 0.0, type: 'text', message: 'Playing External Audio', duration: 2.0 },
         { time: 0.0, type: 'sound', url: 'https://cdn.freesound.org/previews/339/339809_5923383-lq.mp3', volume: 0.8 },
         { time: 0.0, type: 'style', value: 3 }, // Heatmap
@@ -204,7 +204,7 @@ export const MINI_ROUTINES_PART2 = {
         { time: 5.0, type: 'modulate_speed', targetSpeed: 1.0, duration: 2.0, ease: 'quadOut' },
         { time: 7.0, type: 'calm' }
     ],
-    'p': [ // Spline Path Demo
+    'spline_path_demo': [ // Spline Path Demo
         { time: 0.0, type: 'text', message: 'Spline Interpolation...', duration: 2.0 },
         { time: 0.0, type: 'style', value: 2 },
         { time: 0.0, type: 'lerp', key: 'flowSpeed', path: [10.0, 1.0, 20.0, 0.5, 4.0], duration: 5.0, ease: 'linear' },
@@ -212,14 +212,14 @@ export const MINI_ROUTINES_PART2 = {
         { time: 5.0, type: 'calm' },
         { time: 5.0, type: 'text', message: 'Spline Complete', duration: 2.0 }
     ],
-    'v': [ // Spline Camera Fly-Through Demo
+    'spline_camera_flythrough': [ // Spline Camera Fly-Through Demo
         { time: 0.0, type: 'text', message: 'Spline Camera Fly-Through...', duration: 5.0 },
         { time: 0.0, type: 'style', value: 2 },
         { time: 0.0, type: 'camera', path: ['frontal', 'temporal', 'occipital', 'parietal', 'frontal'], duration: 10.0, ease: 'linear' },
         { time: 10.0, type: 'calm' },
         { time: 10.0, type: 'text', message: 'Fly-Through Complete', duration: 2.0 }
     ],
-    'L': [ // Lobe Tour Demo
+    'lobe_tour': [ // Lobe Tour Demo
         { time: 0.0, type: 'text', message: 'Lobe Tour: Frontal Lobe', duration: 3.0 },
         { time: 0.0, type: 'camera', target: 'frontal-lobe', duration: 3.0, ease: 'quadInOut' },
         { time: 4.0, type: 'text', message: 'Lobe Tour: Parietal Lobe', duration: 3.0 },
@@ -234,7 +234,7 @@ export const MINI_ROUTINES_PART2 = {
         { time: 20.0, type: 'camera', target: 'temporal-lobe-right', duration: 3.0, ease: 'quadInOut' },
         { time: 24.0, type: 'camera', target: 'global', duration: 3.0, ease: 'quadOut' }
     ],
-    'G': [ // GSR Sync Demo
+    'gsr_sync_demo': [ // GSR Sync Demo
         { time: 0.0, type: 'text', message: 'Galvanic Skin Response (GSR) Sync', duration: 2.0 },
         { time: 0.0, type: 'gsr_sync', intensity: 1.5, duration: 4.0 },
         { time: 5.0, type: 'gsr_sync', intensity: 0.0, duration: 3.0 },
@@ -263,7 +263,7 @@ export const MINI_ROUTINES_PART2 = {
         { time: 5.5, type: 'calm' },
         { time: 5.5, type: 'camera', target: 'global', duration: 2.0, ease: 'quadOut' }
     ],
-    'b': [ // Branching Demo
+    'branching_demo': [ // Branching Demo
         { time: 0.0, type: 'text', message: 'Evaluating Brain State...', duration: 2.0 },
         { time: 2.0, type: 'branch', condition: 'Math.random() > 0.5', trueBranch: 'branch_calm', falseBranch: 'branch_panic' }
     ],
@@ -300,7 +300,7 @@ export const MINI_ROUTINES_PART2 = {
         { time: 0.0, type: 'text', message: 'Math Sequence Complete', duration: 2.0 },
         { time: 0.0, type: 'calm' }
     ],
-    'S': [ // Wait/Signal Demo
+    'wait_signal_demo': [ // Wait/Signal Demo
         { time: 0.0, type: 'text', message: 'Waiting for User Signal (Press Space)...', duration: 0.0 },
         { time: 0.0, type: 'style', value: 1 },
         { time: 0.0, type: 'wait', signal: 'continue_scan' },
@@ -344,7 +344,7 @@ export const MINI_ROUTINES_PART2 = {
         { time: 0.0, type: 'text', message: 'Initiating suppression protocol...', duration: 2.0 },
         { time: 0.0, type: 'lerp', key: 'flowSpeed', value: 0.5, duration: 2.0 },
         { time: 0.0, type: 'lerp', key: 'amplitude', value: 0.1, duration: 2.0 },
-        { time: 0.0, type: 'colorShift', value: 0.5, duration: 2.0 },
+        { time: 0.0, type: 'lerp', key: 'colorShift', value: 0.5, duration: 2.0 },
         { time: 2.0, type: 'text', message: 'Signal stabilized.', duration: 3.0 },
         { time: 5.0, type: 'calm' },
         { time: 5.0, type: 'camera', target: 'global', duration: 2.0 }
@@ -355,7 +355,7 @@ export const MINI_ROUTINES_PART2 = {
         { time: 2.0, type: 'calm' },
         { time: 2.0, type: 'camera', target: 'global', duration: 2.0 }
     ],
-        'k': [ // Binaural Beats Demo
+        'binaural_beats_demo': [ // Binaural Beats Demo
             { time: 0.0, type: 'text', message: 'Inducing Gamma Waves (40Hz)', duration: 5.0 },
             { time: 0.0, type: 'binaural', baseFrequency: 200, targetBrainwave: 'gamma', duration: 5.0, volume: 0.5 },
             { time: 0.0, type: 'style', value: 2 },
@@ -373,7 +373,7 @@ export const MINI_ROUTINES_PART2 = {
         { time: 4.0, type: 'text', message: 'Connection established.', duration: 2.0 },
         { time: 5.0, type: 'calm' }
     ],
-    'Y': [ // Parameter Interpolation/Easing Feature Demo
+    'interpolation_demo': [ // Parameter Interpolation/Easing Feature Demo
         { time: 0.0, type: 'text', message: 'Smooth Interpolation Demo...', duration: 2.0 },
         { time: 0.0, type: 'style', value: 2 },
         { time: 0.0, type: 'lerp', key: 'flowSpeed', value: 25.0, duration: 1.0, ease: 'expoInOut' },
@@ -397,7 +397,7 @@ export const MINI_ROUTINES_PART2 = {
         { time: 6.0, type: 'lerp', key: 'playbackSpeed', value: 1.0, duration: 2.0, ease: 'quadInOut' },
         { time: 6.0, type: 'calm' }
     ],
-    'N': [ // Myelin Sheath Degradation
+    'myelin_degradation_demo': [ // Myelin Sheath Degradation
         { time: 0.0, type: 'text', message: 'Simulating Myelin Sheath Degradation...', duration: 4.0 },
         { time: 0.0, type: 'style', value: 2 }, // Connectome
         { time: 0.0, type: 'myelin_degradation', intensity: 1.0, duration: 12.0 },
@@ -428,7 +428,7 @@ export const MINI_ROUTINES_PART2 = {
         { time: 15.5, type: 'calm' },
         { time: 15.5, type: 'text',   message: 'Scan complete.', duration: 2.0 }
     ],
-    'A': [ // Altitude Ascent (climb to 5,500m with progression)
+    'altitude_ascent': [ // Altitude Ascent (climb to 5,500m with progression)
         { time: 0.0, type: 'text', message: 'Ascending to High Altitude...', duration: 3.0 },
         { time: 0.0, type: 'camera', target: 'iso', duration: 2.0 },
         { time: 0.0, type: 'style', value: 2 }, // Connectome to see degradation
@@ -440,7 +440,7 @@ export const MINI_ROUTINES_PART2 = {
         { time: 8.0, type: 'text', message: 'Severe Hypoxia Detected', duration: 2.0 },
         { time: 8.0, type: 'cinematic', grain: 0.6, duration: 2.0 } // Perceptual fog
     ],
-    'D': [ // Descent (recovery to sea level)
+    'altitude_descent': [ // Descent (recovery to sea level)
         { time: 0.0, type: 'text', message: 'Descending to Sea Level...', duration: 4.0 },
         { time: 0.0, type: 'lerp', key: 'altitude', value: 0, duration: 8.0, ease: 'quadOut' },
         { time: 0.0, type: 'lerp', key: 'flowSpeed', value: 4.0, duration: 8.0, ease: 'quadOut' },
@@ -462,7 +462,7 @@ export const MINI_ROUTINES_PART2 = {
         { time: 5.0, type: 'lerp', key: 'shake', value: 0.0, duration: 6.0 },
         { time: 11.0, type: 'calm' }
     ],
-    'I': [ // Inflammatory Response (Histamine)
+    'histamine_response': [ // Inflammatory Response (Histamine)
         { time: 0.0, type: 'text', message: 'Histamine Release: Inflammatory Response', duration: 3.0 },
         { time: 0.0, type: 'style', value: 2 }, // Connectome
         { time: 0.0, type: 'histamine', target: 'frontal', intensity: 1.5, duration: 4.0 },
@@ -490,17 +490,16 @@ export const MINI_ROUTINES_PART2 = {
         { time: 7.0, type: 'lerp', key: 'colorShift', value: 0.0, duration: 3.0 },
         { time: 10.0, type: 'calm' }
     ],
-    'T': [ // DMN to TPN Transition
+    'dmn_tpn_transition': [ // DMN to TPN Transition
         { time: 0.0, type: 'style', value: 2 }, // Connectome
         { time: 0.0, type: 'text', message: 'Engaging Task-Positive Network (Focus)', duration: 3.0 },
-        { time: 0.0, type: 'camera', target: 'frontal', duration: 2.0, ease: 'easeInOutSine' },
+        { time: 0.0, type: 'camera', target: 'frontal', duration: 2.0, ease: 'sineInOut' },
         { time: 2.0, type: 'dmn_to_tpn', phase: 'engage', intensity: 1.0, duration: 4.0 },
         { time: 8.0, type: 'text', message: 'Reverting to Default Mode Network (Idle)', duration: 3.0 },
         { time: 9.0, type: 'dmn_to_tpn', phase: 'release', intensity: 1.0, duration: 4.0 }
     ],
 
-    // eslint-disable-next-line no-dupe-keys -- KNOWN BUG: overwrites 'A' Altitude Ascent above, which is unreachable. Needs a new hotkey.
-    'A': [ // Auditory Hallucination
+    'auditory_hallucination_demo': [ // Auditory Hallucination
         { time: 0.0, type: 'text', message: 'Auditory Hallucination: Temporal Lobe Flashes', duration: 3.0 },
         { time: 0.0, type: 'style', value: 2 }, // Connectome
         { time: 0.0, type: 'camera', target: 'temporal-lobe', duration: 2.0 },
@@ -527,7 +526,7 @@ export const MINI_ROUTINES_PART2 = {
         { time: 0.0, type: 'visual_cortex_fatigue', intensity: 1.0, duration: 4.0 },
         { time: 5.0, type: 'visual_cortex_fatigue', intensity: 0.0, duration: 4.0 }
     ],
-    'Q': [ // Neuroplasticity Sprouting
+    'neuroplasticity_sprouting': [ // Neuroplasticity Sprouting
         { time: 0.0, type: 'text', message: 'Neuroplasticity: Forming New Connections', duration: 3.0 },
         { time: 0.0, type: 'style', value: 2 }, // Connectome
         { time: 0.0, type: 'neuroplasticity', intensity: 2.0, duration: 5.0 },
@@ -602,161 +601,162 @@ export const MINI_ROUTINES_PART2 = {
         { time: 7.0, type: 'text', message: 'Diffusion Complete', duration: 2.0 },
         { time: 9.0, type: 'calm' }
     ],
+
+
+    '"': [ // [Phase 2.5] Spatial Memory Retrieval
+        { time: 0.0, type: 'text', message: 'Retrieving Spatial Memory...', duration: 4.0 },
+        { time: 0.0, type: 'spatial_memory', intensity: 1.0, duration: 4.0 },
+        { time: 4.0, type: 'spatial_memory', intensity: 0.0, duration: 2.0 },
+        { time: 4.0, type: 'text', message: 'Memory Consolidated', duration: 2.0 }
+    ],
+
+    'I': [ // Neuro-Inflammation Simulation
+        { time: 0.0, type: 'text', message: 'Neuro-Inflammation Triggered', duration: 2.0 },
+        { time: 0.0, type: 'neuro_inflammation', intensity: 1.5, duration: 6.0 }
+    ],
+
+
+    '(': [ // Cortical Thickness Visualization
+        { time: 0.0, type: 'text', message: 'Simulating Cortical Atrophy...', duration: 4.0 },
+        { time: 0.0, type: 'camera', target: 'overview', duration: 3.0 },
+        { time: 1.0, type: 'cortical_thickness', intensity: -1.5, duration: 6.0, message: 'Cortical mantle thinning' },
+        { time: 8.0, type: 'text', message: 'Initiating Neuroplasticity Recovery...', duration: 3.0 },
+        { time: 8.0, type: 'cortical_thickness', intensity: 1.0, duration: 5.0, message: 'Cortical mantle swelling' },
+        { time: 14.0, type: 'cortical_thickness', intensity: 0.0, duration: 4.0, message: 'Returning to baseline' },
+        { time: 18.0, type: 'calm' }
+    ],
+
+    ']': [ // Cellular Apoptosis Simulation
+        { time: 0.0, type: 'text', message: 'Cellular Apoptosis Initiated...', duration: 4.0 },
+        { time: 0.0, type: 'camera', target: 'overview', duration: 3.0 },
+        { time: 1.0, type: 'cellular_apoptosis', intensity: 1.0, duration: 8.0, message: 'Programmed Cell Death Progressing' },
+        { time: 10.0, type: 'cellular_apoptosis', intensity: 0.0, duration: 4.0, message: 'Recovery and Regeneration' },
+        { time: 14.0, type: 'calm' }
+    ],
+
+    '$': [ // [Phase 2.5] Dynamic Seasonal Lighting Simulation
+        { time: 0.0, type: 'text', message: 'SIMULATING DYNAMIC SEASONAL LIGHTING', duration: 3.0 },
+        // Spring (0-4s)
+        { time: 0.0, type: 'lerp', key: 'ambientLight', path: [0.1, 0.3], duration: 4.0, ease: 'sineInOut' },
+        { time: 0.0, type: 'lerp', key: 'dirIntensity', path: [0.2, 0.8], duration: 4.0, ease: 'sineInOut' },
+        { time: 0.0, type: 'lerp', key: 'colorShift', path: [0.0, -0.4], duration: 4.0, ease: 'sineInOut' },
+        { time: 0.0, type: 'lerp', key: 'flowSpeed', path: [1.0, 1.5], duration: 4.0, ease: 'sineInOut' },
+        // Summer (4-8s)
+        { time: 4.0, type: 'lerp', key: 'ambientLight', value: 0.5, duration: 4.0, ease: 'sineInOut' },
+        { time: 4.0, type: 'lerp', key: 'dirIntensity', value: 1.2, duration: 4.0, ease: 'sineInOut' },
+        { time: 4.0, type: 'lerp', key: 'colorShift', value: 0.5, duration: 4.0, ease: 'sineInOut' },
+        { time: 4.0, type: 'lerp', key: 'flowSpeed', value: 2.0, duration: 4.0, ease: 'sineInOut' },
+        // Autumn (8-12s)
+        { time: 8.0, type: 'lerp', key: 'ambientLight', value: 0.3, duration: 4.0, ease: 'sineInOut' },
+        { time: 8.0, type: 'lerp', key: 'dirIntensity', value: 0.6, duration: 4.0, ease: 'sineInOut' },
+        { time: 8.0, type: 'lerp', key: 'colorShift', value: 0.8, duration: 4.0, ease: 'sineInOut' },
+        { time: 8.0, type: 'lerp', key: 'flowSpeed', value: 1.0, duration: 4.0, ease: 'sineInOut' },
+        // Winter (12-16s)
+        { time: 12.0, type: 'lerp', key: 'ambientLight', value: 0.1, duration: 4.0, ease: 'sineInOut' },
+        { time: 12.0, type: 'lerp', key: 'dirIntensity', value: 0.2, duration: 4.0, ease: 'sineInOut' },
+        { time: 12.0, type: 'lerp', key: 'colorShift', value: -0.6, duration: 4.0, ease: 'sineInOut' },
+        { time: 12.0, type: 'lerp', key: 'flowSpeed', value: 0.5, duration: 4.0, ease: 'sineInOut' },
+        { time: 16.0, type: 'text', message: 'SEASONAL CYCLE COMPLETE', duration: 2.0 }
+    ],
+
+    '%': [ // [Phase 2.5] Dynamic Particle Speed Modulation
+        { time: 0.0, type: 'style', value: 2.0 }, // Connectome Mode (where sparks are most visible)
+        { time: 0.0, type: 'text', message: 'PARTICLE SPEED BURST (SLOW FLOW)', duration: 4.0 },
+        { time: 0.0, type: 'lerp', key: 'flowSpeed', value: 0.5, duration: 1.0 }, // Slow down global flow
+        { time: 0.0, type: 'lerp', key: 'particleSpeed', value: 10.0, duration: 0.5 }, // Boost just particles
+        { time: 3.0, type: 'lerp', key: 'particleSpeed', value: 1.0, duration: 2.0 }, // Settle back down
+
+        { time: 5.0, type: 'text', message: 'PARTICLE HALT (FAST FLOW)', duration: 4.0 },
+        { time: 5.0, type: 'lerp', key: 'flowSpeed', value: 5.0, duration: 1.0 }, // Speed up global flow
+        { time: 5.0, type: 'lerp', key: 'particleSpeed', value: 0.0, duration: 1.0 }, // Halt particles
+        { time: 9.0, type: 'lerp', key: 'particleSpeed', value: 1.0, duration: 2.0 }, // Resume
+        { time: 9.0, type: 'lerp', key: 'flowSpeed', value: 1.0, duration: 2.0 }, // Normal flow
+        { time: 0.0, type: 'text', message: 'DYNAMIC PARTICLE SPEED MODULATION', duration: 3.0 },
+        { time: 0.0, type: 'lerp', key: 'particleSpeed', path: [1.0, 10.0], duration: 4.0, ease: 'sineInOut' },
+        { time: 4.0, type: 'lerp', key: 'particleSpeed', path: [10.0, 0.1], duration: 4.0, ease: 'sineInOut' },
+        { time: 8.0, type: 'lerp', key: 'particleSpeed', path: [0.1, 1.0], duration: 4.0, ease: 'sineInOut' },
+        { time: 12.0, type: 'text', message: 'ROUTINE COMPLETE', duration: 2.0 }
+    ],
+
+    'B': [ // [Phase 34] Biofeedback Adaptive Audio
+        { time: 0.0, type: 'text', message: 'Enabling Biofeedback Audio...', duration: 2.0 },
+        { time: 0.0, type: 'sonify_enable', preset: 'meditation' },
+        { time: 1.0, type: 'biofeedback_audio', heartRate: 70, duration: 2.0, message: 'Heart Rate: 70 BPM (Calm)' },
+        { time: 4.0, type: 'biofeedback_audio', heartRate: 110, duration: 3.0, message: 'Heart Rate: 110 BPM (Elevated)' },
+        { time: 8.0, type: 'biofeedback_audio', heartRate: 150, duration: 3.0, message: 'Heart Rate: 150 BPM (High Stress)' },
+        { time: 12.0, type: 'biofeedback_audio', heartRate: 70, duration: 4.0, message: 'Recovering... Heart Rate: 70 BPM' },
+        { time: 16.0, type: 'sonify_disable' },
+        { time: 16.0, type: 'calm' }
+    ],
+
+    'T': [ // [Phase 28] DMN to TPN Handoff
+        { time: 0.0, type: 'text', message: 'Entering Default Mode Network (Idle)...', duration: 2.0 },
+        { time: 0.0, type: 'style', value: 2 }, // Connectome
+        { time: 0.0, type: 'camera', target: 'overview', duration: 2.0 },
+        { time: 0.0, type: 'dmn', intensity: 1.0, duration: 4.0 },
+
+        { time: 5.0, type: 'text', message: 'Task-Positive Network Engaging...', duration: 2.0 },
+        { time: 5.0, type: 'camera', target: 'frontal-tour', duration: 4.0 },
+        { time: 5.0, type: 'dmn_to_tpn', phase: 'engage', duration: 3.0 },
+
+        { time: 10.0, type: 'text', message: 'Task Complete. Releasing TPN...', duration: 2.0 },
+        { time: 10.0, type: 'camera', target: 'isometric', duration: 3.0 },
+        { time: 10.0, type: 'dmn_to_tpn', phase: 'release', duration: 3.0 },
+
+        { time: 14.0, type: 'calm' },
+        { time: 14.0, type: 'style', value: 0 }
+    ],
+
+    'J': [ // Multi-Brain Mode Demo
+        { time: 0.0, type: 'reset' },
+        { time: 0.0, type: 'text', message: 'SynaptiX Multi-Brain: two minds enter a shared space', duration: 2.4 },
+        { time: 0.0, type: 'camera', target: 'overview', duration: 1.0 },
+        { time: 0.0, type: 'style', value: 4 },
+        { time: 0.0, type: 'synaptix', action: 'paired-phantom-sequence', sequence: 'social-coupling', partnerInfluence: 0.72 },
+        { time: 0.1, type: 'synaptix', action: 'play-frames', rate: 3 },
+        { time: 0.2, type: 'mirror_coupling', enabled: true, strength: 0.35, windowSeconds: 2.0 },
+        { time: 1.5, type: 'text', message: 'Shared attention begins to align regional rhythms.', duration: 2.2 },
+        { time: 1.6, type: 'mirror_coupling', enabled: true, strength: 0.9, windowSeconds: 2.0 },
+        { time: 2.2, type: 'empathy_pulse', region: 'frontal', intensity: 1.0, duration: 1.6 },
+        { time: 3.2, type: 'empathy_pulse', region: 'temporal', intensity: 0.85, duration: 1.4 },
+        { time: 4.4, type: 'text', message: 'Divergence interrupts the mirror-neuron bridge.', duration: 2.0 },
+        { time: 4.5, type: "divergence_storm", intensity: 1.0, duration: 2.0 },
+        { time: 6.6, type: 'text', message: 'The pair re-couples without altering either source signal.', duration: 2.4 },
+        { time: 6.7, type: 'mirror_coupling', enabled: true, strength: 1.0, windowSeconds: 1.5 },
+        { time: 7.0, type: 'empathy_pulse', region: 'deep', intensity: 1.0, duration: 1.8 },
+        { time: 9.0, type: 'synaptix', action: 'pause-frames' }
+    ],
+
+    'adaptive_emotion_branching': [ // Adaptive Emotion Branching (Live Input Bus)
+        { time: 0.0, type: 'text', message: 'Analyzing Webcam Emotion...', duration: 2.0 },
+
+        // High Stress Branch
+        { time: 2.0, if: "live.webcam.stress > 0.5", type: 'text', message: 'High Stress Detected: Activating Calming Protocol', duration: 3.0 },
+        { time: 2.0, if: "live.webcam.stress > 0.5", type: 'gaba', intensity: 1.5, duration: 5.0 },
+        { time: 2.0, if: "live.webcam.stress > 0.5", type: 'camera', target: 'deep', duration: 3.0 },
+
+        // Calm Branch
+        { time: 2.0, if: "live.webcam.stress <= 0.5", type: 'text', message: 'Calm State Detected: Enhancing Focus', duration: 3.0 },
+        { time: 2.0, if: "live.webcam.stress <= 0.5", type: 'acetylcholine', intensity: 1.2, duration: 5.0 },
+        { time: 2.0, if: "live.webcam.stress <= 0.5", type: 'camera', target: 'frontal', duration: 3.0 },
+
+        { time: 8.0, type: 'text', message: 'Adaptive Routine Complete', duration: 2.0 },
+        { time: 8.0, type: 'calm' },
+        { time: 8.0, type: 'camera', target: 'overview', duration: 2.0 }
+    ],
+
+    '{': [ // Pulse Saturation Surge
+        { time: 0.0, type: 'text', message: 'Pulse Saturation Surge', duration: 2.0 },
+        { time: 0.0, type: 'pulse_saturation_surge', intensity: 2.5, duration: 4.0 }
+    ],
+
+    '.': [ // External Data Sonification
+        { time: 0.0, type: 'style', value: 2.0 }, // Connectome view
+        { time: 0.0, type: 'text', message: 'Connecting to External Data Feed...', duration: 2.0 },
+        { time: 0.0, type: 'sonify_enable', preset: 'meditation' },
+        { time: 2.0, type: 'external_data_sonification', feedType: 'stock_market', duration: 10.0, message: 'Stock Market Data Stream Active' },
+        { time: 14.0, type: 'sonify_disable' },
+        { time: 14.0, type: 'calm' },
+        { time: 14.0, type: 'style', value: 0 }
+    ],
 };
-
-MINI_ROUTINES_PART2['"'] = [ // [Phase 2.5] Spatial Memory Retrieval
-    { time: 0.0, type: 'text', message: 'Retrieving Spatial Memory...', duration: 4.0 },
-    { time: 0.0, type: 'spatial_memory', intensity: 1.0, duration: 4.0 },
-    { time: 4.0, type: 'spatial_memory', intensity: 0.0, duration: 2.0 },
-    { time: 4.0, type: 'text', message: 'Memory Consolidated', duration: 2.0 }
-];
-
-MINI_ROUTINES_PART2['I'] = [ // Neuro-Inflammation Simulation
-    { time: 0.0, type: 'text', message: 'Neuro-Inflammation Triggered', duration: 2.0 },
-    { time: 0.0, type: 'neuro_inflammation', intensity: 1.5, duration: 6.0 }
-];
-
-
-MINI_ROUTINES_PART2['('] = [ // Cortical Thickness Visualization
-    { time: 0.0, type: 'text', message: 'Simulating Cortical Atrophy...', duration: 4.0 },
-    { time: 0.0, type: 'camera', target: 'overview', duration: 3.0 },
-    { time: 1.0, type: 'cortical_thickness', intensity: -1.5, duration: 6.0, message: 'Cortical mantle thinning' },
-    { time: 8.0, type: 'text', message: 'Initiating Neuroplasticity Recovery...', duration: 3.0 },
-    { time: 8.0, type: 'cortical_thickness', intensity: 1.0, duration: 5.0, message: 'Cortical mantle swelling' },
-    { time: 14.0, type: 'cortical_thickness', intensity: 0.0, duration: 4.0, message: 'Returning to baseline' },
-    { time: 18.0, type: 'calm' }
-];
-
-MINI_ROUTINES_PART2[']'] = [ // Cellular Apoptosis Simulation
-    { time: 0.0, type: 'text', message: 'Cellular Apoptosis Initiated...', duration: 4.0 },
-    { time: 0.0, type: 'camera', target: 'overview', duration: 3.0 },
-    { time: 1.0, type: 'cellular_apoptosis', intensity: 1.0, duration: 8.0, message: 'Programmed Cell Death Progressing' },
-    { time: 10.0, type: 'cellular_apoptosis', intensity: 0.0, duration: 4.0, message: 'Recovery and Regeneration' },
-    { time: 14.0, type: 'calm' }
-];
-
-MINI_ROUTINES_PART2['$'] = [ // [Phase 2.5] Dynamic Seasonal Lighting Simulation
-    { time: 0.0, type: 'text', message: 'SIMULATING DYNAMIC SEASONAL LIGHTING', duration: 3.0 },
-    // Spring (0-4s)
-    { time: 0.0, type: 'lerp', key: 'ambientLight', path: [0.1, 0.3], duration: 4.0, ease: 'sineInOut' },
-    { time: 0.0, type: 'lerp', key: 'dirIntensity', path: [0.2, 0.8], duration: 4.0, ease: 'sineInOut' },
-    { time: 0.0, type: 'lerp', key: 'colorShift', path: [0.0, -0.4], duration: 4.0, ease: 'sineInOut' },
-    { time: 0.0, type: 'lerp', key: 'flowSpeed', path: [1.0, 1.5], duration: 4.0, ease: 'sineInOut' },
-    // Summer (4-8s)
-    { time: 4.0, type: 'lerp', key: 'ambientLight', value: 0.5, duration: 4.0, ease: 'sineInOut' },
-    { time: 4.0, type: 'lerp', key: 'dirIntensity', value: 1.2, duration: 4.0, ease: 'sineInOut' },
-    { time: 4.0, type: 'lerp', key: 'colorShift', value: 0.5, duration: 4.0, ease: 'sineInOut' },
-    { time: 4.0, type: 'lerp', key: 'flowSpeed', value: 2.0, duration: 4.0, ease: 'sineInOut' },
-    // Autumn (8-12s)
-    { time: 8.0, type: 'lerp', key: 'ambientLight', value: 0.3, duration: 4.0, ease: 'sineInOut' },
-    { time: 8.0, type: 'lerp', key: 'dirIntensity', value: 0.6, duration: 4.0, ease: 'sineInOut' },
-    { time: 8.0, type: 'lerp', key: 'colorShift', value: 0.8, duration: 4.0, ease: 'sineInOut' },
-    { time: 8.0, type: 'lerp', key: 'flowSpeed', value: 1.0, duration: 4.0, ease: 'sineInOut' },
-    // Winter (12-16s)
-    { time: 12.0, type: 'lerp', key: 'ambientLight', value: 0.1, duration: 4.0, ease: 'sineInOut' },
-    { time: 12.0, type: 'lerp', key: 'dirIntensity', value: 0.2, duration: 4.0, ease: 'sineInOut' },
-    { time: 12.0, type: 'lerp', key: 'colorShift', value: -0.6, duration: 4.0, ease: 'sineInOut' },
-    { time: 12.0, type: 'lerp', key: 'flowSpeed', value: 0.5, duration: 4.0, ease: 'sineInOut' },
-    { time: 16.0, type: 'text', message: 'SEASONAL CYCLE COMPLETE', duration: 2.0 }
-];
-
-MINI_ROUTINES_PART2['%'] = [ // [Phase 2.5] Dynamic Particle Speed Modulation
-    { time: 0.0, type: 'style', value: 2.0 }, // Connectome Mode (where sparks are most visible)
-    { time: 0.0, type: 'text', message: 'PARTICLE SPEED BURST (SLOW FLOW)', duration: 4.0 },
-    { time: 0.0, type: 'lerp', key: 'flowSpeed', value: 0.5, duration: 1.0 }, // Slow down global flow
-    { time: 0.0, type: 'lerp', key: 'particleSpeed', value: 10.0, duration: 0.5 }, // Boost just particles
-    { time: 3.0, type: 'lerp', key: 'particleSpeed', value: 1.0, duration: 2.0 }, // Settle back down
-
-    { time: 5.0, type: 'text', message: 'PARTICLE HALT (FAST FLOW)', duration: 4.0 },
-    { time: 5.0, type: 'lerp', key: 'flowSpeed', value: 5.0, duration: 1.0 }, // Speed up global flow
-    { time: 5.0, type: 'lerp', key: 'particleSpeed', value: 0.0, duration: 1.0 }, // Halt particles
-    { time: 9.0, type: 'lerp', key: 'particleSpeed', value: 1.0, duration: 2.0 }, // Resume
-    { time: 9.0, type: 'lerp', key: 'flowSpeed', value: 1.0, duration: 2.0 }, // Normal flow
-    { time: 0.0, type: 'text', message: 'DYNAMIC PARTICLE SPEED MODULATION', duration: 3.0 },
-    { time: 0.0, type: 'lerp', key: 'particleSpeed', path: [1.0, 10.0], duration: 4.0, ease: 'sineInOut' },
-    { time: 4.0, type: 'lerp', key: 'particleSpeed', path: [10.0, 0.1], duration: 4.0, ease: 'sineInOut' },
-    { time: 8.0, type: 'lerp', key: 'particleSpeed', path: [0.1, 1.0], duration: 4.0, ease: 'sineInOut' },
-    { time: 12.0, type: 'text', message: 'ROUTINE COMPLETE', duration: 2.0 }
-];
-
-MINI_ROUTINES_PART2['B'] = [ // [Phase 34] Biofeedback Adaptive Audio
-    { time: 0.0, type: 'text', message: 'Enabling Biofeedback Audio...', duration: 2.0 },
-    { time: 0.0, type: 'sonify_enable', preset: 'meditation' },
-    { time: 1.0, type: 'biofeedback_audio', heartRate: 70, duration: 2.0, message: 'Heart Rate: 70 BPM (Calm)' },
-    { time: 4.0, type: 'biofeedback_audio', heartRate: 110, duration: 3.0, message: 'Heart Rate: 110 BPM (Elevated)' },
-    { time: 8.0, type: 'biofeedback_audio', heartRate: 150, duration: 3.0, message: 'Heart Rate: 150 BPM (High Stress)' },
-    { time: 12.0, type: 'biofeedback_audio', heartRate: 70, duration: 4.0, message: 'Recovering... Heart Rate: 70 BPM' },
-    { time: 16.0, type: 'sonify_disable' },
-    { time: 16.0, type: 'calm' }
-];
-
-MINI_ROUTINES_PART2['T'] = [ // [Phase 28] DMN to TPN Handoff
-    { time: 0.0, type: 'text', message: 'Entering Default Mode Network (Idle)...', duration: 2.0 },
-    { time: 0.0, type: 'style', value: 2 }, // Connectome
-    { time: 0.0, type: 'camera', target: 'overview', duration: 2.0 },
-    { time: 0.0, type: 'dmn', intensity: 1.0, duration: 4.0 },
-
-    { time: 5.0, type: 'text', message: 'Task-Positive Network Engaging...', duration: 2.0 },
-    { time: 5.0, type: 'camera', target: 'frontal-tour', duration: 4.0 },
-    { time: 5.0, type: 'dmn_to_tpn', phase: 'engage', duration: 3.0 },
-
-    { time: 10.0, type: 'text', message: 'Task Complete. Releasing TPN...', duration: 2.0 },
-    { time: 10.0, type: 'camera', target: 'isometric', duration: 3.0 },
-    { time: 10.0, type: 'dmn_to_tpn', phase: 'release', duration: 3.0 },
-
-    { time: 14.0, type: 'calm' },
-    { time: 14.0, type: 'style', value: 0 }
-];
-
-MINI_ROUTINES_PART2['J'] = [ // Multi-Brain Mode Demo
-    { time: 0.0, type: 'reset' },
-    { time: 0.0, type: 'text', message: 'SynaptiX Multi-Brain: two minds enter a shared space', duration: 2.4 },
-    { time: 0.0, type: 'camera', target: 'overview', duration: 1.0 },
-    { time: 0.0, type: 'style', value: 4 },
-    { time: 0.0, type: 'synaptix', action: 'paired-phantom-sequence', sequence: 'social-coupling', partnerInfluence: 0.72 },
-    { time: 0.1, type: 'synaptix', action: 'play-frames', rate: 3 },
-    { time: 0.2, type: 'mirror_coupling', enabled: true, strength: 0.35, windowSeconds: 2.0 },
-    { time: 1.5, type: 'text', message: 'Shared attention begins to align regional rhythms.', duration: 2.2 },
-    { time: 1.6, type: 'mirror_coupling', enabled: true, strength: 0.9, windowSeconds: 2.0 },
-    { time: 2.2, type: 'empathy_pulse', region: 'frontal', intensity: 1.0, duration: 1.6 },
-    { time: 3.2, type: 'empathy_pulse', region: 'temporal', intensity: 0.85, duration: 1.4 },
-    { time: 4.4, type: 'text', message: 'Divergence interrupts the mirror-neuron bridge.', duration: 2.0 },
-    { time: 4.5, type: "divergence_storm", intensity: 1.0, duration: 2.0 },
-    { time: 6.6, type: 'text', message: 'The pair re-couples without altering either source signal.', duration: 2.4 },
-    { time: 6.7, type: 'mirror_coupling', enabled: true, strength: 1.0, windowSeconds: 1.5 },
-    { time: 7.0, type: 'empathy_pulse', region: 'deep', intensity: 1.0, duration: 1.8 },
-    { time: 9.0, type: 'synaptix', action: 'pause-frames' }
-];
-
-MINI_ROUTINES_PART2['E'] = [ // Adaptive Emotion Branching (Live Input Bus)
-    { time: 0.0, type: 'text', message: 'Analyzing Webcam Emotion...', duration: 2.0 },
-
-    // High Stress Branch
-    { time: 2.0, if: "live.webcam.stress > 0.5", type: 'text', message: 'High Stress Detected: Activating Calming Protocol', duration: 3.0 },
-    { time: 2.0, if: "live.webcam.stress > 0.5", type: 'gaba', intensity: 1.5, duration: 5.0 },
-    { time: 2.0, if: "live.webcam.stress > 0.5", type: 'camera', target: 'deep', duration: 3.0 },
-
-    // Calm Branch
-    { time: 2.0, if: "live.webcam.stress <= 0.5", type: 'text', message: 'Calm State Detected: Enhancing Focus', duration: 3.0 },
-    { time: 2.0, if: "live.webcam.stress <= 0.5", type: 'acetylcholine', intensity: 1.2, duration: 5.0 },
-    { time: 2.0, if: "live.webcam.stress <= 0.5", type: 'camera', target: 'frontal', duration: 3.0 },
-
-    { time: 8.0, type: 'text', message: 'Adaptive Routine Complete', duration: 2.0 },
-    { time: 8.0, type: 'calm' },
-    { time: 8.0, type: 'camera', target: 'overview', duration: 2.0 }
-];
-
-MINI_ROUTINES_PART2['{'] = [ // Pulse Saturation Surge
-    { time: 0.0, type: 'text', message: 'Pulse Saturation Surge', duration: 2.0 },
-    { time: 0.0, type: 'pulse_saturation_surge', intensity: 2.5, duration: 4.0 }
-];
-
-MINI_ROUTINES_PART2['.'] = [ // External Data Sonification
-    { time: 0.0, type: 'style', value: 2.0 }, // Connectome view
-    { time: 0.0, type: 'text', message: 'Connecting to External Data Feed...', duration: 2.0 },
-    { time: 0.0, type: 'sonify_enable', preset: 'meditation' },
-    { time: 2.0, type: 'external_data_sonification', feedType: 'stock_market', duration: 10.0, message: 'Stock Market Data Stream Active' },
-    { time: 14.0, type: 'sonify_disable' },
-    { time: 14.0, type: 'calm' },
-    { time: 14.0, type: 'style', value: 0 }
-];

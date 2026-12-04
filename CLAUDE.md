@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```bash
 npm install                    # Install dependencies
-npm test                       # Headless Node assertions (uniform layout, shaders, naga WGSL validation, tensor physics, routine clock, renderer facade) + lint + typecheck + knip
+npm test                       # Headless Node assertions (uniform layout, shaders, naga WGSL validation, tensor physics, routine clock + engine, renderer facade) + lint + typecheck + knip
 npm run test:golden            # C++ neural field vs the JS reference (needs a host C++ compiler)
 GOLDEN_WASM=1 npm run test:golden  # + the em++ -msimd128 build under node (needs emsdk)
 npm run bench:wasm             # WASM bte_update() ms/step at 32³/48³/64³ (needs emsdk)
@@ -42,7 +42,7 @@ python3 verification/verify_clipmap_webgpu.py  # Optional WebGPU-only clipmap ch
 - **`shaders.js`** — All WGSL code (vertex, fragment, compute, post-processing) as template strings for all five visualization styles.
 - **`src/physics/tensor-field.js`** — CPU reference implementation of the neural field (`docs/tensor-physics.md`). Drives the WebGL2 fallback and is the standard the C++/WASM engine is tested against.
 - **`brain-renderer-webgl.js`** / **`brain-renderer-factory.js`** — WebGL2 fallback/debug renderer and backend-selection bootstrap (`?renderer=webgpu` vs `?renderer=webgl`). See `docs/webgl-fallback.md`.
-- **`routine-player.js`** — Orchestrates timed events (stimulus, camera movement, animations, audio, text, branching).
+- **`routine-player.js`** — Orchestrates timed events (stimulus, camera movement, animations, audio, text, branching). Handlers: `src/routine-handlers/` (one per type); phenomenon presets: `src/phenomena/`; clock/lerp internals: `src/routine-engine/`.
 - **`tensor-player.js`** — Synthesizes BCI patterns and loads pre-recorded tensor series (.bin, .npy, .csv).
 - **`inference-engine.js`** — ONNX Runtime integration for SqueezeNet inference (AI dreaming mode).
 - **`audio-reactor.js`** — Web Audio API microphone input for real-time audio reactivity.
@@ -225,6 +225,30 @@ is still 32³, the clipmap fine brick and the recursive-zoom cortical patch.
    `cognitiveLoad` and must never write it (it is a physics input). See
    `docs/field-resolution.md` §7–§8 and `docs/tensor-physics.md` §11.
 
+### 3d. One Handler per Event Type; Phenomena Are Data
+**The Issue:** routine handlers were registered in five places, and later
+registrations silently replaced earlier ones. Mini-routine hotkeys shadowed
+each other. Lerps targeted params the renderer never had, and five uniforms
+were uploaded but read by no shader.
+
+**How it is handled:** see `docs/phenomena.md` and AGENTS.md §5.7.
+`HandlerRegistry` (`src/routine-registry.js`) throws on a duplicate type, old
+names are `EVENT_ALIASES`, and `DEFAULT_RENDERER_PARAMS`
+(`src/renderer-params.js`) is the one param set for both backends.
+`tests/test_routine_engine.js` checks all of it.
+
+**Action:**
+1. **A new phenomenon is a preset file, unless it needs a new shader or field
+   effect.** Use `src/phenomena/presets/<id>.json` plus one import line in
+   `src/phenomena/index.js`. If it needs a new effect, add the uniform/WGSL
+   (§3) or field effect (§3a) first.
+2. A handler that needs code goes in a `src/routine-handlers/` module. Never
+   call `player.registerHandler()` for a built-in type: it throws.
+3. Schedule follow-ups with `player.scheduleEvents()` / `player.after()`. Never
+   push into `player.routine`.
+4. A mini-routine hotkey goes in a `src/mini-routines/` object literal, with a
+   key no other routine uses.
+
 ### 4. Minimal Automated Tests
 `npm test` runs headless Node assertions (`tests/test_uniform_layout.js`,
 `tests/test_shader.js`, `tests/test_tensor_physics.js`, `tests/test_voxel_dim.js`,
@@ -292,6 +316,12 @@ Routine files can drive SynaptiX through the custom `synaptix` event type. First
    `src/brain-renderer/uniforms.js` via `R.<name>` / `cOff('<name>')`
 4. Add UI slider to `index.html` and wire in `main.js`
 5. Run `npm test`
+
+### Adding a Routine Phenomenon
+1. Add `src/phenomena/presets/<id>.json` (schema: `docs/phenomena.md`)
+2. Import it in `src/phenomena/index.js`
+3. Optionally bind a hotkey in `src/mini-routines/part3.js` (unique key)
+4. Run `npm test`
 
 ### Adding a Brain Region Stimulus
 1. Define region bounds in `brain-renderer.js` `injectStimulus()`

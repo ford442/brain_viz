@@ -1,4 +1,13 @@
+// @ts-check
+// [Neuro-Weaver] Narrative, flow-control and multi-step routine events.
+// Single-envelope effects (oxytocin, neuroplasticity, memory formation, …)
+// are phenomenon presets in src/phenomena/presets/.
+import { withDefaults, emitText, randomRegion } from './helpers.js';
 
+/**
+ * @param {import('../routine-registry.js').HandlerRegistry} handlers
+ * @param {any} player
+ */
 export function registerNarrativeFlowHandlers(handlers, player) {
 
     // [Phase 2.5] Circadian Rhythm Simulation
@@ -12,37 +21,16 @@ export function registerNarrativeFlowHandlers(handlers, player) {
         player.startLerp({ key: 'colorShift', path: [-0.5, 0.2], duration: segment, ease: 'sineInOut' });
         player.startLerp({ key: 'flowSpeed', path: [1.0, 4.0], duration: segment, ease: 'sineInOut' });
 
-        if (player.routine) {
-            const middayTime = player.elapsedTime + segment;
-            const eveningTime = middayTime + segment;
-            const nightTime = eveningTime + segment;
-
-            const scheduleEvents = [
-                { time: middayTime, type: 'lerp', key: 'ambientLight', value: 0.2, duration: segment, ease: 'sineInOut' },
-                { time: middayTime, type: 'lerp', key: 'dirIntensity', value: 0.5, duration: segment, ease: 'sineInOut' },
-                { time: middayTime, type: 'lerp', key: 'colorShift', value: 0.8, duration: segment, ease: 'sineInOut' },
-                { time: middayTime, type: 'lerp', key: 'flowSpeed', value: 2.0, duration: segment, ease: 'sineInOut' },
-
-                { time: eveningTime, type: 'lerp', key: 'ambientLight', value: 0.05, duration: segment, ease: 'sineInOut' },
-                { time: eveningTime, type: 'lerp', key: 'dirIntensity', value: 0.1, duration: segment, ease: 'sineInOut' },
-                { time: eveningTime, type: 'lerp', key: 'colorShift', value: -0.8, duration: segment, ease: 'sineInOut' },
-                { time: eveningTime, type: 'lerp', key: 'flowSpeed', value: 0.5, duration: segment, ease: 'sineInOut' },
-
-                { time: nightTime, type: 'lerp', key: 'ambientLight', value: 0.2, duration: segment, ease: 'sineInOut' },
-                { time: nightTime, type: 'lerp', key: 'dirIntensity', value: 0.5, duration: segment, ease: 'sineInOut' },
-                { time: nightTime, type: 'lerp', key: 'colorShift', value: 0.0, duration: segment, ease: 'sineInOut' },
-                { time: nightTime, type: 'lerp', key: 'flowSpeed', value: 2.0, duration: segment, ease: 'sineInOut' }
-            ];
-
-            // Insert events keeping chronological order
-            scheduleEvents.forEach(e => {
-                let insertIdx = player.currentEventIndex ?? player.cursor;
-                while (insertIdx < player.routine.length && player.routine[insertIdx].time < e.time) {
-                    insertIdx++;
-                }
-                player.routine.splice(insertIdx, 0, e);
-            });
-        }
+        const PHASES = [
+            // [ambientLight, dirIntensity, colorShift, flowSpeed] for midday, evening, night
+            [0.2, 0.5, 0.8, 2.0],
+            [0.05, 0.1, -0.8, 0.5],
+            [0.2, 0.5, 0.0, 2.0],
+        ];
+        const keys = ['ambientLight', 'dirIntensity', 'colorShift', 'flowSpeed'];
+        player.scheduleEvents(PHASES.flatMap((values, i) => keys.map((key, k) => (
+            { time: segment * (i + 1), type: 'lerp', key, value: values[k], duration: segment, ease: 'sineInOut' }
+        ))));
     });
 
 
@@ -81,35 +69,23 @@ export function registerNarrativeFlowHandlers(handlers, player) {
             colorShift: -0.2 * intensity
         });
 
-        player.startLerp({ key: 'frequency', value: 0.5 * intensity, duration: duration * 0.5, ease: 'easeInOutSine' });
-        player.startLerp({ key: 'amplitude', value: 0.2 * intensity, duration: duration * 0.5, ease: 'easeInOutSine' });
-        player.startLerp({ key: 'flowSpeed', value: 0.3 * intensity, duration: duration * 0.5, ease: 'easeInOutSine' });
+        player.startLerp({ key: 'frequency', value: 0.5 * intensity, duration: duration * 0.5, ease: 'sineInOut' });
+        player.startLerp({ key: 'amplitude', value: 0.2 * intensity, duration: duration * 0.5, ease: 'sineInOut' });
+        player.startLerp({ key: 'flowSpeed', value: 0.3 * intensity, duration: duration * 0.5, ease: 'sineInOut' });
 
-        if (player.routine) {
-            const revertTime = player.elapsedTime + duration;
-
-            const revertEvents = [
-                { time: revertTime, type: 'lerp', key: 'frequency', value: 1.0, duration: duration * 0.5, ease: 'easeInOutSine' },
-                { time: revertTime, type: 'lerp', key: 'amplitude', value: 1.0, duration: duration * 0.5, ease: 'easeInOutSine' },
-                { time: revertTime, type: 'lerp', key: 'flowSpeed', value: 1.0, duration: duration * 0.5, ease: 'easeInOutSine' },
-                { time: revertTime, type: 'lerp', key: 'colorShift', value: 0.0, duration: duration * 0.5, ease: 'easeInOutSine' }
-            ];
-
-            // Insert events keeping chronological order
-            let insertIdx = player.currentEventIndex ?? player.cursor;
-            while (insertIdx < player.routine.length && player.routine[insertIdx].time < revertTime) {
-                insertIdx++;
-            }
-
-            player.routine.splice(insertIdx, 0, ...revertEvents);
-        }
+        player.scheduleEvents([
+            { time: duration, type: 'lerp', key: 'frequency', value: 1.0, duration: duration * 0.5, ease: 'sineInOut' },
+            { time: duration, type: 'lerp', key: 'amplitude', value: 1.0, duration: duration * 0.5, ease: 'sineInOut' },
+            { time: duration, type: 'lerp', key: 'flowSpeed', value: 1.0, duration: duration * 0.5, ease: 'sineInOut' },
+            { time: duration, type: 'lerp', key: 'colorShift', value: 0.0, duration: duration * 0.5, ease: 'sineInOut' },
+        ]);
     });
     // [Phase 28] DMN to TPN Transition Handoff
     handlers.set('dmn_to_tpn', (evt) => {
         const intensity = evt.intensity || 1.0;
         const duration = evt.duration || 3.0;
         const phase = evt.phase || 'engage'; // 'engage' or 'release'
-        const ease = evt.ease || 'easeInOutSine';
+        const ease = evt.ease || 'sineInOut';
 
         if (phase === 'engage') {
             // Fade out DMN hum, increase focus parameters
@@ -133,31 +109,6 @@ export function registerNarrativeFlowHandlers(handlers, player) {
     });
 
 
-
-    // [Phase 2] Oxytocin Burst
-    handlers.set('oxytocin', (evt) => {
-        const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-        const duration = evt.duration || 2.0;
-
-        // Trigger stimulus on both hemispheres symmetrically
-        player.executeEvent({ type: 'stimulus', target: [-0.8, 0.0, 0.0], intensity: intensity * 2.0 });
-        player.executeEvent({ type: 'stimulus', target: [0.8, 0.0, 0.0], intensity: intensity * 2.0 });
-
-        // Instantly apply warm color shift and slow, flowing speed
-        player.renderer.setParams({
-            flowSpeed: 2.0 * intensity,
-            colorShift: 0.3 * intensity, // Warm/golden tone
-            amplitude: 0.8 * intensity
-        });
-
-        // Slowly fade back to normal
-        if (duration > 0) {
-            const ease = evt.ease || 'sineInOut';
-            player.startLerp({ key: 'flowSpeed', value: 4.0, duration: duration, ease: ease });
-            player.startLerp({ key: 'colorShift', value: 0.0, duration: duration, ease: ease });
-            player.startLerp({ key: 'amplitude', value: 0.5, duration: duration, ease: ease });
-        }
-    });
 
     // [Phase 2] Dynamic Time Dilation
     handlers.set('speed', (evt) => {
@@ -291,154 +242,40 @@ export function registerNarrativeFlowHandlers(handlers, player) {
 
 
 
-    // [Phase 2.5] Visual Cortex Fatigue
-    handlers.set('visual_cortex_fatigue', (evt) => {
-        const duration = evt.duration || 5.0;
-        const ease = evt.ease || 'sineInOut';
-        const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-        player.startLerp({ key: 'visualFatigue', value: intensity, duration: duration, ease: ease });
-        if (evt.message) {
-            player.executeEvent({ type: 'text', message: evt.message, duration: duration });
-        }
-    });
-
     // [Phase 10] Auditory Hallucinations
     handlers.set('auditory_hallucination', (evt) => {
         const flashes = evt.flashes || 10;
         const duration = evt.duration || 2.0;
         const intensity = evt.intensity || 2.0;
 
+        const events = [];
         for (let i = 0; i < flashes; i++) {
-            const timeOffset = (Math.random() * duration);
-
-            // Generate random coordinate roughly around temporal lobe
+            // A random point roughly around a temporal lobe
             const x = (Math.random() > 0.5 ? 1 : -1) * (0.5 + Math.random() * 0.3);
             const y = -0.2 + Math.random() * 0.4;
             const z = -0.3 + Math.random() * 0.6;
-
-            // We use setTimeout because this is an instant handler, but we want the flashes distributed over time.
-            // Alternatively, we could inject these into the timeline, but since we are inside a handler, setTimeout is acceptable for transient visual effects.
-            // But since RoutinePlayer relies on a declarative timeline, modifying the timeline is better.
-
-            const dynamicEvent = {
-                time: player.elapsedTime + timeOffset,
+            events.push({
+                time: Math.random() * duration,
                 type: 'stimulus',
                 target: [x, y, z],
-                intensity: intensity * (0.5 + Math.random() * 0.5)
-            };
-
-            // Find insertion point to keep routine sorted
-            let insertIdx = player.cursor;
-            while (insertIdx < player.routine.length && player.routine[insertIdx].time <= dynamicEvent.time) {
-                insertIdx++;
-            }
-            player.routine.splice(insertIdx, 0, dynamicEvent);
+                intensity: intensity * (0.5 + Math.random() * 0.5),
+            });
         }
-    });
-
-    // [Phase 10] Neuroplasticity Sprouting
-    handlers.set('neuroplasticity', (evt) => {
-        const intensity = evt.intensity !== undefined ? evt.intensity : 1.5;
-        const duration = evt.duration || 5.0;
-        const ease = evt.ease || 'sineInOut';
-
-        player.startLerp({ key: 'growth', value: intensity, duration: duration, ease: ease });
-        player.startLerp({ key: 'flowSpeed', value: 8.0, duration: duration, ease: ease });
-    });
-
-    // [Phase 10] Neuroplasticity Decay
-    handlers.set('neuroplasticity_decay', (evt) => {
-        const duration = evt.duration || 5.0;
-        const ease = evt.ease || 'sineInOut';
-
-        player.startLerp({ key: 'growth', value: 0.5, duration: duration, ease: ease });
-        player.startLerp({ key: 'flowSpeed', value: 2.0, duration: duration, ease: ease });
-        player.startLerp({ key: 'amplitude', value: 0.1, duration: duration, ease: ease });
-        player.startLerp({ key: 'plasticityDecay', value: 1.0, duration: duration, ease: ease });
-
-        if (evt.message) {
-            player.executeEvent({ type: 'text', message: evt.message, duration: duration });
-        }
-    });
-
-    // [Phase 15] Dendritic Growth Animation
-    handlers.set('dendritic_growth', (evt) => {
-        const intensity = evt.intensity !== undefined ? evt.intensity : 1.5;
-        const duration = evt.duration || 5.0;
-        const ease = evt.ease || 'sineInOut';
-
-        player.startLerp({ key: 'growth', value: intensity, duration: duration, ease: ease });
-
-        if (evt.message) {
-            player.executeEvent({ type: 'text', message: evt.message, duration: duration });
-        }
-    });
-
-
-    // [Phase 19] Memory Formation
-    handlers.set('memory_formation', (evt) => {
-        const intensity = evt.intensity !== undefined ? evt.intensity : 2.0;
-        const duration = evt.duration || 5.0;
-        const ease = evt.ease || 'sineInOut';
-
-        player.startLerp({ key: 'sparkle', value: intensity, duration: duration, ease: ease });
-        player.startLerp({ key: 'growth', value: intensity * 1.5, duration: duration, ease: ease });
-        player.startLerp({ key: 'flowSpeed', value: 5.0 * intensity, duration: duration, ease: ease });
-
-        if (evt.message) {
-            player.executeEvent({ type: 'text', message: evt.message, duration: duration });
-        }
-    });
-
-    // [Phase 14] Dynamic Network Topology
-    handlers.set('dynamic_topology', (evt) => {
-        const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-        const duration = evt.duration || 3.0;
-        const ease = evt.ease || 'sineInOut';
-        player.startLerp({ key: 'networkTopology', value: intensity, duration: duration, ease: ease });
-        if (evt.message) {
-            player.executeEvent({ type: 'text', message: evt.message, duration: duration });
-        }
+        player.scheduleEvents(events);
     });
 
     handlers.set('collaborative_brain_storming', (evt) => {
-        const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-        const duration = evt.duration || 5.0;
-
-        const regions = Object.keys(player.regions);
-        const eventsToInsert = [];
-
-        if (regions.length > 0 && player.routine) {
-            const numStimuli = Math.floor(duration * 2);
-            for (let i = 0; i < numStimuli; i++) {
-                const target = regions[Math.floor(Math.random() * regions.length)];
-                eventsToInsert.push({
-                    time: player.elapsedTime + (Math.random() * duration),
-                    type: 'stimulus',
-                    target: target,
-                    intensity: intensity * 1.5
-                });
+        const { intensity, duration } = withDefaults(evt, { duration: 5.0 });
+        if (randomRegion(player)) {
+            const events = [];
+            for (let i = 0; i < Math.floor(duration * 2); i++) {
+                events.push({ time: Math.random() * duration, type: 'stimulus', target: randomRegion(player), intensity: intensity * 1.5 });
             }
+            player.scheduleEvents(events);
         }
-
-        if (eventsToInsert.length > 0 && player.routine) {
-            eventsToInsert.sort((a, b) => a.time - b.time);
-            let insertIdx = player.cursor;
-            for (const ev of eventsToInsert) {
-                while (insertIdx < player.routine.length && player.routine[insertIdx].time < ev.time) {
-                    insertIdx++;
-                }
-                player.routine.splice(insertIdx, 0, ev);
-                insertIdx++;
-            }
-        }
-
         player.startLerp({ key: 'flowSpeed', value: 8.0 * intensity, duration: 2.0, ease: 'quadOut' });
-        player.startLerp({ key: 'flowSpeed', value: 4.0, duration: duration, ease: 'quadIn', delay: 2.0 });
-
-        if (evt.message) {
-            player.executeEvent({ type: 'text', message: evt.message, duration: duration });
-        }
+        player.startLerp({ key: 'flowSpeed', value: 4.0, duration, ease: 'quadIn', delay: 2.0 });
+        emitText(player, evt, duration);
     });
 
     // [Phase 14] Synchronized Firing Patterns
@@ -457,99 +294,29 @@ export function registerNarrativeFlowHandlers(handlers, player) {
         }
 
         const regions = Object.keys(player.regions);
-        if (regions.length > 0 && player.routine) {
-            const eventsToInsert = [];
+        if (regions.length > 0) {
+            const events = [];
             for (let i = 0; i < numPulses; i++) {
-                const t = player.elapsedTime + (i * rate);
-
+                const t = i * rate;
                 // Stimulate all regions simultaneously
                 for (const region of regions) {
-                    eventsToInsert.push({
-                        time: t, type: 'stimulus', target: region, intensity: intensity
-                    });
+                    events.push({ time: t, type: 'stimulus', target: region, intensity });
                 }
-
-                eventsToInsert.push({
-                    time: t, type: 'lerp', key: 'amplitude', value: 1.5 * intensity, duration: rate * 0.4, ease: 'quadOut'
-                });
-                eventsToInsert.push({
-                    time: t + (rate * 0.4), type: 'lerp', key: 'amplitude', value: 0.5, duration: rate * 0.6, ease: 'quadIn'
-                });
+                events.push({ time: t, type: 'lerp', key: 'amplitude', value: 1.5 * intensity, duration: rate * 0.4, ease: 'quadOut' });
+                events.push({ time: t + (rate * 0.4), type: 'lerp', key: 'amplitude', value: 0.5, duration: rate * 0.6, ease: 'quadIn' });
             }
-            eventsToInsert.sort((a, b) => a.time - b.time);
-
-            let insertIdx = player.cursor;
-            for (const ev of eventsToInsert) {
-                while (insertIdx < player.routine.length && player.routine[insertIdx].time < ev.time) {
-                    insertIdx++;
-                }
-                player.routine.splice(insertIdx, 0, ev);
-                insertIdx++;
-            }
+            player.scheduleEvents(events);
         }
     });
 
+    // Spatial memory retrieval: breadcrumbs (spatialMemory) rise over the
+    // first 20% of the duration (seconds), then fade.
     handlers.set('spatial_memory_retrieval', (evt) => {
         const intensity = evt.intensity || 1.0;
-        const duration = evt.duration || 3000;
-
-        player.renderer.setParams({ memoryBreadcrumbs: 0.0 });
-        player.startLerp({ key: 'memoryBreadcrumbs', value: intensity, duration: duration * 0.2, ease: 'sineOut' });
-
-        // Instead of setTimeout or mutating the routine, we use a delayed tween
-        player.startLerp({ key: 'memoryBreadcrumbs', value: 0.0, duration: duration * 0.8, ease: 'sineIn', delay: duration * 0.2 });
-    });
-
-    handlers.set('psychedelic_trip', (evt) => {
-        const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-        const duration = evt.duration !== undefined ? evt.duration : 1.0;
-
-        player.startLerp({
-            key: 'psychedelic',
-            value: intensity,
-            duration: duration,
-            ease: 'sineInOut'
-        });
-
-        if (intensity > 0) {
-            player.startLerp({
-                key: 'aberration',
-                value: intensity * 2.0,
-                duration: duration,
-                ease: 'sineInOut'
-            });
-            player.startLerp({
-                key: 'flowSpeed',
-                value: 4.0 + (intensity * 2.0), // base flow speed + intensity
-                duration: duration,
-                ease: 'sineInOut'
-            });
-        } else {
-             player.startLerp({
-                key: 'aberration',
-                value: 0.0,
-                duration: duration,
-                ease: 'sineInOut'
-            });
-             player.startLerp({
-                key: 'flowSpeed',
-                value: 4.0, // default
-                duration: duration,
-                ease: 'sineInOut'
-            });
-        }
-    });
-
-    handlers.set('signal_trails', (evt) => {
         const duration = evt.duration || 3.0;
-        const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-        const ease = evt.ease || 'sineInOut';
-
-        player.startLerp({ key: 'trailLength', value: intensity, duration: duration, ease: ease });
-
-        if (evt.message) {
-            player.executeEvent({ type: 'text', message: evt.message, duration: duration });
-        }
+        player.renderer.setParams({ spatialMemory: 0.0 });
+        player.startLerp({ key: 'spatialMemory', value: intensity, duration: duration * 0.2, ease: 'sineOut' });
+        player.startLerp({ key: 'spatialMemory', value: 0.0, duration: duration * 0.8, ease: 'sineIn', delay: duration * 0.2 });
     });
 
     handlers.set('spatial_memory', (evt) => {
@@ -563,5 +330,13 @@ export function registerNarrativeFlowHandlers(handlers, player) {
         if (evt.message) {
             player.executeEvent({ type: 'text', message: evt.message, duration: duration });
         }
+    });
+
+    // Eureka moment: gamma resonance and a burst of sparkle.
+    handlers.set('eureka_moment', (evt) => {
+        const { intensity, duration, ease } = withDefaults(evt, { duration: 5.0, ease: 'sineInOut' });
+        player.executeEvent({ type: 'brainwave_resonance', band: 'gamma', intensity: intensity * 1.5, duration });
+        player.startLerp({ key: 'sparkle', value: 2.5 * intensity, duration, ease });
+        emitText(player, evt, duration);
     });
 }

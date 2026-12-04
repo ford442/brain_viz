@@ -26,7 +26,7 @@ export default [
     {
         files: ['src/**/*.js'],
         languageOptions: {
-            ecmaVersion: 2022,
+            ecmaVersion: 2025, // 2025: JSON import attributes (src/phenomena/index.js)
             sourceType: 'module',
             globals: { ...globals.browser },
         },

@@ -25,6 +25,8 @@
 - **One neural field**: the volumetric physics is specified in [`docs/tensor-physics.md`](tensor-physics.md) and implemented by the WGSL compute shader, `src/physics/tensor-field.js` (CPU reference, drives the WebGL2 fallback) and the C++ engine in `wasm/src/`. Never add a field effect to one of them only — spec first, then all three, then `npm run test:all` and `npm run test:wgsl` (the shader vs the CPU reference). Never upload a parameter the field ignores (§6.14); neuromodulation is §3.4.
 - **One renderer facade, two backends**: `BrainRenderer` (WebGPU) and `BrainRendererWebGL` must both implement the app-facing method contract documented in [`src/renderer-contract.js`](../src/renderer-contract.js) — `npm run check:facade` fails the build if a new method lands on only one.
 
+- **One handler per event type; phenomena are data**: a new routine phenomenon is a JSON preset in [`src/phenomena/presets/`](../src/phenomena/presets/), unless it needs a new shader or field effect (add that first, then the preset). Registering a handler type twice throws ([`src/routine-registry.js`](../src/routine-registry.js)). Every lerped param must be in [`src/renderer-params.js`](../src/renderer-params.js). Handlers schedule follow-ups with `player.scheduleEvents()`, never by pushing into `player.routine`. Mini-routine hotkeys are unique keys in [`src/mini-routines/`](../src/mini-routines/). See [`docs/phenomena.md`](phenomena.md).
+
 ## Visualization Modes & Shortcuts
 A segmented pill selector at the top of the control panel switches the active render style. Keyboard shortcuts (ignored while typing in a field):
 

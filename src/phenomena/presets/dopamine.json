@@ -1,0 +1,37 @@
+{
+  "id": "dopamine",
+  "description": "[Phase 2] Dopamine burst: instant flow/amplitude spike with dopamine trails, fading back.",
+  "defaults": {
+    "duration": 1
+  },
+  "releaseEase": "quadOut",
+  "envelopes": [
+    {
+      "param": "flowSpeed",
+      "to": {
+        "scale": 20.0
+      },
+      "attack": 0,
+      "release": 1,
+      "rest": 4.0
+    },
+    {
+      "param": "amplitude",
+      "to": {
+        "scale": 1.5
+      },
+      "attack": 0,
+      "release": 1,
+      "rest": 0.5
+    },
+    {
+      "param": "dopamineTrails",
+      "to": {
+        "scale": 1.0
+      },
+      "attack": 0,
+      "release": 1,
+      "rest": 0.0
+    }
+  ]
+}

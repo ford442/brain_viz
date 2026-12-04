@@ -90,7 +90,8 @@ fn main(input: SparkInput) -> SparkOutput {
     }
 
     let localActivity = sampleSmoothedVoxelValue(anchor);
-    let pulseSpeed = uniforms.flowSpeed * mix(0.55, 1.25, localActivity + uniforms.fluidActive * 0.2);
+    // particleSpeed scales spark travel only (0 freezes the sparks in place).
+    let pulseSpeed = uniforms.flowSpeed * max(uniforms.particleSpeed, 0.0) * mix(0.55, 1.25, localActivity + uniforms.fluidActive * 0.2);
     let travel = (fract(uniforms.time * pulseSpeed * speedMul + input.anchorPhase.w + bundleId * 0.071) - 0.5);
     let trailScale = mix(0.10, 0.34, localActivity) * mix(0.8, 1.25, strength);
     let center = anchor + tangent * (travel * trailScale);
