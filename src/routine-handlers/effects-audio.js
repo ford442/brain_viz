@@ -1,3 +1,4 @@
+import { withDefaults } from './helpers.js';
 import { handleCamera } from '../routine-camera.js';
 
 export function registerEffectsAudioHandlers(handlers, player) {
@@ -79,7 +80,7 @@ export function registerEffectsAudioHandlers(handlers, player) {
     // [Phase 12] Clip Plane / Internal Reveal
     handlers.set('clip', (evt) => {
         const targetZ = evt.sliceZ !== undefined ? evt.sliceZ : 0.0; // 0.0 is center, 2.0 is outside
-        const duration = evt.duration || 2.0;
+        const { duration } = withDefaults(evt, { duration: 2.0 });
         const ease = evt.ease || 'sineInOut';
 
         player.startLerp({
@@ -113,7 +114,7 @@ export function registerEffectsAudioHandlers(handlers, player) {
             }
         }
 
-        const duration = evt.duration || 5.0;
+        const { duration } = withDefaults(evt, { duration: 5.0 });
         const transitionDuration = evt.transitionDuration || 0.1;
         const vol = evt.volume !== undefined ? evt.volume : 0.5;
         const now = player.audioContext.currentTime;
@@ -246,7 +247,7 @@ export function registerEffectsAudioHandlers(handlers, player) {
             // Play synthesized tone
             const freq = evt.frequency || 440;
             const type = evt.oscType || 'sine'; // 'sine', 'square', 'sawtooth', 'triangle'
-            const duration = evt.duration || 0.5;
+            const { duration } = withDefaults(evt, { duration: 0.5 });
 
             const osc = player.audioContext.createOscillator();
 

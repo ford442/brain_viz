@@ -4,6 +4,8 @@
 // (also authorable directly in a routine as a narrative marker).
 // `training_end` is emitted on course completion/failure and drives routine
 // auto-branching via the course's `onSuccessRoutine` / `onFailRoutine` sub-routine names.
+import { emitText } from './helpers.js';
+
 export function registerTrainingHandlers(handlers, player) {
     handlers.set('training_start', (evt) => {
         if (!player.trainingEngine) {
@@ -15,9 +17,7 @@ export function registerTrainingHandlers(handlers, player) {
 
     handlers.set('training_checkpoint', (evt) => {
         console.log(`[Training] Checkpoint reached: ${evt.label || evt.index}`);
-        if (evt.message) {
-            player.executeEvent({ type: 'text', message: evt.message, duration: evt.duration || 2.0 });
-        }
+        emitText(player, evt, evt.duration || 2.0);
     });
 
     handlers.set('training_end', (evt) => {
