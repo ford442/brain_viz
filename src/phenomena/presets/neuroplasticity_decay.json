@@ -1,0 +1,26 @@
+{
+  "id": "neuroplasticity_decay",
+  "description": "[Phase 10] Neuroplasticity decay: growth recedes, activity fades.",
+  "defaults": {
+    "duration": 5
+  },
+  "ease": "sineInOut",
+  "envelopes": [
+    {
+      "param": "growth",
+      "to": 0.5
+    },
+    {
+      "param": "flowSpeed",
+      "to": 2.0
+    },
+    {
+      "param": "amplitude",
+      "to": 0.1
+    },
+    {
+      "param": "plasticityDecay",
+      "to": 1.0
+    }
+  ]
+}

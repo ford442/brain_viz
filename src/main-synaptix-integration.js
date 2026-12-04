@@ -232,9 +232,9 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
             audioReactor.stop();
             audioBtn.textContent = 'Enable Audio Reactivity 🎤';
             audioBtn.style.background = '#442';
-            if (player.routine) {
-                player.routine = player.routine.filter(evt => evt.type !== 'respiration');
-            }
+            // Respiration stays on (it is on by default); the breath rate falls
+            // back to 1.0 once the reactor stops reporting energy. Never edit
+            // player.routine in place — it shifts the playback cursor.
         }
     };
     controls.appendChild(audioBtn);

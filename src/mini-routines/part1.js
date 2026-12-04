@@ -20,8 +20,7 @@ export const MINI_ROUTINES_PART1 = {
         { time: 7.0, type: 'calm' }
     ],
 
-
-    'W': [ // Dynamic Weather Simulation
+    'dynamic_weather_demo': [ // Dynamic Weather Simulation
         { time: 0.0, type: 'text', message: 'Storm Approaching: Modulating Weather', duration: 4.0 },
         { time: 0.0, type: 'style', value: 0 },
         { time: 0.0, type: 'camera', target: 'overview', duration: 2.0, ease: 'sineInOut' },
@@ -31,8 +30,7 @@ export const MINI_ROUTINES_PART1 = {
         { time: 16.0, type: 'text', message: 'Weather Normalized', duration: 3.0 }
     ],
 
-
-    'X': [ // Neurotransmitter Depletion
+    'neurotransmitter_depletion_demo': [ // Neurotransmitter Depletion
         { time: 0.0, type: 'text', message: 'Simulating Neurotransmitter Depletion', duration: 4.0 },
         { time: 0.0, type: 'style', value: 0 },
         { time: 0.0, type: 'camera', target: 'overview', duration: 2.0, ease: 'sineInOut' },
@@ -41,7 +39,7 @@ export const MINI_ROUTINES_PART1 = {
         { time: 16.0, type: 'text', message: 'Network Restored', duration: 3.0 },
         { time: 17.0, type: 'calm' }
     ],
-    'F': [ // Flow State Synchronization
+    'flow_state_demo': [ // Flow State Synchronization
         { time: 0.0, type: 'text', message: 'Entering Flow State', duration: 3.0 },
         { time: 0.0, type: 'style', value: 2 }, // Connectome view
         { time: 0.0, type: 'camera', target: 'overview', duration: 2.0, ease: 'sineInOut' },
@@ -50,7 +48,7 @@ export const MINI_ROUTINES_PART1 = {
         { time: 8.0, type: 'text', message: 'Flow State Concluded', duration: 3.0 }
     ],
 
-    'V': [ // Visual Cortex Edge Detection Filter
+    'visual_cortex_edge_filter': [ // Visual Cortex Edge Detection Filter
         { time: 0.0, type: 'text', message: 'Visual Cortex Processing', duration: 3.0 },
         { time: 0.0, type: 'neuromodulator', profile: 'acetylcholine' },
         { time: 0.0, type: 'visual_cortex_filter', intensity: 1.0, duration: 1.5, ease: 'cubicOut' },
@@ -61,7 +59,7 @@ export const MINI_ROUTINES_PART1 = {
         { time: 6.0, type: 'calm' }
     ],
 
-    'Z': [ // Clip Plane / Internal Reveal Showcase
+    'clip_plane_reveal': [ // Clip Plane / Internal Reveal Showcase
         { time: 0.0, type: 'text', message: 'Internal Reveal: Deep Slice', duration: 4.0 },
         { time: 0.0, type: 'style', value: 2 }, // Connectome view
         { time: 0.0, type: 'camera', target: 'frontal', duration: 1.0 },
@@ -73,27 +71,13 @@ export const MINI_ROUTINES_PART1 = {
         { time: 8.0, type: 'camera', target: 'global', duration: 2.0 }
     ],
 
-    'O': [
+    'camera_pathfinding_demo': [
         { type: 'camera', target: 'occipital', duration: 1.0, ease: 'sineInOut', avoidCollision: false },
         { type: 'camera', target: 'frontal', duration: 3.0, ease: 'sineInOut', avoidCollision: true }, // Will trigger pathfinding and FOV bump
         { type: 'text', message: 'Dynamic FOV Shift', duration: 3.0 }
     ],
 
-    'K': [
-        { time: 0.0, type: 'text', message: 'Memory Formation Sequence', duration: 4.0 },
-        { time: 0.0, type: 'camera', target: 'temporal-lobe', duration: 3.0, ease: 'sineInOut' },
-        { time: 1.0, type: 'memory_formation', intensity: 2.5, duration: 4.0 },
-        { time: 5.0, type: 'camera', target: 'global', duration: 3.0, ease: 'sineInOut' }
-    ],
-
-    'Y': [
-        { time: 0.0, type: 'text', message: 'Memory Formation Sequence', duration: 4.0 },
-        { time: 0.0, type: 'camera', target: 'temporal-lobe', duration: 3.0, ease: 'sineInOut' },
-        { time: 1.0, type: 'memory_formation', intensity: 2.5, duration: 4.0 },
-        { time: 5.0, type: 'camera', target: 'global', duration: 3.0, ease: 'sineInOut' }
-    ],
-
-    'x': [
+    'X': [ // SynaptiX Showcase (README quick start)
         { time: 0.0, type: 'text', message: 'SynaptiX Showcase', duration: 2.0 },
         { time: 0.0, type: 'synaptix', action: 'phantom-sequence', sequence: 'resonance', aiInfluence: 0.68, resonanceThreshold: 0.16, sourceInfo: 'Built-in SynaptiX resonance phantoms' },
         { time: 0.1, type: 'camera', target: 'overview', duration: 1.2 },
@@ -109,15 +93,14 @@ export const MINI_ROUTINES_PART1 = {
         { time: 4.9, type: 'camera', target: 'close-up', duration: 1.8 },
         { time: 5.4, type: 'text', message: 'Human and synthetic activations converge.', duration: 2.2 }
     ],
-    // eslint-disable-next-line no-dupe-keys -- KNOWN BUG: overwrites 'X' Neurotransmitter Depletion above, which is unreachable. Needs a new hotkey.
-    'X': [ // Marker Event Showcase
+    'marker_showcase': [ // Marker Event Showcase
         { time: 0.0, type: 'text', message: 'Marker Event Test', duration: 2.0 },
         { time: 0.5, type: 'marker', label: 'Marker Alpha' },
         { time: 1.5, type: 'marker', label: 'Marker Beta' },
         { time: 2.5, type: 'marker', label: 'Marker Gamma' }
     ],
 
-    'H': [ // Heartbeat Pulse
+    'heartbeat_demo': [ // Heartbeat Pulse
         { time: 0.0, type: 'text', message: 'Heartbeat Simulation', duration: 3.0 },
         { time: 0.0, type: 'style', value: 2 }, // Connectome style for visible pulses
         { time: 0.0, type: 'heartbeat', intensity: 1.0, duration: 1.0 },
@@ -132,7 +115,7 @@ export const MINI_ROUTINES_PART1 = {
         { time: 4.5, type: 'calm' }
     ],
 
-    '!': [ // Electrical Exposure (High voltage, rapid chaotic firing, harsh audio)
+    'electrical_exposure': [ // Electrical Exposure (High voltage, rapid chaotic firing, harsh audio)
         { time: 0.0, type: 'text', message: 'HAZARD: ELECTRICAL EXPOSURE', duration: 2.5 },
         { time: 0.0, type: 'style', value: 1 }, // Cyber/Wireframe style
         { time: 0.0, type: 'shake', intensity: 0.3, duration: 2.0 }, // Intense shaking
@@ -146,7 +129,7 @@ export const MINI_ROUTINES_PART1 = {
         { time: 2.5, type: 'calm' },
         { time: 2.5, type: 'text', message: 'Voltage Stabilized', duration: 1.5 }
     ],
-    'M': [ // Vapor/Mercury Exposure (Sluggish, toxic, disorienting)
+    'mercury_vapor_exposure': [ // Vapor/Mercury Exposure (Sluggish, toxic, disorienting)
         { time: 0.0, type: 'text', message: 'HAZARD: NEUROTOXIC VAPOR DETECTED', duration: 4.0 },
         { time: 0.0, type: 'style', value: 3 }, // Heatmap mode
         { time: 0.0, type: 'lerp', key: 'flowSpeed', value: 0.5, duration: 3.0, ease: 'quadOut' }, // Extremely sluggish signals
@@ -160,15 +143,11 @@ export const MINI_ROUTINES_PART1 = {
         { time: 5.0, type: 'text', message: 'Toxicity Clearing...', duration: 2.0 }
     ],
 
-
-
-    // eslint-disable-next-line no-dupe-keys -- KNOWN BUG: overwrites 'K' Memory Formation Sequence above, which is unreachable. Needs a new hotkey.
-    'K': [ // ATP Energy Depletion
+    'atp_depletion_demo': [ // ATP Energy Depletion
         { time: 0.0, type: 'text', message: 'ATP Energy Depletion', duration: 3.0 },
         { time: 0.0, type: 'atp_depletion', intensity: 1.0, duration: 6.0 }
     ],
-    // eslint-disable-next-line no-dupe-keys -- KNOWN BUG: overwrites 'W' Dynamic Weather Simulation above, which is unreachable. Needs a new hotkey.
-    'W': [ // Sensory Overload
+    'sensory_overload_demo': [ // Sensory Overload
         { time: 0.0, type: 'text', message: 'Sensory Overload Detected...', duration: 2.0 },
         { time: 0.0, type: 'style', value: 1 }, // Cyber
         { time: 0.0, type: 'sound', frequency: 1500, oscType: 'sawtooth', duration: 4.0, volume: 0.6 },
@@ -177,7 +156,7 @@ export const MINI_ROUTINES_PART1 = {
         { time: 6.0, type: 'calm' },
         { time: 6.0, type: 'style', value: 0 }
     ],
-    '_': [ // Neural Network Pruning
+    'neural_pruning_demo': [ // Neural Network Pruning
         { time: 0.0, type: 'style', value: 2 }, // Connectome
         { time: 0.0, type: 'text', message: 'Simulating Neural Network Pruning', duration: 3.0 },
         { time: 0.0, type: 'neural_pruning', duration: 10.0 },
@@ -185,7 +164,7 @@ export const MINI_ROUTINES_PART1 = {
         { time: 15.0, type: 'calm' }
     ],
 
-    'z': [ // Default Mode Network
+    'default_mode_network_demo': [ // Default Mode Network
         { time: 0.0, type: 'style', value: 2 }, // Connectome
         { time: 0.0, type: 'camera', target: 'isometric', duration: 2.0 },
         { time: 0.0, type: 'dmn', intensity: 1.0, duration: 4.0 },
@@ -213,7 +192,7 @@ export const MINI_ROUTINES_PART1 = {
         { time: 0.5, type: 'lerp', key: 'sliceZ', value: 1.5, duration: 4.0 },
         { time: 5.0, type: 'param', key: 'sliceZ', value: 2.0 } // Reset slice
     ],
-    '4': [ // Serotonin Surge
+    'serotonin_flood': [ // Serotonin Surge
         { time: 0.0, type: 'text', message: 'Serotonin Flood...', duration: 2.0 },
         { time: 0.0, type: 'style', value: 2 }, // Connectome
         { time: 0.0, type: 'serotonin', intensity: 2.0, duration: 3.0 },

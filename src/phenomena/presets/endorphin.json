@@ -1,0 +1,51 @@
+{
+  "id": "endorphin",
+  "description": "[Phase 2] Endorphin rush: stress and shake suppressed, soothing shift, harmonic swell.",
+  "defaults": {
+    "duration": 3
+  },
+  "releaseEase": "quadInOut",
+  "envelopes": [
+    {
+      "param": "stress",
+      "to": 0.0,
+      "attack": 0
+    },
+    {
+      "param": "shake",
+      "to": 0.0,
+      "attack": 0
+    },
+    {
+      "param": "colorShift",
+      "to": {
+        "scale": 0.2
+      },
+      "attack": 0,
+      "release": 1,
+      "rest": 0.0
+    },
+    {
+      "param": "amplitude",
+      "to": {
+        "scale": 1.5
+      },
+      "attack": 0.5,
+      "release": 0.5,
+      "rest": 1.0,
+      "ease": "sineOut",
+      "releaseEase": "sineIn"
+    },
+    {
+      "param": "flowSpeed",
+      "to": {
+        "scale": 2.0
+      },
+      "attack": 0.5,
+      "release": 0.5,
+      "rest": 1.0,
+      "ease": "sineOut",
+      "releaseEase": "sineIn"
+    }
+  ]
+}

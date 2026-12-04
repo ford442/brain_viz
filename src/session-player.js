@@ -44,7 +44,7 @@ export class SessionPlayer {
         this.noteCursor = 0;
         /** @type {{tensorIndex?: number, visualIndex?: number, audioIndex?: number, noteIndex?: number}} */
         this.lastResolved = {};
-        this.routinePlayer?.registerHandler('session_note', () => {});
+        // 'session_note' is a built-in no-op routine event (src/routine-handlers/engine.js); the panel reads it from the event stream.
     }
 
     async load(input) {

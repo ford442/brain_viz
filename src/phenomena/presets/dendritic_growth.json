@@ -1,0 +1,17 @@
+{
+  "id": "dendritic_growth",
+  "description": "[Phase 15] Dendritic growth animation.",
+  "defaults": {
+    "intensity": 1.5,
+    "duration": 5
+  },
+  "ease": "sineInOut",
+  "envelopes": [
+    {
+      "param": "growth",
+      "to": {
+        "scale": 1.0
+      }
+    }
+  ]
+}

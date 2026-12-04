@@ -1,0 +1,25 @@
+{
+  "id": "neurotransmitter_depletion",
+  "description": "Neurotransmitter depletion: mesh decimation and dimming.",
+  "defaults": {
+    "duration": 5
+  },
+  "envelopes": [
+    {
+      "param": "decimation",
+      "to": {
+        "scale": 1.0
+      },
+      "ease": "quadIn"
+    },
+    {
+      "param": "ambientLight",
+      "to": {
+        "base": 0.2,
+        "scale": -0.1,
+        "min": 0.05
+      },
+      "ease": "quadIn"
+    }
+  ]
+}

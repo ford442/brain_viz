@@ -1,0 +1,99 @@
+{
+  "id": "atp_depletion",
+  "description": "[Phase 5] ATP energy depletion cascade: regional shutdown, global slow-motion and dimming, then recovery.",
+  "defaults": {
+    "duration": 8
+  },
+  "envelopes": [
+    {
+      "param": "sparkle",
+      "to": 0.1,
+      "attack": 0.3,
+      "hold": 0.7,
+      "release": 0.5,
+      "rest": 0.0,
+      "ease": "quadIn",
+      "releaseEase": "quadIn"
+    },
+    {
+      "param": "pulseSaturation",
+      "to": 0.2,
+      "attack": 0.4,
+      "hold": 0.6,
+      "release": 0.5,
+      "rest": 1.0,
+      "ease": "quadIn",
+      "releaseEase": "quadIn"
+    },
+    {
+      "param": "decimation",
+      "to": {
+        "scale": 0.15
+      },
+      "attack": 0.5,
+      "hold": 0.5,
+      "release": 0.5,
+      "rest": 0.0,
+      "ease": "quadIn",
+      "releaseEase": "quadIn"
+    },
+    {
+      "param": "playbackSpeed",
+      "to": {
+        "base": 0.4,
+        "scale": -0.2,
+        "min": 0.05
+      },
+      "delay": 0.4,
+      "attack": 0.6,
+      "release": 0.5,
+      "rest": 1.0,
+      "ease": "quadOut",
+      "releaseEase": "quadIn"
+    },
+    {
+      "param": "ambientLight",
+      "to": 0.1,
+      "delay": 0.4,
+      "attack": 0.6,
+      "release": 0.5,
+      "rest": 1.2,
+      "ease": "quadOut",
+      "releaseEase": "quadIn"
+    },
+    {
+      "param": "dirIntensity",
+      "to": 0.2,
+      "delay": 0.4,
+      "attack": 0.6,
+      "release": 0.5,
+      "rest": 1.0,
+      "ease": "quadOut",
+      "releaseEase": "quadIn"
+    },
+    {
+      "param": "colorShift",
+      "to": {
+        "scale": -0.9
+      },
+      "delay": 0.4,
+      "attack": 0.6,
+      "release": 0.5,
+      "rest": 0.0,
+      "ease": "quadOut",
+      "releaseEase": "quadIn"
+    },
+    {
+      "param": "fogDensity",
+      "to": {
+        "scale": 0.08
+      },
+      "delay": 0.4,
+      "attack": 0.6,
+      "release": 0.5,
+      "rest": 0.0,
+      "ease": "quadOut",
+      "releaseEase": "quadIn"
+    }
+  ]
+}

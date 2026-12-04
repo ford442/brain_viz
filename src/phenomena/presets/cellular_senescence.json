@@ -1,0 +1,40 @@
+{
+  "id": "cellular_senescence",
+  "description": "Cellular senescence: structural rigidity and slowing.",
+  "defaults": {
+    "duration": 6
+  },
+  "ease": "quadIn",
+  "envelopes": [
+    {
+      "param": "decimation",
+      "to": {
+        "scale": 0.8
+      }
+    },
+    {
+      "param": "ambientLight",
+      "to": {
+        "base": 0.2,
+        "scale": -0.1,
+        "min": 0.05
+      }
+    },
+    {
+      "param": "flowSpeed",
+      "to": {
+        "base": 4.0,
+        "scale": -3.0,
+        "min": 0.5
+      }
+    },
+    {
+      "param": "amplitude",
+      "to": {
+        "base": 0.5,
+        "scale": -0.4,
+        "min": 0.1
+      }
+    }
+  ]
+}

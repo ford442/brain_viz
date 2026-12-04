@@ -60,6 +60,13 @@ export function registerEffectsAudioHandlers(handlers, player) {
         handleCamera(player, evt);
     });
 
+    // Jump to a camera region registered with addCameraRegion().
+    handlers.set('camera_coordinates_map', (evt) => {
+        if (evt.targetRegion && player.cameraRegions.has(evt.targetRegion)) {
+            player.executeEvent({ type: 'camera', target: evt.targetRegion, duration: evt.duration || 2.0 });
+        }
+    });
+
     // [Phase 2] Haptic Feedback API
     handlers.set('haptic', (evt) => {
         if (navigator.vibrate && evt.duration) {
@@ -73,7 +80,7 @@ export function registerEffectsAudioHandlers(handlers, player) {
     handlers.set('clip', (evt) => {
         const targetZ = evt.sliceZ !== undefined ? evt.sliceZ : 0.0; // 0.0 is center, 2.0 is outside
         const duration = evt.duration || 2.0;
-        const ease = evt.ease || 'easeInOutSine';
+        const ease = evt.ease || 'sineInOut';
 
         player.startLerp({
             key: 'sliceZ',

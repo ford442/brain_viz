@@ -136,6 +136,14 @@ physics input). See `docs/field-resolution.md` §7–§8, `docs/tensor-physics.m
 - A method that app code (`main.js`, `RoutinePlayer`, BCI, WebXR, sessions, SynaptiX) should be able to call on either backend gets a `@property` entry in `BrainRendererFacade` **and** an implementation on both classes before it ships.
 - A backend-specific extension stays out of the facade and is called behind a capability check (`renderer.method?.(...)`).
 
+#### 4a. **One Handler per Event Type; Phenomena Are Data**
+
+Routine handlers used to be registered in five places, and later ones silently replaced earlier ones. Lerps also targeted params the renderer never had. Now `HandlerRegistry` ([`src/routine-registry.js`](../src/routine-registry.js)) throws on a duplicate type, old names are `EVENT_ALIASES`, and `DEFAULT_RENDERER_PARAMS` ([`src/renderer-params.js`](../src/renderer-params.js)) is the one param set for both backends. `tests/test_routine_engine.js` enforces this. See [`docs/phenomena.md`](../docs/phenomena.md).
+
+- **A new phenomenon is a preset file, unless it needs a new shader or field effect.** Add `src/phenomena/presets/<id>.json` plus one import line in `src/phenomena/index.js`.
+- A handler that needs code goes in a `src/routine-handlers/` module. Follow-ups use `player.scheduleEvents()` / `player.after()`, never `player.routine.push`.
+- Mini-routine hotkeys go in `src/mini-routines/` object literals, with keys no other routine uses.
+
 #### 5. **WGSL Buffer Alignment & Padding**
 
 Uniform structs require strict memory alignment (16-byte for `vec4`/`mat4`), so they are **generated, not hand-written**. `src/shaders/uniform-layout.js` declares `RENDER_UNIFORM_LAYOUT` / `COMPUTE_UNIFORM_LAYOUT` once and emits the WGSL structs (`UNIFORMS_STRUCT_WGSL`, `TENSOR_PARAMS_STRUCT_WGSL`), the JS write offsets (`RENDER_UNIFORM_OFFSETS`, `COMPUTE_UNIFORM_OFFSETS`), and the buffer sizes.

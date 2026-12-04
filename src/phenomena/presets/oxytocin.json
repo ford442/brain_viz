@@ -1,0 +1,59 @@
+{
+  "id": "oxytocin",
+  "description": "[Phase 2] Oxytocin burst: symmetric bilateral stimulus, warm golden tone, slow flow.",
+  "defaults": {
+    "duration": 2
+  },
+  "releaseEase": "sineInOut",
+  "stimulus": [
+    {
+      "target": [
+        -0.8,
+        0.0,
+        0.0
+      ],
+      "intensity": {
+        "scale": 2.0
+      }
+    },
+    {
+      "target": [
+        0.8,
+        0.0,
+        0.0
+      ],
+      "intensity": {
+        "scale": 2.0
+      }
+    }
+  ],
+  "envelopes": [
+    {
+      "param": "flowSpeed",
+      "to": {
+        "scale": 2.0
+      },
+      "attack": 0,
+      "release": 1,
+      "rest": 4.0
+    },
+    {
+      "param": "colorShift",
+      "to": {
+        "scale": 0.3
+      },
+      "attack": 0,
+      "release": 1,
+      "rest": 0.0
+    },
+    {
+      "param": "amplitude",
+      "to": {
+        "scale": 0.8
+      },
+      "attack": 0,
+      "release": 1,
+      "rest": 0.5
+    }
+  ]
+}

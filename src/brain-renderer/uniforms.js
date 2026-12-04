@@ -235,6 +235,9 @@ export function applyUniformsMethods(Target) {
         dv.setFloat32(cOff('mercuryActive'), this.stimulus.mercuryActive, true);
         dv.setFloat32(cOff('cognitiveLoad'), this.params.cognitiveLoad, true);
         dv.setFloat32(cOff('stress'), this.params.stress, true);
+        // §6 heavy-metal clamp (field-step.js). Was never uploaded, so the
+        // field ignored heavyMetal on WebGPU while the CPU/WebGL path applied it.
+        dv.setFloat32(cOff('heavyMetal'), this.params.heavyMetal ?? 0.0, true);
 
         // [SynaptiX] AI Tensor Mirror params.
         // Multi-Brain coupling is visual-only. Never feed partner data back into tensor physics.

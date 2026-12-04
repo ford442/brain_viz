@@ -1,0 +1,16 @@
+{
+  "id": "dynamic_topology",
+  "description": "[Phase 14] Dynamic network topology blend.",
+  "defaults": {
+    "duration": 3
+  },
+  "ease": "sineInOut",
+  "envelopes": [
+    {
+      "param": "networkTopology",
+      "to": {
+        "scale": 1.0
+      }
+    }
+  ]
+}

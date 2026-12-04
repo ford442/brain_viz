@@ -1,0 +1,37 @@
+{
+  "id": "noradrenaline",
+  "description": "[Phase 5] Noradrenaline spike: global alertness, fading back.",
+  "defaults": {
+    "duration": 2
+  },
+  "releaseEase": "quadOut",
+  "envelopes": [
+    {
+      "param": "flowSpeed",
+      "to": {
+        "scale": 25.0
+      },
+      "attack": 0,
+      "release": 1,
+      "rest": 4.0
+    },
+    {
+      "param": "amplitude",
+      "to": {
+        "scale": 1.5
+      },
+      "attack": 0,
+      "release": 1,
+      "rest": 0.5
+    },
+    {
+      "param": "frequency",
+      "to": {
+        "scale": 15.0
+      },
+      "attack": 0,
+      "release": 1,
+      "rest": 2.0
+    }
+  ]
+}

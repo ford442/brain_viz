@@ -63,7 +63,15 @@ content.
 
 Event types the validator doesn't recognise are warnings, not errors. A host
 can register custom handlers, and the gallery passes the player's registered
-handler names so these don't warn.
+handler names so these don't warn. The known set (`KNOWN_EVENT_TYPES`) is
+derived from the engine's handler registry, its aliases and the phenomenon
+presets, so it cannot drift from what the player runs.
+
+A routine can carry a one-off **phenomenon** inline:
+`{ "type": "phenomenon", "envelopes": [...] }`. Its envelopes are validated
+against the preset schema and the renderer's param list, and a bad param or
+ease is an error. `{ "type": "phenomenon", "id": "<preset>" }` must name a
+built-in preset. See [`docs/phenomena.md`](phenomena.md).
 
 ## Fork lineage
 

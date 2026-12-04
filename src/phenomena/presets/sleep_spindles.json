@@ -1,0 +1,40 @@
+{
+  "id": "sleep_spindles",
+  "description": "Sleep spindles: a burst of high-frequency activity, then a slow settle.",
+  "defaults": {
+    "duration": 4
+  },
+  "ease": "sineInOut",
+  "envelopes": [
+    {
+      "param": "frequency",
+      "to": {
+        "scale": 5.0
+      },
+      "attack": 0.2,
+      "release": 0.8,
+      "rest": 1.0,
+      "ease": "quadOut"
+    },
+    {
+      "param": "amplitude",
+      "to": {
+        "scale": 2.0
+      },
+      "attack": 0.2,
+      "release": 0.8,
+      "rest": 0.1,
+      "ease": "quadOut"
+    },
+    {
+      "param": "sparkle",
+      "to": {
+        "scale": 3.0
+      },
+      "attack": 0.2,
+      "release": 0.8,
+      "rest": 0.0,
+      "ease": "quadOut"
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "id": "serotonin",
+  "description": "[Phase 2] Serotonin surge: warm colour shift, faster flow, fluid dynamics, then a fade back.",
+  "defaults": {
+    "duration": 3
+  },
+  "releaseEase": "sineInOut",
+  "envelopes": [
+    {
+      "param": "colorShift",
+      "to": {
+        "scale": 0.5
+      },
+      "attack": {
+        "seconds": 2
+      },
+      "release": 1,
+      "rest": 0.0,
+      "ease": "sineInOut"
+    },
+    {
+      "param": "flowSpeed",
+      "to": {
+        "scale": 8.0
+      },
+      "attack": {
+        "seconds": 2
+      },
+      "release": 1,
+      "rest": 4.0,
+      "ease": "cubicIn",
+      "releaseEase": "quadOut"
+    },
+    {
+      "param": "fluidActive",
+      "to": {
+        "scale": 1.5
+      },
+      "attack": {
+        "seconds": 2
+      },
+      "release": 1,
+      "rest": 0.0,
+      "ease": "sineInOut"
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 // @ts-check
 import { meshVertexSource, meshFragmentSource, pointVertexSource, pointFragmentSource } from './webgl-shaders.js';
-import { createDefaultParams, createProgram } from './webgl-gl-utils.js';
+import { createProgram } from './webgl-gl-utils.js';
+import { createDefaultRendererParams } from './renderer-params.js';
 import { applyPathwayMethods, createPathwayState } from './pathway-renderer.js';
 import { applyCameraFramingMethods } from './camera-framing.js';
 import { createImmunePool } from './immune-particles.js';
@@ -56,7 +57,7 @@ export class BrainRendererWebGL {
         this.lastGeometryRebuildTime = 0;
         this.lastGeometryGenerationMs = 0;
         this.wasmMode = false;
-        this.params = createDefaultParams();
+        this.params = createDefaultRendererParams(); // shared with WebGPU: src/renderer-params.js
         // [Field Resolution] Runtime, not a constant — see setVoxelDim() in
         // ./brain-renderer-webgl/resolution.js. Default unchanged at 32³.
         this.voxelDim = DEFAULT_VOXEL_DIM;

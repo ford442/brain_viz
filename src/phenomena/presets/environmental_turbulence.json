@@ -1,0 +1,42 @@
+{
+  "id": "environmental_turbulence",
+  "description": "Environmental turbulence: agitated flow, grain, aberration and shake.",
+  "defaults": {
+    "duration": 5
+  },
+  "ease": "sineInOut",
+  "envelopes": [
+    {
+      "param": "flowSpeed",
+      "to": {
+        "base": 4.0,
+        "scale": 10.0
+      }
+    },
+    {
+      "param": "amplitude",
+      "to": {
+        "base": 0.5,
+        "scale": 1.5
+      }
+    },
+    {
+      "param": "grain",
+      "to": {
+        "scale": 2.0
+      }
+    },
+    {
+      "param": "aberration",
+      "to": {
+        "scale": 2.0
+      }
+    },
+    {
+      "param": "shake",
+      "to": {
+        "scale": 0.1
+      }
+    }
+  ]
+}

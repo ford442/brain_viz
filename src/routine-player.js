@@ -1,5 +1,4 @@
 // @ts-check
-// Neuro-Script Implementation Cycle: timeline-based sequencer implemented.
 /**
  * @file Orchestrates timed sequences of brain activity.
  *
@@ -7,23 +6,24 @@
  * - Sequencer: Uses performance.now() and delta-time compensation to ensure drift-free sequencing.
  * - Easing: Supports robust parameter interpolation with nonlinear easing (cubic, sine, etc.) and splines via startLerp().
  * - Camera Map: Implements a declarative Camera Coordinates Map mapping friendly names to target rotations/zooms.
- * - Extensibility: Map-based handler registration for events via executeEvent().
+ * - Extensibility: one handler per event type (HandlerRegistry, src/routine-registry.js);
+ *   aliases are data (EVENT_ALIASES); phenomena are JSON presets (src/phenomena/).
+ * - Routine clock: after() / scheduleEvents() run on routine time — they pause,
+ *   seek and scale with playbackSpeed, and never mutate the loaded routine.
  * - Safety: Tick loop degrades gracefully and halts execution if WebGPU context is lost or renderer is destroyed.
  */
 
-import { Easing, evaluateSpline } from './math-utils.js';
 import { createDefaultHandlers } from './routine-handlers.js';
+import { resolveEventAlias } from './routine-registry.js';
+import { updateRespiration } from './routine-engine/respiration.js';
+import { createRoutineAPI } from './routine-engine/api.js';
+import { startLerp, processLerps } from './routine-engine/lerps.js';
+import { checkGracefulDegradation, calculateDriftFreeDeltaTime } from './routine-engine/clock.js';
+import { expandRoutine, resolveEventVariables } from './routine-engine/events.js';
 import { parseRoutineCSV } from './routine-csv.js';
 import { buildProceduralRoutine } from './routine-procedural.js';
 
 export class RoutinePlayer {
-    /**
-     * Extensible timeline sequencer.
-     * Architectural Features:
-     * - Timing: Uses performance.now() and delta-time compensation to ensure drift-free sequencing.
-     * - Extensibility: executeEvent() resolves variables dynamically and dispatches to a Map of registered handlers, with a switch fallback.
-     * - Safety: Tick loop degrades gracefully and halts execution if WebGPU context is lost or renderer is destroyed.
-     */
     /**
      * @param {import('./renderer-contract.js').AppRenderer} renderer - Either backend.
      * @param {Object} [regionMap]
@@ -75,7 +75,14 @@ export class RoutinePlayer {
 
         // Easing Support
         this.activeLerps = [];
-        this.activeTasks = []; // { key, startVal, endVal, elapsed, duration }
+        /**
+         * Routine-clock tasks (after() / scheduleEvents()). Dropped on stop,
+         * loop restart and clearLerps; `cleanup` tasks run when dropped.
+         * @type {{ delay: number, execute: () => void, cleanup?: boolean }[]}
+         */
+        this.activeTasks = [];
+        /** Bumped by cancelTasks() so processTasks() can tell a cancel happened mid-pass. */
+        this._taskEpoch = 0;
 
         // Neuro-Sonification (AudioContext)
         this.audioContext = null;
@@ -84,15 +91,13 @@ export class RoutinePlayer {
         /** @type {import('./sonification-engine.js').SonificationEngine|null} Set externally by main-sonification-integration.js */
         this.sonificationEngine = null;
 
-        // Extensible Event System
-        this.handlers = new Map();
-        this.setupDefaultHandlers();
+        // One handler per event type: registering a type twice throws.
+        this.handlers = createDefaultHandlers(this);
+        /** Unknown event types already warned about (warn once per type). */
+        this._warnedTypes = new Set();
 
-        this._deviceLost = false;
-
-        // Note: Graceful WebGPU degradation and recovery telemetry
-        // is now primarily handled in main.js to allow UI-level reconnects.
-        // We still track _deviceLost internally to stop the tick loop.
+        // Device-loss recovery UI lives in main-routine-engine.js; this flag
+        // only stops the tick loop (see checkGracefulDegradation()).
         this._deviceLost = false;
     }
 
@@ -110,75 +115,15 @@ export class RoutinePlayer {
         }
     }
 
-    setupDefaultHandlers() {
-        const handlers = createDefaultHandlers(this);
-        handlers.set('neuro_inflammation', (evt) => {
-            const histamine = handlers.get('histamine');
-            if (typeof histamine === 'function') {
-                histamine({ ...evt, type: 'histamine', intensity: evt.intensity ?? 1.2 });
-            }
-        });
-
-        handlers.set('cellular_senescence', (evt) => {
-            const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-            const duration = evt.duration || 6.0;
-            const ease = evt.ease || 'quadIn';
-
-            // Interpolate decimation for structural rigidness, and flow/amplitude for slowing down
-            this.startLerp({ key: 'decimation', value: intensity * 0.8, duration: duration, ease: ease });
-            this.startLerp({ key: 'ambientLight', value: Math.max(0.05, 0.2 - (0.1 * intensity)), duration: duration, ease: ease });
-            this.startLerp({ key: 'flowSpeed', value: Math.max(0.5, 4.0 - (3.0 * intensity)), duration: duration, ease: ease });
-            this.startLerp({ key: 'amplitude', value: Math.max(0.1, 0.5 - (0.4 * intensity)), duration: duration, ease: ease });
-
-            if (evt.message) {
-                this.executeEvent({ type: 'text', message: evt.message, duration: duration });
-            }
-        });
-
-        handlers.set('neuroplasticity', (evt) => {
-            const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-            const duration = evt.duration || 5.0;
-            const ease = evt.ease || 'sineInOut';
-
-            this.startLerp({ key: 'synapticDensity', value: 1.5 * intensity, duration: duration, ease: ease });
-            this.startLerp({ key: 'growth', value: 2.0 * intensity, duration: duration, ease: ease });
-            this.startLerp({ key: 'pathwayWidth', value: 1.2 * intensity, duration: duration, ease: ease });
-            this.startLerp({ key: 'sparkle', value: 1.5 * intensity, duration: duration, ease: ease });
-
-            if (evt.message) {
-                this.executeEvent({ type: 'text', message: evt.message, duration: duration });
-            }
-        });
-
-        handlers.set('web_traffic', (evt) => {
-            const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-            const duration = evt.duration || 5.0;
-            const ease = evt.ease || 'sineInOut';
-
-            this.startLerp({ key: 'synapticDensity', value: 1.5 * intensity, duration: duration, ease: ease });
-            this.startLerp({ key: 'sparkle', value: 2.0 * intensity, duration: duration, ease: ease });
-            this.startLerp({ key: 'flowSpeed', value: 8.0 * intensity, duration: duration, ease: ease });
-
-            if (evt.message) {
-                this.executeEvent({ type: 'text', message: evt.message, duration: duration });
-            }
-        });
-
-        for (const [type, handler] of handlers) {
-            this.handlers.set(type, handler);
-        }
-    }
-
     /**
-     * Register a custom event handler
-     * @param {string} type - Event type (e.g., 'sound', 'custom')
-     * @param {Function} callback - Function receiving the event object
+     * Register a handler for a new event type. Throws if the type already has
+     * a handler or is an alias: one definition per type. App integrations
+     * that register at runtime list their types in INTEGRATION_EVENT_TYPES
+     * (src/routine-registry.js).
+     * @param {string} type - Event type (e.g., 'synaptix')
+     * @param {(evt: Record<string, any>) => any} callback - Receives the resolved event
      */
     registerHandler(type, callback) {
-        if (typeof callback !== 'function') {
-            console.error(`[Routine] Handler for '${type}' must be a function.`);
-            return;
-        }
         this.handlers.set(type, callback);
     }
 
@@ -264,34 +209,7 @@ export class RoutinePlayer {
         this.subRoutines = { ...this.subRoutines, ...map };
     }
 
-    expandRoutine(routine, depth = 0) {
-        if (depth > 5) {
-            console.warn("[Routine] Max recursion depth reached for sub-routines.");
-            return routine;
-        }
-
-        let expanded = [];
-        const source = [...routine];
-
-        for (const event of source) {
-            if (event.type === 'call') {
-                const sub = this.subRoutines[event.routine];
-                if (sub) {
-                    const childEvents = this.expandRoutine(sub, depth + 1);
-                    const offsetEvents = childEvents.map(e => ({
-                        ...e,
-                        time: event.time + e.time
-                    }));
-                    expanded.push(...offsetEvents);
-                } else {
-                    console.warn(`[Routine] Sub-routine '${event.routine}' not found.`);
-                }
-            } else {
-                expanded.push(event);
-            }
-        }
-        return expanded;
-    }
+    expandRoutine(routine, depth = 0) { return expandRoutine(this, routine, depth); }
 
     loadRoutine(routineData, loop = false) {
         // Create a deep copy to prevent mutating the original templates (like MINI_ROUTINES)
@@ -419,80 +337,17 @@ export class RoutinePlayer {
         this.emitEvent({ type: 'stop' });
     }
 
-    /**
-     * Checks if the WebGPU context is lost or renderer is invalid.
-     * Implementing graceful degradation logic.
-     * @returns {boolean} True if the context is invalid and execution should halt.
-     */
-    checkGracefulDegradation() {
-        if (!this.renderer) return true;
+    /** @returns {boolean} True if the context is invalid and execution should halt. */
+    checkGracefulDegradation() { return checkGracefulDegradation(this); }
 
-        if (this.renderer.isDestroyed) {
-             console.warn("[Routine Engine] WebGPU Renderer is destroyed. Stopping tick loop safely.");
-             return true;
-        }
-
-        const isWebGPUBackend = this.renderer.backendType !== 'webgl';
-        if (!isWebGPUBackend) return false;
-
-        // Device loss is the isContextLost flag set by handleDeviceLost();
-        // `device.lost` is a Promise and is always truthy — never test it.
-        if (!this.renderer.device || this.renderer.isContextLost === true || this._deviceLost) {
-            console.warn("[Routine Engine] WebGPU device is missing or lost. Halting execution gracefully.");
-            this._deviceLost = true;
-            return true;
-        }
-
-        if (typeof this.renderer.isRunning !== 'undefined' && !this.renderer.isRunning && !this.renderer.xrPresenting) {
-             console.warn("[Routine Engine] WebGPU Renderer is not running. Pausing tick loop safely.");
-             return true;
-        }
-
-        return false;
-    }
-
-    /**
-     * Calculates the delta time for the current frame, using a debt system
-     * to compensate for frame stalls.
-     * @param {number} now - The current performance.now() timestamp
-     * @returns {number} The drift-free delta time
-     */
-    calculateDriftFreeDeltaTime(now) {
-        let deltaTime = (now - this.lastFrameTime) / 1000.0;
-        if (isNaN(deltaTime) || deltaTime < 0) deltaTime = 0; // Safety: ensure deltaTime is always a valid number
-        if (deltaTime > 1.0) deltaTime = 1.0; // Prevent huge jumps
-
-        // Timeline Compensation & Catch-up Logic
-        if (!this.timeDebt) this.timeDebt = 0;
-        const MAX_FRAME_DT = 0.1; // 100ms cap
-        if (deltaTime > MAX_FRAME_DT) {
-            this.timeDebt += (deltaTime - MAX_FRAME_DT);
-            deltaTime = MAX_FRAME_DT;
-            console.log(`[Routine Engine] Timeline stall detected. Compensating. Debt: ${this.timeDebt.toFixed(2)}s`);
-        } else if (this.timeDebt > 0) {
-            // Burn off debt up to the max frame budget
-            const catchup = Math.min(this.timeDebt, MAX_FRAME_DT - deltaTime);
-            deltaTime += catchup;
-            this.timeDebt -= catchup;
-        }
-
-        return deltaTime;
-    }
+    calculateDriftFreeDeltaTime(now) { return calculateDriftFreeDeltaTime(this, now); }
 
     /**
      * The main execution loop for the timeline sequencer.
      * Utilizes performance.now() and delta-time compensation to ensure drift-free sequencing.
      * Safely halts execution if the WebGPU context is lost or the renderer is destroyed.
      */
-    // Neuro-Script cycle verified: performance.now() + drift-free delta, extensible handlers, WebGPU halt on context loss.
-    // intentional verification comment inside tick - Dream Backlog Update Cycle active
     tick() {
-    // intentional verification comment inside tick() - Collaborative Rooms
-        // intentional verification comment inside tick() - Cognitive Load Simulation active
-    // intentional verification comment inside tick() - AI Narrative Generation active
-    // intentional verification comment inside tick() - Neuromodulation External API active
-    // intentional verification comment inside tick() - Eureka Moment Simulation active
-        // intentional verification comment inside tick() - Dream Backlog Update Cycle active
         if (!this.isPlaying || this.routine.length === 0) return;
         if (!this.renderer || this.renderer.isDestroyed) {
             this.stop();
@@ -508,65 +363,7 @@ export class RoutinePlayer {
         let deltaTime = this.calculateDriftFreeDeltaTime(now);
         this.lastFrameTime = now;
 
-        // Continuous Audio-Driven Respiration
-        if (this.respirationActive) {
-            // Read target energy directly from AudioReactor if available, otherwise fallback to base logic
-            let targetRate = 1.0;
-            const audioReactor = /** @type {*} */ (window).audioReactor;
-            if (audioReactor && audioReactor.isActive) {
-                const features = audioReactor.getFeatures();
-                targetRate = 1.0 + (features.energy * 2.5); // Higher energy -> faster breathing
-            }
-
-            // Add stimulus-driven boost from state (temporary bursts)
-            if (this.state.respirationRate > 1.0) {
-                targetRate = Math.max(targetRate, this.state.respirationRate);
-            }
-
-            // Smooth the transition of the respiration rate so breathing doesn't change too abruptly
-            this.currentRespirationRate += (targetRate - this.currentRespirationRate) * 0.05;
-
-            const baseCycleDuration = 4.0;
-            const cycleDuration = baseCycleDuration / this.currentRespirationRate;
-
-            this.respirationPhaseTime += deltaTime;
-            if (this.respirationPhaseTime >= cycleDuration) {
-                this.respirationPhaseTime = this.respirationPhaseTime % cycleDuration;
-                // Optional: Inject heartbeat at peak of inhale
-                // this.executeEvent({ type: 'heartbeat', intensity: 0.8, duration: 0.5 });
-            }
-
-            const phase = this.respirationPhaseTime / cycleDuration; // 0 to 1
-            // Inhale (0-0.4), Exhale (0.4-1.0)
-            let breathPulse = 0;
-            if (phase < 0.4) {
-                // Sine Out for inhale
-                const t = phase / 0.4;
-                breathPulse = Math.sin(t * Math.PI / 2);
-            } else {
-                // Sine InOut for exhale
-                const t = (phase - 0.4) / 0.6;
-                breathPulse = 1.0 - (0.5 * (1 - Math.cos(Math.PI * t))); // Easing out smoothly
-            }
-
-            // We apply it dynamically but without polluting activeLerps
-            if (this.renderer && this.renderer.params) {
-                // Base values + breath modulation
-                this.renderer.params.flowSpeed = 2.0 + (breathPulse * 4.0);
-                this.renderer.params.amplitude = 0.2 + (breathPulse * 1.0);
-
-                // Keep ambient base light around 0.2
-                this.renderer.params.ambientLight = 0.2 + (breathPulse * 0.3);
-            }
-        }
-
-        // Gentle decay for state respirationRate (stimulus boost) back to baseline
-        if (this.state.respirationRate > 1.0) {
-            this.state.respirationRate -= deltaTime * 0.5;
-            if (this.state.respirationRate < 1.0) {
-                this.state.respirationRate = 1.0;
-            }
-        }
+        updateRespiration(this, deltaTime);
 
         // Advance timeline if not paused waiting for a signal
         if (!this.waitingForSignal) {
@@ -647,14 +444,34 @@ export class RoutinePlayer {
      *   "restore after N s" effect can never leave renderer state stuck.
      */
     after(delaySec, fn, { cleanup = false } = {}) {
-        if (!this.activeTasks) this.activeTasks = [];
         this.activeTasks.push({ delay: Math.max(0, Number(delaySec) || 0), execute: fn, cleanup });
+    }
+
+    /**
+     * Schedule routine events onto this run's overlay queue (routine-clock
+     * tasks), never into `this.routine`: a looping routine replays clean, and
+     * stop/loop/clearLerps drop whatever has not fired yet.
+     * @param {Array<Record<string, any>>} events - each with a `time` in seconds
+     * @param {{ relativeTo?: 'now' | 'routine' }} [opts] - 'now' (default):
+     *   `time` is an offset from the current routine time; 'routine': `time`
+     *   is an absolute routine time (an event already in the past fires on
+     *   the next tick).
+     * @returns {number} how many events were scheduled
+     */
+    scheduleEvents(events, { relativeTo = 'now' } = {}) {
+        const base = relativeTo === 'routine' ? this.elapsedTime : 0;
+        for (const evt of events) {
+            const { time = 0, ...rest } = evt;
+            this.after(time - base, () => this.executeEvent(rest));
+        }
+        return events.length;
     }
 
     /** Drop pending tasks, running the ones registered with `{ cleanup: true }`. */
     cancelTasks() {
-        const pending = this.activeTasks || [];
+        const pending = this.activeTasks;
         this.activeTasks = [];
+        this._taskEpoch++;
         for (const task of pending) {
             if (!task.cleanup) continue;
             try {
@@ -665,196 +482,80 @@ export class RoutinePlayer {
         }
     }
 
+    /**
+     * Advance routine-clock tasks by `dt` and run the ones that are due, in
+     * due-time order. Re-entrant: a task may call after()/startLerp() (its new
+     * tasks survive) or stop the routine (nothing it dropped comes back).
+     * @param {number} dt
+     */
     processTasks(dt) {
-        if (!this.activeTasks || this.activeTasks.length === 0) return;
-        this.activeTasks = this.activeTasks.filter(task => {
-            task.delay -= dt * this.playbackSpeed;
-            if (task.delay <= 0) {
+        if (this.activeTasks.length === 0) return;
+        const tasks = this.activeTasks;
+        this.activeTasks = [];
+        const step = dt * this.playbackSpeed;
+        const due = [];
+        const waiting = [];
+        for (const task of tasks) {
+            task.delay -= step;
+            (task.delay <= 0 ? due : waiting).push(task);
+        }
+        // Not-yet-due tasks go back first, so tasks added while running the
+        // due ones keep their order after them.
+        this.activeTasks = waiting;
+        const epoch = this._taskEpoch;
+        due.sort((a, b) => a.delay - b.delay);
+        for (const task of due) {
+            if (this._taskEpoch !== epoch) break; // a task stopped/looped the routine
+            try {
                 task.execute();
-                return false;
+            } catch (e) {
+                console.error('[Routine Engine] Scheduled task failed:', e);
             }
-            return true;
-        });
+        }
     }
 
-    processLerps(dt) {
-        if (this.activeLerps.length === 0) return;
-
-        this.activeLerps = this.activeLerps.filter(lerp => {
-            // Dynamic Time Dilation: speed lerps must advance using raw dt,
-            // otherwise lerping to 0 stalls the lerp itself.
-            if (lerp.key === 'playbackSpeed') {
-                lerp.elapsed += dt;
-            } else {
-                lerp.elapsed += dt * this.playbackSpeed;
-            }
-
-            const rawProgress = Math.min(1.0, lerp.elapsed / lerp.duration);
-
-            const easeFunc = Easing[lerp.ease] || Easing.linear;
-            const progress = easeFunc(rawProgress);
-
-            let currentVal;
-            if (lerp.path) {
-                // Parameter Interpolation/Easing (Spline)
-                currentVal = evaluateSpline(lerp.path, progress);
-            } else {
-                currentVal = lerp.startVal + (lerp.endVal - lerp.startVal) * progress;
-            }
-
-            if (lerp.isCamera) {
-                if (lerp.key === 'cameraRotX') {
-                    this.renderer.setCameraParams({ rotation: { x: currentVal } });
-                } else if (lerp.key === 'cameraRotY') {
-                    this.renderer.setCameraParams({ rotation: { y: currentVal } });
-                } else if (lerp.key === 'cameraZoom') {
-                    this.renderer.setCameraParams({ zoom: currentVal });
-                } else if (lerp.key === 'cameraFov') {
-                    this.renderer.setCameraParams({ fov: currentVal });
-                }
-            } else if (lerp.key === 'playbackSpeed') {
-                this.setPlaybackSpeed(currentVal);
-                this.emitEvent({ type: 'speed', value: currentVal });
-            } else if (lerp.targetObj && lerp.targetObj !== this.renderer.params) {
-                lerp.targetObj[lerp.key] = currentVal;
-                this.emitEvent({ type: 'param', key: lerp.key, value: currentVal });
-            } else {
-                this.renderer.setParams({ [lerp.key]: currentVal });
-                this.emitEvent({ type: 'param', key: lerp.key, value: currentVal });
-            }
-
-            return rawProgress < 1.0;
-        });
-    }
+    processLerps(dt) { processLerps(this, dt); }
 
     /**
-     * Executes a scheduled routine event.
-     * Resolves variables dynamically and dispatches to a registered handler map,
-     * falling back to a switch statement for core functionality.
-     *
-     * @param {Object} event - The event object to execute.
+     * Execute one routine event: resolve `$state.` variables, resolve an
+     * alias (EVENT_ALIASES), apply the `if:` live-input gate, dispatch to the
+     * type's single handler, then notify subscribers. An unknown type warns
+     * once per player and is still emitted (the UI may render it).
+     * @param {Record<string, any>} event
      */
-    // Neuro-Script cycle verified: Extensible executeEvent switch statement and map pattern verified.
-    // Verification: Recommended Dream features are implemented modularly.
-    // Endorphin Simulation -> 'endorphin' handler in src/routine-handlers/neuromodulators.js
-    // Neuro-Inflammation -> 'histamine' / 'immune_migration' + 'neuro_inflammation' alias
-    // pulseSaturation appears in lerps; still needs shader/stepper meaning (ROADMAP open item).
-    // New Dream feature (Collaborative Brain Storming) registered via createDefaultHandlers()
-    // intentional verification comment inside executeEvent - Dream Backlog Update Cycle active
-    // intentional verification comment inside executeEvent() - Dream Backlog Update Cycle active - Eureka Moment added
-    // intentional verification comment inside executeEvent() - Eureka Moment active
-    // Added Eureka Moment
     executeEvent(event) {
-    // intentional verification comment inside executeEvent() - Collaborative Rooms
-        // intentional verification comment inside executeEvent - Adaptive Routines active
-        // intentional verification comment inside executeEvent() - Cognitive Load Simulation active
-    // intentional verification comment inside executeEvent() - AI Narrative Generation active
-    // intentional verification comment inside executeEvent() - Neuromodulation External API active
-    // intentional verification comment inside executeEvent() - Eureka Moment Simulation active
-        // intentional verification comment inside executeEvent() - Dream Backlog Update Cycle active
-        if (!event) return;
-        if (!event.type) return; // Safety guard
-        if (event.type === undefined) return; // Additional safety guard
-        if (typeof event !== 'object') return;
-        if (event.duration !== undefined && event.duration < 0) event.duration = 0;
-        if (typeof event.type !== 'string') {
+        if (!event || typeof event !== 'object') return;
+        if (typeof event.type !== 'string' || event.type === '') {
             console.warn("[Routine Engine] Cannot execute invalid event. Missing or invalid 'type':", event);
             return;
         }
 
-        // First resolve dynamic variables from state
-        // Graceful handling of unknown events
-        if (!this.handlers.has(event.type) && !['branch', 'overlay', 'wait', 'signal', 'math'].includes(event.type)) {
-             console.warn(`[Routine Engine] Unhandled event type: ${event.type}`);
-        }
-
-        const resolvedEvt = this.resolveEventVariables(event);
-
-        if (resolvedEvt.type === 'endorphin_rush') {
-            resolvedEvt.type = 'endorphin';
-        }
+        const resolvedEvt = resolveEventAlias(this.resolveEventVariables(event));
+        if (resolvedEvt.duration !== undefined && resolvedEvt.duration < 0) resolvedEvt.duration = 0;
 
         // Live Input Bus condition sugar: `if: "live.alpha > 0.6"` gates any
-        // event on a live feature (src/live-input-bus.js), mirroring the
-        // existing wait/signal pause pattern but evaluated immediately instead
-        // of pausing the timeline. A malformed/unavailable condition fails
-        // open (the event still runs) — see LiveInputBus.evaluateCondition.
+        // event on a live feature (src/live-input-bus.js). A malformed or
+        // unavailable condition fails open — see LiveInputBus.evaluateCondition.
         if (resolvedEvt.if !== undefined && this.liveInputBus && !this.liveInputBus.evaluateCondition(resolvedEvt.if)) {
             return;
         }
 
-        // Microglia Pruning Simulation: Alias for synaptic pruning handler
-        if (resolvedEvt.type === 'synaptic_pruning') {
-            resolvedEvt.type = 'microglia_pruning';
-        }
-
-        // Biofeedback Adaptive Audio: Maps physiological parameters (like respirationRate) to sonification properties
-        if (resolvedEvt.type === 'biofeedback_audio') {
-            resolvedEvt.type = 'sonify_param';
-            // Map the event parameters (e.g. state.respirationRate) to the sonification handler parameters
-            resolvedEvt.key = 'pitch';
-            resolvedEvt.value = (resolvedEvt.intensity || 1.0) * (this.state.respirationRate || 1.0);
-            resolvedEvt.duration = resolvedEvt.duration || 2.0;
-        }
-
-        if (resolvedEvt.type === 'external_data') {
-            resolvedEvt.type = 'external_data_sonification';
-        }
-
-        if (resolvedEvt.type === 'dynamic_brainwave_resonance') {
-            resolvedEvt.type = 'brainwave_resonance';
-        }
-
-        if (resolvedEvt.type === 'binaural_target') {
-            resolvedEvt.type = 'procedural_binaural';
-        }
-
-        if (resolvedEvt.type === 'timeline_sequence') {
-            resolvedEvt.type = 'routine';
-        }
-
-        if (resolvedEvt.type === 'structural_complexity') {
-            resolvedEvt.type = 'neuro_genesis';
-        }
-
-        // Extensible mapping pattern
-        if (this.handlers.has(resolvedEvt.type)) {
-
-            const eventHandler = this.handlers.get(resolvedEvt.type);
+        const handler = this.handlers.get(resolvedEvt.type);
+        if (handler) {
             try {
-                eventHandler(resolvedEvt);
-            } catch (handlerError) {
-                console.error(`[Routine Engine] Error executing extensible handler '${resolvedEvt.type}':`, handlerError);
-            }
-        } else {
-            // Fallback extensible switch statement
-            try {
-                switch (resolvedEvt.type) {
-                    case 'clear_lerps':
-                        this.clearLerps();
-                        break;
-                    case 'marker':
-                        console.log(`[Routine Engine] Marker Reached: ${resolvedEvt.label || 'Unnamed Marker'} at time ${this.elapsedTime.toFixed(2)}s`);
-                        break;
-                    case 'pause':
-                        this.pause();
-                        break;
-                    case 'resume':
-                        this.resume();
-                        break;
-                    case 'stop':
-                        this.stop();
-                        break;
-                    default:
-                        console.warn(`[Routine Engine] Unrecognized Event Type: '${resolvedEvt.type}'. Extensible switch/registry lacks this handler.`);
-                        break;
+                const result = handler(resolvedEvt);
+                if (result && typeof result.catch === 'function') {
+                    result.catch((err) => console.error(`[Routine Engine] Async handler '${resolvedEvt.type}' failed:`, err));
                 }
-            } catch (switchError) {
-                console.error(`[Routine Engine] Critical error executing event '${resolvedEvt.type}' via switch fallback:`, switchError);
+            } catch (handlerError) {
+                console.error(`[Routine Engine] Error executing handler '${resolvedEvt.type}':`, handlerError);
             }
+        } else if (!this._warnedTypes.has(resolvedEvt.type)) {
+            this._warnedTypes.add(resolvedEvt.type);
+            console.warn(`[Routine Engine] Unhandled event type: '${resolvedEvt.type}'`);
         }
 
-        // Dispatch to UI listener if configured
+        // Dispatch to UI listeners
         this.emitEvent(resolvedEvt);
 
         // [Safety Guard] Ensure player state is valid after event execution
@@ -863,27 +564,7 @@ export class RoutinePlayer {
         }
     }
 
-    resolveEventVariables(event) {
-        const resolved = { ...event };
-        for (const key in resolved) {
-            const value = resolved[key];
-            if (typeof value === 'string' && value.startsWith('$state.')) {
-                const stateKey = value.substring(7);
-                if (this.state[stateKey] !== undefined) {
-                    resolved[key] = this.state[stateKey];
-                } else {
-                    console.warn(`[Routine] Variable '${value}' not found in state.`);
-                }
-            } else if (typeof value === 'string' && value.includes('$state.')) {
-                 // String interpolation support
-                 resolved[key] = value.replace(/\$state\.([a-zA-Z0-9_]+)/g, (match, stateKey) => {
-                     return this.state[stateKey] !== undefined ? this.state[stateKey] : match;
-                 });
-            }
-        }
-        return resolved;
-    }
-
+    resolveEventVariables(event) { return resolveEventVariables(this, event); }
 
     clearLerps() {
         this.activeLerps = [];
@@ -891,68 +572,13 @@ export class RoutinePlayer {
         console.log("[Routine Engine] All active lerps cancelled.");
     }
 
-    startLerp(event) {
-        if (!this.renderer.params) return;
-
-        if (event.value === undefined && (!event.path || !Array.isArray(event.path))) {
-            console.warn(`[Routine] Lerp requires either 'value' or 'path' array for ${event.key}`);
-            return;
-        }
-
-        if (event.value !== undefined && isNaN(event.value)) {
-            console.warn(`[Routine] Invalid lerp value for ${event.key}: ${event.value}`);
-            return;
-        }
-
-        let currentVal;
-        /** @type {Object} Lerp target: renderer params, this player, or sonification overrides. */
-        let targetObj = this.renderer.params;
-        if (event.key === 'playbackSpeed') {
-            currentVal = this.playbackSpeed;
-            targetObj = this;
-        } else if (event.target === 'sonification' && this.sonificationEngine) {
-            currentVal = this.sonificationEngine.overrides[event.key] !== undefined ?
-                         this.sonificationEngine.overrides[event.key] :
-                         (event.key === 'beatFreq' ? 40 : 1000); // defaults
-            targetObj = this.sonificationEngine.overrides;
-        } else {
-            currentVal = this.renderer.params[event.key];
-            if (currentVal === undefined) {
-                console.warn(`[Routine] Cannot lerp unknown param: ${event.key}`);
-                return;
-            }
-        }
-
-        this.activeLerps = this.activeLerps.filter(l => l.key !== event.key);
-
-        const lerpObj = {
-            key: event.key,
-            targetObj: targetObj,
-            startVal: currentVal,
-            elapsed: 0,
-            duration: event.duration || 1.0,
-            ease: event.ease || 'linear'
-        };
-
-        if (event.path && Array.isArray(event.path)) {
-            // Spline Support: Insert current value at the beginning for smooth transition
-            lerpObj.path = [currentVal, ...event.path];
-            console.log(`[Routine] Spline Lerp started: ${event.key} path ${JSON.stringify(lerpObj.path)} (${lerpObj.duration}s)`);
-        } else {
-            lerpObj.endVal = event.value;
-            console.log(`[Routine] Lerp started: ${event.key} -> ${event.value} (${lerpObj.duration}s)`);
-        }
-
-        if (event.delay) {
-            this.activeTasks.push({
-                delay: event.delay,
-                execute: () => this.activeLerps.push(lerpObj)
-            });
-            console.log(`[Routine] Delayed Lerp registered: ${event.key} in ${event.delay}s`);
-        } else {
-            this.activeLerps.push(lerpObj);
-        }
-    }
+    /**
+     * Start an eased transition of one parameter. With `delay`, the lerp is
+     * scheduled on the routine clock and reads its start value (and cancels
+     * other lerps of the same key) when the delay ends, not now.
+     * @param {Record<string, any>} event - { key, value | path, duration?, ease?, delay?, target? }
+     */
+    startLerp(event) { startLerp(this, event); }
 
     syncHRV(peakTime, intensity) {
         // Fallback to overview or default camera path if no regions are defined
@@ -972,54 +598,6 @@ export class RoutinePlayer {
     }
 
     getAPI() {
-        return {
-            play: () => this.play(),
-            stop: () => this.stop(),
-            pause: () => this.pause(),
-            resume: () => this.resume(),
-            loadRoutine: (data) => this.loadRoutine(data),
-            generateProceduralRoutine: (duration, intensity) => this.generateProceduralRoutine(duration, intensity),
-            clearLerps: () => this.clearLerps(),
-            addCameraRegion: (regionName, coords, duration, easing) => this.addCameraRegion(regionName, coords, duration, easing),
-            addCameraPreset: (name, params) => this.addCameraPreset(name, params),
-            updateCameraMap: (map) => this.updateCameraMap(map),
-            setNeuromodulatorParams: (profile) => {
-                if (this.renderer) {
-                    this.renderer.setParams({
-                        decayRate: profile.decayRate,
-                        diffusionRate: profile.diffusionRate,
-                        pulseSaturation: profile.pulseSaturation,
-                        trailLength: profile.trailLength,
-                        retentionBiasX: profile.retentionBias.frontal,
-                        retentionBiasY: profile.retentionBias.occipital,
-                        retentionBiasZ: profile.retentionBias.temporal,
-                        retentionBiasW: profile.retentionBias.parietal
-                    });
-                }
-            },
-            injectRegion: (target, intensity = 1.0, duration = 1.0) => {
-                this.executeEvent({ type: 'stimulus', target: target, intensity: intensity, duration: duration });
-                // Smooth visual feedback for explicit injections
-                if (this.renderer && this.renderer.params) {
-                    const baseSparkle = this.renderer.params.sparkle || 0;
-                    const baseFlow = this.renderer.params.flowSpeed || 4.0;
-
-                    this.startLerp({ key: 'sparkle', value: Math.min(1.0, baseSparkle + (0.15 * intensity)), duration: 0.2, ease: 'quadOut' });
-                    this.startLerp({ key: 'flowSpeed', value: baseFlow + (1.0 * intensity), duration: 0.2, ease: 'quadOut' });
-
-                    this.startLerp({ key: 'sparkle', value: baseSparkle, duration: duration, ease: 'sineInOut', delay: 0.2 });
-                    this.startLerp({ key: 'flowSpeed', value: baseFlow, duration: duration, ease: 'sineInOut', delay: 0.2 });
-                }
-            },
-            paintEnable: (opts = {}) => this.executeEvent({ type: 'paint_enable', ...opts }),
-            paintDisable: () => this.executeEvent({ type: 'paint_disable' }),
-            paintSnapshot: (label) => this.executeEvent({ type: 'paint_snapshot', label }),
-            paintRestore: (indexOrLabel) => this.executeEvent({ type: 'paint_snapshot', restore: indexOrLabel }),
-            get isPlaying() { return this._player.isPlaying; },
-            get elapsedTime() { return this._player.elapsedTime; },
-            _player: this
-        };
+        return createRoutineAPI(this);
     }
 }
-
-// Routine player timeline logic maintained.

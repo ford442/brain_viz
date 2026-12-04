@@ -379,6 +379,41 @@ Policy is pure JS in `src/clipmap/`; GPU work in `src/brain-renderer/clipmap.js`
 - WGSL reserved words (`target`, `meta`, …) as identifiers make Chrome reject
   the whole module; `tests/test_shader.js` scans for them.
 
+### 5.7 One Handler per Event Type; Phenomena Are Data
+
+See [`docs/phenomena.md`](docs/phenomena.md).
+
+The routine engine had 1025 lines in `routine-player.js` and handlers
+registered in five places, and later registrations silently replaced earlier
+ones. Melatonin, neuroplasticity, eureka_moment and others had two or three
+live definitions. 44 mini-routine hotkeys were shadowed. Lerps targeted params
+the renderer never had (`synapticDensity`, `pathwayWidth`). Five render
+uniforms were uploaded but read by no shader.
+
+- **One handler per type.** `src/routine-handlers.js` builds a
+  `HandlerRegistry` (`src/routine-registry.js`) that throws on a duplicate
+  type. `player.registerHandler()` throws too. App integrations that register
+  at runtime list their types in `INTEGRATION_EVENT_TYPES`. Old names are
+  data in `EVENT_ALIASES`, resolved before the "unhandled" warning.
+- **A new phenomenon is a preset file, unless it needs a new shader or field
+  effect.** "Lerp these params with these envelopes, maybe stimulate a region,
+  show a caption" is `src/phenomena/presets/<id>.json` plus one import line in
+  `src/phenomena/index.js`, not a handler. If it needs something new, add the
+  uniform or field effect first (§5.3, §5.4a); the phenomenon is still a preset.
+- **One param set.** `DEFAULT_RENDERER_PARAMS` (`src/renderer-params.js`)
+  is used by both backends. Every lerp, preset envelope, and uniform-fed
+  param must be a key there. A uniform no shader reads needs a documented
+  entry in `UNREAD_RENDER_UNIFORMS` (`tests/test_routine_engine.js`).
+- **Routine clock, not the routine.** Handlers schedule follow-ups with
+  `player.scheduleEvents(events)` or `player.after(sec, fn)`. Both pause, seek
+  and loop with the routine. Never push into `player.routine`. A delayed
+  `startLerp` reads its start value when the delay ends.
+- **Mini-routines** live only in `src/mini-routines/` object literals, and
+  every key is unique. Never assign into `MINI_ROUTINES` from app code.
+- `tests/test_routine_engine.js` (in `npm test`) enforces all of the above.
+  It runs every handler against a fake renderer and fails on a param it
+  drives that the renderer does not have.
+
 ---
 
 ## 6. Code Style Guidelines
@@ -398,7 +433,7 @@ Automated coverage is deliberately narrow and headless — no Jest/Vitest, no
 browser:
 
 ```bash
-npm test             # uniform layout, shaders, neural-field fixture, routine clock, renderer facade check, then lint + typecheck + knip
+npm test             # uniform layout, shaders, neural-field fixture, routine clock + routine engine, renderer facade check, then lint + typecheck + knip
 npm run test:golden  # the C++ engine against the same fixtures (host C++ compiler)
 GOLDEN_WASM=1 npm run test:golden  # + the em++ SIMD build under node (needs emsdk)
 npm run bench:wasm   # bte_update() ms/step at 32³/48³/64³, SIMD vs scalar (needs emsdk)
@@ -531,7 +566,7 @@ When adding new physiological simulations, consult or update `docs/SCIENTIFIC_AC
 ## 12. Quick Reference: Adding a New Feature
 
 1. **New shader effect?** Add WGSL code to `shaders.js`, update uniform structs, and mirror the JavaScript offset layout in `brain-renderer.js` `updateUniforms()`.
-2. **New routine event type?** Register a handler in `routine-player.js` `setupDefaultHandlers()`, then emit the event from `main.js` keyboard shortcuts or JSON routines.
+2. **New routine phenomenon or event type?** If it only animates existing params (plus an optional stimulus and caption), add a preset in `src/phenomena/presets/` (see [`docs/phenomena.md`](docs/phenomena.md)). Otherwise add one handler to a module in `src/routine-handlers/` (duplicates throw), and bind a hotkey in `src/mini-routines/` with a key no other routine uses.
 3. **New BCI pattern?** Add a generator method to `tensor-player.js` and register it in `BUILTIN_PATTERNS`.
 4. **New UI control?** Add the HTML input to `index.html`, map it in `main.js` `initUIControls()`, and ensure `routine-player.js` can lerp it if needed.
 5. **New post-processing effect?** Modify `postFragmentShader` in `shaders.js` and add the corresponding parameter to `renderer.params`.

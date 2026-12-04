@@ -1,0 +1,48 @@
+{
+  "id": "hypothermia",
+  "description": "Hypothermia: reduced metabolic rate and frosty hues.",
+  "defaults": {
+    "duration": 5
+  },
+  "ease": "sineInOut",
+  "envelopes": [
+    {
+      "param": "flowSpeed",
+      "to": {
+        "base": 4.0,
+        "scale": -3.5,
+        "min": 0.1
+      }
+    },
+    {
+      "param": "amplitude",
+      "to": {
+        "base": 0.5,
+        "scale": -0.4,
+        "min": 0.05
+      }
+    },
+    {
+      "param": "frequency",
+      "to": {
+        "base": 2.0,
+        "scale": -1.5,
+        "min": 0.1
+      }
+    },
+    {
+      "param": "colorShift",
+      "to": {
+        "scale": -1.0
+      }
+    },
+    {
+      "param": "ambientLight",
+      "to": {
+        "base": 0.2,
+        "scale": -0.1,
+        "min": 0.05
+      }
+    }
+  ]
+}

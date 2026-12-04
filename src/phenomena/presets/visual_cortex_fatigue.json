@@ -1,0 +1,16 @@
+{
+  "id": "visual_cortex_fatigue",
+  "description": "[Phase 2.5] Visual cortex fatigue: progressive desaturation and softening.",
+  "defaults": {
+    "duration": 5
+  },
+  "ease": "sineInOut",
+  "envelopes": [
+    {
+      "param": "visualFatigue",
+      "to": {
+        "scale": 1.0
+      }
+    }
+  ]
+}

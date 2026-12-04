@@ -7,8 +7,8 @@
 
 /**
  * The full set of tunable visual/simulation parameters on `BrainRenderer.params`
- * (see brain-renderer.js constructor) and `BrainRendererWebGL.params`
- * (see brain-renderer-webgl.js `createDefaultParams()`). Every field is a
+ * and `BrainRendererWebGL.params`. Both start from DEFAULT_RENDERER_PARAMS
+ * (src/renderer-params.js), which must list every key below. Every field is a
  * plain number; boolean-ish fields are 0.0/1.0 because they are uploaded
  * directly into WGSL uniform buffers (see UniformLayout below).
  *
@@ -24,9 +24,10 @@
  * @property {number} colorShift - [Phase 5] Serotonin color-shift amount.
  * @property {number} decayRate - [Phase 21] Neuromodulator per-step retention; scales every zone's field loss (docs/tensor-physics.md §3.4). 0.96 = no change.
  * @property {number} diffusionRate - [Phase 21] Neuromodulator spatial spread; scales zone diffusion and the §6.3 neighbourhood mix (§3.4). 0.1 = no change.
- * @property {number} pulseSaturation - [Phase 21] Neuromodulator profile field. Not read by any shader or stepper yet (§6.14).
+ * @property {number} pulseSaturation - [Phase 21] Neuromodulator profile field. Render-only: soma emissive saturation (soma-render.js); no stepper reads it (§6.14).
+ * @property {number} dopamineTrails - Dopamine trail blend on the fibers (0-1).
  * @property {number} trailLength - [Phase 21] Connectome fiber trail length (render-only; values below 1 have no effect).
- * @property {number} particleSpeed - Dynamic control over individual particle traversal speed.
+ * @property {number} particleSpeed - Spark travel-speed multiplier on fibers (1 = flowSpeed only).
  * @property {number} retentionBiasX - [Phase 21] Regional retention bias: frontal (§3.4; +1 above 0.5 halves the lobe's field loss).
  * @property {number} retentionBiasY - [Phase 21] Regional retention bias: occipital (§3.4; baseline 0.0).
  * @property {number} retentionBiasZ - [Phase 21] Regional retention bias: temporal (§3.4; baseline 0.2).
@@ -55,9 +56,12 @@
  * @property {number} fluidActive - Procedural volumetric fluid dynamics blend (0-1).
  * @property {number} immuneActivity - [Phase 6] Immune cell migration activity (0-1).
  * @property {number} plasticityDecay - [Phase 2.5] Neuroplasticity decay shader variable
- * @property {number} visualFatigue - [Phase 2.5] Visual cortex fatigue / progressive blur
+ * @property {number} visualFatigue - [Phase 2.5] Visual cortex fatigue: post-fx desaturate + soften (0-1).
  * @property {number} spatialMemory - [Phase 2.5] Spatial memory retrieval intensity
- * @property {number} edgeDetection - Visual cortex edge-detection filter blend (0-1).
+ * @property {number} sensoryDeprivation - Sensory deprivation blend (0-1).
+ * @property {number} apoptosis - Programmed cell death: mesh dissolve + darkening (0-1).
+ * @property {number} psychedelic - Psychedelic trip: post-fx hue rotation (0-1).
+ * @property {number} edgeDetection - Visual cortex edge-detection filter blend (0-1), post-fx.
  * @property {number} altitude - Simulated altitude in meters (0-8000).
  * @property {number} oxygenLevel - Oxygen saturation (1.0-0.3).
  * @property {number} hypoxiaStress - Cellular stress response to hypoxia (0-1).
@@ -82,14 +86,13 @@
  * @property {number} fiberSymmetry - [V3.3] Bilateral connectome symmetry, 0=free 1=mirrored (geometry key, triggers rebuild).
  * @property {number} bundleCoherence - [V3.3] Tightness of fibers within a tract bundle.
  * @property {number} connectomeVariant - [V3.3] 0=Anatomical DTI tracts, 1=Reasoning pathways.
- * @property {number} [heavyMetal] - Heavy-metal toxicity distortion blend (0-1).
- * @property {number} [tmsActive] - [Phase 17] TMS pulse active flag (0/1).
- * @property {number} [tmsCenterX] - [Phase 17] TMS target center X.
- * @property {number} [tmsCenterY] - [Phase 17] TMS target center Y.
- * @property {number} [tmsCenterZ] - [Phase 17] TMS target center Z.
- * @property {number} [tmsPulse] - [Phase 17] TMS pulse strength.
- * @property {number} [tmsRadius] - [Phase 17] TMS falloff radius.
- * @property {number} [psychedelic] - Psychedelic trip visual blend (0-1).
+ * @property {number} heavyMetal - Heavy-metal accumulation: render erosion + §6 field clamp (0-1).
+ * @property {number} tmsActive - [Phase 17] TMS pulse active flag (0/1).
+ * @property {number} tmsCenterX - [Phase 17] TMS target center X.
+ * @property {number} tmsCenterY - [Phase 17] TMS target center Y.
+ * @property {number} tmsCenterZ - [Phase 17] TMS target center Z.
+ * @property {number} tmsPulse - [Phase 17] TMS pulse strength.
+ * @property {number} tmsRadius - [Phase 17] TMS falloff radius.
  */
 
 /**

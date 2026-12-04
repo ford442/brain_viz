@@ -1,0 +1,32 @@
+{
+  "id": "environmental_noise",
+  "description": "Environmental noise: ambient flicker and minor shake.",
+  "defaults": {
+    "duration": 5
+  },
+  "ease": "sineInOut",
+  "envelopes": [
+    {
+      "param": "ambientLight",
+      "to": {
+        "base": 0.2,
+        "scale": 0.3,
+        "min": 0.1
+      }
+    },
+    {
+      "param": "dirIntensity",
+      "to": {
+        "base": 0.8,
+        "scale": -0.4,
+        "min": 0.2
+      }
+    },
+    {
+      "param": "shake",
+      "to": {
+        "scale": 0.05
+      }
+    }
+  ]
+}

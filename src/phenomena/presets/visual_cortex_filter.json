@@ -1,0 +1,16 @@
+{
+  "id": "visual_cortex_filter",
+  "description": "Visual cortex edge-detection filter.",
+  "defaults": {
+    "duration": 2
+  },
+  "ease": "sineInOut",
+  "envelopes": [
+    {
+      "param": "edgeDetection",
+      "to": {
+        "scale": 1.0
+      }
+    }
+  ]
+}

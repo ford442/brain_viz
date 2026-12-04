@@ -1,0 +1,44 @@
+{
+  "id": "adrenaline",
+  "description": "[Phase 2] Adrenaline surge: bright light, very fast flow, warm shift, fading back.",
+  "defaults": {
+    "duration": 1
+  },
+  "releaseEase": "quadOut",
+  "envelopes": [
+    {
+      "param": "dirIntensity",
+      "to": {
+        "scale": 3.0
+      },
+      "attack": 0,
+      "release": 1,
+      "rest": 0.8
+    },
+    {
+      "param": "ambientLight",
+      "to": {
+        "scale": 0.8
+      },
+      "attack": 0,
+      "release": 1,
+      "rest": 0.2
+    },
+    {
+      "param": "flowSpeed",
+      "to": {
+        "scale": 25.0
+      },
+      "attack": 0,
+      "release": 1,
+      "rest": 4.0
+    },
+    {
+      "param": "colorShift",
+      "to": 1.0,
+      "attack": 0,
+      "release": 1,
+      "rest": 0.0
+    }
+  ]
+}

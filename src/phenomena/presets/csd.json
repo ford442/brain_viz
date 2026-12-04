@@ -1,0 +1,53 @@
+{
+  "id": "csd",
+  "description": "Cortical spreading depression: a depolarisation wave, then prolonged suppression.",
+  "defaults": {
+    "duration": 8
+  },
+  "envelopes": [
+    {
+      "param": "amplitude",
+      "to": {
+        "scale": 1.5
+      },
+      "attack": 0.3,
+      "release": 0.7,
+      "rest": 0.1,
+      "ease": "quadOut",
+      "releaseEase": "sineOut"
+    },
+    {
+      "param": "sparkle",
+      "to": {
+        "scale": 2.0
+      },
+      "attack": 0.3,
+      "release": 0.7,
+      "rest": 0.0,
+      "ease": "quadOut",
+      "releaseEase": "sineOut"
+    },
+    {
+      "param": "flowSpeed",
+      "to": {
+        "scale": 15.0
+      },
+      "attack": 0.3,
+      "release": 0.7,
+      "rest": 0.5,
+      "ease": "quadOut",
+      "releaseEase": "sineOut"
+    },
+    {
+      "param": "colorShift",
+      "to": {
+        "scale": 0.8
+      },
+      "attack": 0.3,
+      "release": 0.7,
+      "rest": -0.5,
+      "ease": "quadOut",
+      "releaseEase": "sineOut"
+    }
+  ]
+}

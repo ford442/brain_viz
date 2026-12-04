@@ -1,0 +1,21 @@
+{
+  "id": "pulse_saturation_surge",
+  "description": "Soma pulse saturation surges to `intensity`, then returns to baseline.",
+  "defaults": {
+    "intensity": 2.5,
+    "duration": 4
+  },
+  "envelopes": [
+    {
+      "param": "pulseSaturation",
+      "to": {
+        "scale": 1.0
+      },
+      "attack": 0.4,
+      "release": 0.6,
+      "rest": 1.0,
+      "ease": "quadOut",
+      "releaseEase": "quadIn"
+    }
+  ]
+}

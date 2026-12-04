@@ -304,6 +304,14 @@ fn main(input: FragmentInput) -> @location(0) vec4<f32> {
     // [Phase 6] Dendritic Growth: Discard outside growth radius
     if (input.distToCenter > uniforms.growth * 1.8) { discard; }
 
+    // [Neuro-Weaver] Cellular apoptosis: cells (a coarse model-space lattice)
+    // drop out in a stable random order as uniforms.apoptosis rises to 1.
+    if (uniforms.apoptosis > 0.0) {
+        let cell = floor(input.modelPos * 18.0);
+        let cellHash = fract(sin(dot(cell, vec3<f32>(12.9898, 78.233, 37.719))) * 43758.5453);
+        if (cellHash < clamp(uniforms.apoptosis, 0.0, 1.0) * 0.7) { discard; }
+    }
+
     // Shared view-dependent calculations for frosted-glass translucency
     let normal = normalize(input.normal);
     let viewDir = normalize(vec3<f32>(0.0, 0.0, 5.0) - input.worldPos);

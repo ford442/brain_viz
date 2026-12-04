@@ -14,6 +14,7 @@ import { applyResolutionMethods } from './brain-renderer/resolution.js';
 import { applyClipmapMethods } from './brain-renderer/clipmap.js';
 import { applyCameraFramingMethods } from './camera-framing.js';
 import { DEFAULT_VOXEL_DIM, voxelCountFor } from './voxel-dim.js';
+import { createDefaultRendererParams } from './renderer-params.js';
 
 /**
  * WebGPU renderer. Implements the shared `BrainRendererFacade` documented in
@@ -80,85 +81,8 @@ export class BrainRenderer {
         this.wasmMode   = false;
         this.wasmEngine = new WasmTensorEngine(DEFAULT_VOXEL_DIM); // lazy-initialised on first enable
 
-        this.params = {
-            cognitiveLoad: 0.0, // [Phase 9] Visual Cortex Fatigue (Dynamic LoD)
-            frequency: 2.0,
-            amplitude: 0.5,
-            spikeThreshold: 0.8,
-            smoothing: 0.9,
-            style: 0.0, // 0=Organic, 1=Cyber, 2=Connectome, 3=Heatmap
-            sliceZ: 2.0,  // Slice plane Z value (Starts outside bounds)
-            flowSpeed: 4.0, // V2.3: Signal Speed
-            colorShift: 0.0, // [Phase 5] Serotonin Color Shift
-            dopamineTrails: 0.0,
-
-            // [Phase 21] Neuromodulator physics defaults
-            decayRate: 0.96,
-            diffusionRate: 0.1,
-            pulseSaturation: 1.0,
-            trailLength: 1.0,
-            retentionBiasX: 0.5,
-            retentionBiasY: 0.0,
-            retentionBiasZ: 0.2,
-            retentionBiasW: 0.2,
-
-            sparkle: 0.0, // [Phase 5] Synaptic Sparkles
-            growth: 1.0, // [Phase 6] Dendritic Growth (0.0 - 1.0)
-            shake: 0.0, // [Phase 2] Camera Shake Intensity (Trauma/Panic)
-            aberration: 0.0, // [Phase 7] Chromatic Aberration Intensity
-            grain: 0.0, // [Phase 7] Film Grain Intensity
-            focus: 0.5, // [Phase 7] Focus Distance (0.0 - 1.0)
-            aperture: 0.0, // [Phase 7] Blur Strength (DoF)
-            lightDirX: 1.0, // [Phase 2] Directional Light X
-            lightDirY: 1.0, // [Phase 2] Directional Light Y
-            lightDirZ: 1.0, // [Phase 2] Directional Light Z
-            ambientLight: 0.2, // [Phase 2] Ambient Light Intensity
-            dirIntensity: 0.8, // [Phase 2] Directional Light Intensity
-            stress: 0.0, // [Phase 2] Cognitive Stress Distortion
-            cortisol: 0.0, // [Phase 5] Cortisol Structural Decay
-            lesionActive: 0.0,
-            lesionCenterX: 0.0,
-            lesionCenterY: 0.0,
-            lesionCenterZ: 0.0,
-            lesionRadius: 0.0,
-            decimation: 0.0,
-            myelin_degradation: 0.0, // [V3.1] Connectome myelin loss visualization
-            fluidActive: 0.0,
-            immuneActivity: 0.0, // [Phase 6] Procedural Volumetric Fluid Dynamics
-            plasticityDecay: 0.0,
-            visualFatigue: 0.0,
-            sensoryDeprivation: 0.0,
-            spatialMemory: 0.0,
-            apoptosis: 0.0,
-            particleSpeed: 1.0,
-            edgeDetection: 0.0, // Visual Cortex Edge Detection
-            psychedelic: 0.0,
-            // Altitude/Hypoxia Simulation Parameters
-            altitude: 0.0, // Altitude in meters (0-8000)
-            oxygenLevel: 1.0, // Oxygen saturation (1.0-0.3)
-            hypoxiaStress: 0.0, // Cellular stress response (0.0-1.0)
-            metabolicRate: 1.0, // ATP consumption multiplier (0.5-2.0)
-            mitochondrialFunction: 1.0, // ATP synthesis efficiency (0.0-1.0)
-            fogDensity: 0.0, // Volumetric Fog
-            partnerInfluence: 0.5,
-            aiInfluence: 0.5, // Deprecated alias, synchronized by setParams().
-            resonanceThreshold: 0.2,
-            couplingStrength: 1.0,
-            couplingWindowSeconds: 2.0,
-            dualAvatarEnabled: true,
-            aiLayer: 0.0,
-            pointCloudDensity: 1.0,
-            fiberCoupling: 0.5,
-            foldScale: 1.0,
-            foldStrength: 0.16,
-            fissureDepth: 0.52,
-            lobeFoldBias: 1.0,
-            corticalThickness: 0.11,
-            networkTopology: 0.0,
-            fiberSymmetry: 0.85,      // [V3.3] Bilateral connectome symmetry (0=free, 1=mirrored)
-            bundleCoherence: 0.6,     // [V3.3] Tightness of fibers within a tract bundle
-            connectomeVariant: 0.0,   // [V3.3] 0=Anatomical (DTI tracts), 1=Reasoning Pathways
-        };
+        // Shared with the WebGL backend: src/renderer-params.js.
+        this.params = createDefaultRendererParams();
 
         // Voxel Grid Settings
         // [Field Resolution] Runtime, not a constant: setVoxelDim() rebuilds

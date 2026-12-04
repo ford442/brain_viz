@@ -1,0 +1,30 @@
+{
+  "id": "cognitive_load",
+  "description": "[Phase 9] Cognitive load: drives the field's cognitiveLoad (dynamic LoD), faster flow and thicker cortex.",
+  "defaults": {
+    "duration": 5
+  },
+  "ease": "sineInOut",
+  "envelopes": [
+    {
+      "param": "cognitiveLoad",
+      "to": {
+        "scale": 1.0
+      }
+    },
+    {
+      "param": "flowSpeed",
+      "to": {
+        "base": 4.0,
+        "scale": 6.0
+      }
+    },
+    {
+      "param": "corticalThickness",
+      "to": {
+        "base": 0.11,
+        "scale": 0.05
+      }
+    }
+  ]
+}

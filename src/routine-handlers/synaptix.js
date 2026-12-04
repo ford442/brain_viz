@@ -100,18 +100,10 @@ export function registerSynaptixHandlers(handlers, player) {
         renderer.setParams({ aiInfluence: Math.min(1.0, baseInfluence + intensity * 0.3) });
 
         // Revert after duration
-        if (duration > 0 && player.routine) {
-            const revertTime = player.elapsedTime + duration;
-            const revertEvents = [
-                { time: revertTime, type: 'param', key: 'resonanceThreshold', value: baseThreshold },
-                { time: revertTime, type: 'param', key: 'aiInfluence', value: baseInfluence }
-            ];
-            let insertIdx = player.cursor;
-            while (insertIdx < player.routine.length && player.routine[insertIdx].time < revertTime) {
-                insertIdx++;
-            }
-            player.routine.splice(insertIdx, 0, ...revertEvents);
-        }
+        player.scheduleEvents([
+            { time: duration, type: 'param', key: 'resonanceThreshold', value: baseThreshold },
+            { time: duration, type: 'param', key: 'aiInfluence', value: baseInfluence },
+        ]);
     });
 
 }

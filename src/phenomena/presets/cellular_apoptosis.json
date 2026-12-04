@@ -1,0 +1,38 @@
+{
+  "id": "cellular_apoptosis",
+  "description": "Cellular apoptosis: programmed cell death dissolves and darkens the mesh.",
+  "defaults": {
+    "duration": 6
+  },
+  "ease": "quadIn",
+  "envelopes": [
+    {
+      "param": "apoptosis",
+      "to": {
+        "scale": 1.0
+      }
+    },
+    {
+      "param": "decimation",
+      "to": {
+        "scale": 0.8
+      }
+    },
+    {
+      "param": "flowSpeed",
+      "to": {
+        "base": 4.0,
+        "scale": -3.0,
+        "min": 0.2
+      }
+    },
+    {
+      "param": "ambientLight",
+      "to": {
+        "base": 0.2,
+        "scale": -0.12,
+        "min": 0.04
+      }
+    }
+  ]
+}

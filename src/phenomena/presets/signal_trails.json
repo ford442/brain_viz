@@ -1,0 +1,16 @@
+{
+  "id": "signal_trails",
+  "description": "Connectome signal trail length.",
+  "defaults": {
+    "duration": 3
+  },
+  "ease": "sineInOut",
+  "envelopes": [
+    {
+      "param": "trailLength",
+      "to": {
+        "scale": 1.0
+      }
+    }
+  ]
+}

@@ -2,6 +2,8 @@
 // player.sonificationEngine (wired in src/main-sonification-integration.js) —
 // handlers no-op gracefully if it isn't present (e.g. a MockRenderer-based
 // test harness).
+import { emitText } from './helpers.js';
+
 export function registerSonificationHandlers(handlers, player) {
     handlers.set('sonify_enable', async (evt) => {
         if (!player.sonificationEngine) return;
@@ -34,10 +36,7 @@ export function registerSonificationHandlers(handlers, player) {
 
         player.sonificationEngine.setParam('filterCutoff', filterCutoff, duration);
         player.sonificationEngine.setParam('beatFreq', beatFreq, duration);
-
-        if (evt.message) {
-            player.executeEvent({ type: 'text', message: evt.message, duration: duration });
-        }
+        emitText(player, evt, duration);
     });
 
     handlers.set('external_data_sonification', (evt) => {
@@ -46,9 +45,7 @@ export function registerSonificationHandlers(handlers, player) {
 
         let currentValue = feedType === 'stock_market' ? 100 : 0;
 
-        if (evt.message) {
-            player.executeEvent({ type: 'text', message: evt.message, duration: duration });
-        }
+        emitText(player, evt, duration);
 
         if (player.sonificationEngine) {
             player.sonificationEngine.setPreset('meditation');
@@ -58,35 +55,47 @@ export function registerSonificationHandlers(handlers, player) {
         const totalTicks = Math.floor(duration / tickIntervalSeconds);
 
         for (let i = 0; i < totalTicks; i++) {
-            player.activeTasks.push({
-                delay: i * tickIntervalSeconds,
-                execute: () => {
-                    // Generate next mock value
-                    if (feedType === 'stock_market') {
-                        currentValue += (Math.random() - 0.45) * 5; // Slight upward trend
-                    } else {
-                        currentValue += (Math.random() - 0.5) * 2;
-                    }
+            player.after(i * tickIntervalSeconds, () => {
+                // Generate next mock value
+                if (feedType === 'stock_market') {
+                    currentValue += (Math.random() - 0.45) * 5; // Slight upward trend
+                } else {
+                    currentValue += (Math.random() - 0.5) * 2;
+                }
 
-                    // Trigger visual pulse on connectome
-                    player.executeEvent({
-                        type: 'pathway_pulse',
-                        pathway: 'mesocorticolimbic-dopamine',
-                        duration: 0.5,
-                        intensity: Math.min(3.0, Math.abs(currentValue) / 50)
-                    });
+                // Trigger visual pulse on connectome
+                player.executeEvent({
+                    type: 'pathway_pulse',
+                    pathway: 'mesocorticolimbic-dopamine',
+                    duration: 0.5,
+                    intensity: Math.min(3.0, Math.abs(currentValue) / 50)
+                });
 
-                    // Sonify the value
-                    if (player.sonificationEngine) {
-                        const cutoff = Math.max(100, Math.min(2000, 200 + currentValue * 10));
-                        player.sonificationEngine.setParam('filterCutoff', cutoff, 0.2);
+                // Sonify the value
+                if (player.sonificationEngine) {
+                    const cutoff = Math.max(100, Math.min(2000, 200 + currentValue * 10));
+                    player.sonificationEngine.setParam('filterCutoff', cutoff, 0.2);
 
-                        const beat = Math.max(1, Math.min(100, 10 + currentValue * 0.5));
-                        player.sonificationEngine.setParam('beatFreq', beat, 0.2);
-                    }
+                    const beat = Math.max(1, Math.min(100, 10 + currentValue * 0.5));
+                    player.sonificationEngine.setParam('beatFreq', beat, 0.2);
                 }
             });
         }
+    });
+
+    // Procedural binaural generation (alias: binaural_target): eases the
+    // soundscape's beat frequency and filter toward a brainwave band.
+    handlers.set('procedural_binaural', (evt) => {
+        if (!player.sonificationEngine) return;
+        const target = evt.target || evt.targetWave || 'alpha';
+        const duration = evt.duration || 5.0;
+        const BANDS = {
+            delta: [2.0, 400], theta: [6.0, 600], alpha: [10.0, 800], beta: [20.0, 1200], gamma: [40.0, 2000],
+        };
+        const [beatFreq, filterCutoff] = BANDS[target] || [10, 800];
+        player.startLerp({ key: 'beatFreq', target: 'sonification', value: beatFreq, duration, ease: 'sineInOut' });
+        player.startLerp({ key: 'filterCutoff', target: 'sonification', value: filterCutoff, duration, ease: 'sineInOut' });
+        emitText(player, evt, duration);
     });
 
     handlers.set('spatial_audio_mapping', (evt) => {
@@ -105,9 +114,6 @@ export function registerSonificationHandlers(handlers, player) {
             player.executeEvent({ type: 'stimulus', target: [-0.8, 0, 0], intensity: intensity * 0.5, duration: duration });
             player.executeEvent({ type: 'stimulus', target: [0.8, 0, 0], intensity: intensity * 0.5, duration: duration });
         }
-
-        if (evt.message) {
-            player.executeEvent({ type: 'text', message: evt.message, duration: duration });
-        }
+        emitText(player, evt, duration);
     });
 }

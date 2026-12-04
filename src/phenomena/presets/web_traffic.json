@@ -1,0 +1,22 @@
+{
+  "id": "web_traffic",
+  "description": "Web traffic sync: sparkle and fast flow.",
+  "defaults": {
+    "duration": 5
+  },
+  "ease": "sineInOut",
+  "envelopes": [
+    {
+      "param": "sparkle",
+      "to": {
+        "scale": 2.0
+      }
+    },
+    {
+      "param": "flowSpeed",
+      "to": {
+        "scale": 8.0
+      }
+    }
+  ]
+}
