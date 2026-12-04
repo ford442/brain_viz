@@ -58,6 +58,9 @@ function makeRenderer() {
         targetRotation: { x: 0, y: 0 },
         targetZoom: 4,
         params: createDefaultRendererParams(),
+        // An object, not the Proxy's catch-all function, so injectAIStimulus
+        // runs its blob path instead of calling a method on a function.
+        synaptixEngine: { setTensorData() {} },
         /** Every param key ever written through setParams. */
         written: new Set(),
         setParams(p) {
@@ -234,7 +237,7 @@ function playingPlayer(renderer = makeRenderer()) {
     assert.deepEqual(ran, ['stop'], 'tasks dropped by stop() inside a task must not run');
 }
 
-// --- 9. Every handler only drives params the renderer has -------------------
+// --- 9. Every handler runs headless and only drives params the renderer has --
 {
     // Control flow, plus the generic setters whose key is data (checked in §11).
     const skip = new Set(['stop', 'pause', 'wait', 'choice', 'call', 'branch', 'lerp', 'param', 'parameter_interpolation']);
@@ -256,8 +259,11 @@ function playingPlayer(renderer = makeRenderer()) {
         for (const w of printed.warn) {
             if (/unknown param/i.test(w)) unknown.push(`${type}: ${w}`);
         }
+        // executeEvent() catches a throwing handler and logs it; a
+        // ReferenceError (a helper used without its import) must still fail.
+        for (const e of printed.error) unknown.push(`${type} threw: ${e.split('\n')[0]}`);
     }
-    assert.deepEqual(unknown, [], 'handlers drive params missing from DEFAULT_RENDERER_PARAMS (src/renderer-params.js)');
+    assert.deepEqual(unknown, [], 'handlers that throw, or drive params missing from DEFAULT_RENDERER_PARAMS (src/renderer-params.js)');
 }
 
 // --- 10. Phenomenon presets are valid, registered, and listed ----------------
@@ -359,6 +365,26 @@ function playingPlayer(renderer = makeRenderer()) {
     for (const file of walk('src')) {
         assert.ok(!/intentional verification comment/i.test(read(file)), `${file}: "verification comment" filler`);
     }
+}
+
+// --- 14. Event defaults go through withDefaults() / emitText() ---------------
+{
+    // `evt.intensity || 1.0` turned an explicit intensity of 0 into full strength.
+    const renderer = makeRenderer();
+    const injected = [];
+    renderer.injectStimulus = (x, y, z, intensity) => injected.push(intensity);
+    const player = playingPlayer(renderer);
+    quiet(() => player.executeEvent({ type: 'stimulus', target: 'frontal', intensity: 0 }));
+    assert.deepEqual(injected, [0], 'an explicit intensity of 0 must reach the renderer as 0');
+
+    const offenders = [];
+    for (const file of walk('src/routine-handlers')) {
+        if (file.endsWith('/helpers.js')) continue;
+        const src = read(file);
+        if (/evt\.intensity\s*\|\|/.test(src)) offenders.push(`${file}: evt.intensity || … (use withDefaults)`);
+        if (/if \(evt\.message\)\s*\{?\s*player\.executeEvent\(\{\s*type:\s*'text'/.test(src)) offenders.push(`${file}: inline caption (use emitText)`);
+    }
+    assert.deepEqual(offenders, [], 'routine handlers hand-roll event defaults');
 }
 
 console.log(`test_routine_engine: ok (${KNOWN_TYPES.size} event types, ${PHENOMENON_PRESETS.length} presets, ${Object.keys(MINI_ROUTINES).length} mini-routines)`);

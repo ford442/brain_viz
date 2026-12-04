@@ -11,8 +11,7 @@ import { withDefaults, emitText, resolveTarget } from './helpers.js';
 export function registerCoreHandlers(handlers, player) {
     handlers.set('stimulus', (evt) => {
         const coords = resolveTarget(player, evt.target);
-        const intensity = evt.intensity || 1.0;
-        const duration = evt.duration || 0.0;
+        const { intensity, duration } = withDefaults(evt, { intensity: 1.0, duration: 0.0 });
         player.renderer.injectStimulus(coords[0], coords[1], coords[2], intensity, duration);
 
         // [Phase 3] Temporary boost to respiration rate on strong stimuli
@@ -105,9 +104,8 @@ export function registerCoreHandlers(handlers, player) {
             const edge = player.renderer.getPathwayState?.().edges.find((candidate) => candidate.id === evt.target.edge);
             if (edge?.selections?.length) coords = edge.selections[0].samplePosition;
         }
-        const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
+        const { intensity, duration } = withDefaults(evt, { intensity: 1.0, duration: 5.0 });
         const radius = evt.radius !== undefined ? evt.radius : 0.5;
-        const duration = evt.duration || 5.0;
         player.renderer.triggerLesion(coords, radius);
         player.startLerp({ key: 'lesionActive', value: intensity, duration, ease: 'quadOut' });
     });
@@ -153,8 +151,7 @@ export function registerCoreHandlers(handlers, player) {
     });
 
     handlers.set('brainwave_resonance', (evt) => {
-        const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-        const duration = evt.duration || 1.5;
+        const { intensity, duration } = withDefaults(evt, { intensity: 1.0, duration: 1.5 });
         // band → [flowSpeed, amplitude, colorShift] at intensity 1
         const BANDS = {
             delta: [1.0, 2.0, 0.8],

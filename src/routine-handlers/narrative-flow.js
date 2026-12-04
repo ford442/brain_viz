@@ -12,7 +12,7 @@ export function registerNarrativeFlowHandlers(handlers, player) {
 
     // [Phase 2.5] Circadian Rhythm Simulation
     handlers.set('circadian_rhythm', (evt) => {
-        const duration = evt.duration || 10.0;
+        const { duration } = withDefaults(evt, { duration: 10.0 });
 
         const segment = duration / 4;
 
@@ -36,7 +36,7 @@ export function registerNarrativeFlowHandlers(handlers, player) {
 
 
     handlers.set('flashback', (evt) => {
-        const intensity = evt.intensity || 1.0;
+        const { intensity } = withDefaults(evt, { intensity: 1.0 });
         const message = evt.message || 'MEMORY FLASHBACK';
 
         player.executeEvent({ type: 'text', message: message, duration: 0.5 });
@@ -61,8 +61,7 @@ export function registerNarrativeFlowHandlers(handlers, player) {
 
     // [Phase 2] Default Mode Network (DMN)
     handlers.set('dmn', (evt) => {
-        const intensity = evt.intensity || 1.0;
-        const duration = evt.duration || 5.0;
+        const { intensity, duration } = withDefaults(evt, { intensity: 1.0, duration: 5.0 });
 
         // Instantly apply color shift and start low frequency hum, smooth flow
         player.renderer.setParams({
@@ -82,8 +81,7 @@ export function registerNarrativeFlowHandlers(handlers, player) {
     });
     // [Phase 28] DMN to TPN Transition Handoff
     handlers.set('dmn_to_tpn', (evt) => {
-        const intensity = evt.intensity || 1.0;
-        const duration = evt.duration || 3.0;
+        const { intensity, duration } = withDefaults(evt, { intensity: 1.0, duration: 3.0 });
         const phase = evt.phase || 'engage'; // 'engage' or 'release'
         const ease = evt.ease || 'sineInOut';
 
@@ -245,8 +243,7 @@ export function registerNarrativeFlowHandlers(handlers, player) {
     // [Phase 10] Auditory Hallucinations
     handlers.set('auditory_hallucination', (evt) => {
         const flashes = evt.flashes || 10;
-        const duration = evt.duration || 2.0;
-        const intensity = evt.intensity || 2.0;
+        const { intensity, duration } = withDefaults(evt, { intensity: 2.0, duration: 2.0 });
 
         const events = [];
         for (let i = 0; i < flashes; i++) {
@@ -280,8 +277,7 @@ export function registerNarrativeFlowHandlers(handlers, player) {
 
     // [Phase 14] Synchronized Firing Patterns
     handlers.set('sync_burst', (evt) => {
-        const duration = evt.duration || 5.0;
-        const intensity = evt.intensity || 1.5;
+        const { intensity, duration } = withDefaults(evt, { intensity: 1.5, duration: 5.0 });
         const rate = evt.rate || 0.5; // seconds per pulse
         const numPulses = Math.floor(duration / rate);
 
@@ -312,24 +308,20 @@ export function registerNarrativeFlowHandlers(handlers, player) {
     // Spatial memory retrieval: breadcrumbs (spatialMemory) rise over the
     // first 20% of the duration (seconds), then fade.
     handlers.set('spatial_memory_retrieval', (evt) => {
-        const intensity = evt.intensity || 1.0;
-        const duration = evt.duration || 3.0;
+        const { intensity, duration } = withDefaults(evt, { intensity: 1.0, duration: 3.0 });
         player.renderer.setParams({ spatialMemory: 0.0 });
         player.startLerp({ key: 'spatialMemory', value: intensity, duration: duration * 0.2, ease: 'sineOut' });
         player.startLerp({ key: 'spatialMemory', value: 0.0, duration: duration * 0.8, ease: 'sineIn', delay: duration * 0.2 });
     });
 
     handlers.set('spatial_memory', (evt) => {
-        const duration = evt.duration || 4.0;
-        const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
+        const { intensity, duration } = withDefaults(evt, { intensity: 1.0, duration: 4.0 });
 
         // Reverse flow speed and trigger spatial memory breadcrumbs
         player.startLerp({ key: 'spatialMemory', value: intensity, duration: duration, ease: 'sineInOut' });
         if (intensity > 0) { player.startLerp({ key: 'flowSpeed', value: -1.5 * intensity, duration: duration, ease: 'sineInOut' }); } else { player.startLerp({ key: 'flowSpeed', value: 1.0, duration: duration, ease: 'sineInOut' }); }
 
-        if (evt.message) {
-            player.executeEvent({ type: 'text', message: evt.message, duration: duration });
-        }
+        emitText(player, evt, duration);
     });
 
     // Eureka moment: gamma resonance and a burst of sparkle.

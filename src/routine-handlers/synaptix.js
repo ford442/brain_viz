@@ -1,4 +1,5 @@
 import { DEFAULT_VOXEL_DIM, normalizeVoxelDim, voxelCountFor } from '../voxel-dim.js';
+import { withDefaults } from './helpers.js';
 import { BRAIN_RANGE } from '../physics/tensor-field.js';
 
 export function registerSynaptixHandlers(handlers, player) {
@@ -41,7 +42,7 @@ export function registerSynaptixHandlers(handlers, player) {
         } else if (Array.isArray(evt.target)) {
             coords = evt.target;
         }
-        const intensity = evt.intensity ?? 1.0;
+        const { intensity } = withDefaults(evt, { intensity: 1.0 });
         // Write directly to AI tensor via a temporary Gaussian blob
         if (renderer.synaptixEngine) {
             // [Field Resolution] Built at the renderer's live grid, not 32³.
@@ -88,8 +89,7 @@ export function registerSynaptixHandlers(handlers, player) {
     handlers.set('resonanceBurst', (evt) => {
         const renderer = player.renderer;
         if (!renderer) return;
-        const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-        const duration = evt.duration || 2.0;
+        const { intensity, duration } = withDefaults(evt, { intensity: 1.0, duration: 2.0 });
         const baseThreshold = renderer.params.resonanceThreshold || 0.2;
 
         // Drop threshold → more resonance

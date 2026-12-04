@@ -2,7 +2,7 @@
 // player.sonificationEngine (wired in src/main-sonification-integration.js) —
 // handlers no-op gracefully if it isn't present (e.g. a MockRenderer-based
 // test harness).
-import { emitText } from './helpers.js';
+import { withDefaults, emitText } from './helpers.js';
 
 export function registerSonificationHandlers(handlers, player) {
     handlers.set('sonify_enable', async (evt) => {
@@ -40,7 +40,7 @@ export function registerSonificationHandlers(handlers, player) {
     });
 
     handlers.set('external_data_sonification', (evt) => {
-        const duration = evt.duration || 10.0;
+        const { duration } = withDefaults(evt, { duration: 10.0 });
         const feedType = evt.feedType || 'stock_market';
 
         let currentValue = feedType === 'stock_market' ? 100 : 0;
@@ -88,7 +88,7 @@ export function registerSonificationHandlers(handlers, player) {
     handlers.set('procedural_binaural', (evt) => {
         if (!player.sonificationEngine) return;
         const target = evt.target || evt.targetWave || 'alpha';
-        const duration = evt.duration || 5.0;
+        const { duration } = withDefaults(evt, { duration: 5.0 });
         const BANDS = {
             delta: [2.0, 400], theta: [6.0, 600], alpha: [10.0, 800], beta: [20.0, 1200], gamma: [40.0, 2000],
         };
@@ -100,8 +100,7 @@ export function registerSonificationHandlers(handlers, player) {
 
     handlers.set('spatial_audio_mapping', (evt) => {
         const pan = evt.pan !== undefined ? evt.pan : 0.0;
-        const intensity = evt.intensity !== undefined ? evt.intensity : 1.0;
-        const duration = evt.duration || 1.0;
+        const { intensity, duration } = withDefaults(evt, { intensity: 1.0, duration: 1.0 });
 
         if (pan < -0.2) {
             // Left hemisphere

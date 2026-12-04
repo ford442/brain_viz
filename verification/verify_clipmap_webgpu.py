@@ -45,12 +45,15 @@ PORT = 5182
 APP_URL = f"http://127.0.0.1:{PORT}/?renderer=webgpu"
 OUT = ROOT / "verification"
 
+# Same flags as scripts/lib/chromium.mjs: ANGLE has to run on Vulkan
+# SwiftShader too, or the WebGPU canvas swap chain has no SharedImage backing
+# and the device is lost ('destroyed') after the first couple of frames.
 SOFTWARE_WEBGPU_ARGS = [
     "--enable-unsafe-webgpu",
     "--enable-features=Vulkan",
     "--use-vulkan=swiftshader",
     "--use-webgpu-adapter=swiftshader",
-    "--use-angle=swiftshader",
+    "--use-angle=vulkan",
     "--enable-unsafe-swiftshader",
     "--disable-gpu-watchdog",
 ]
