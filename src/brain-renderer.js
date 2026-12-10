@@ -1,7 +1,7 @@
 // @ts-check
 // brain-renderer.js
 // Verified Neuro-Weaver V2.6 Implementation
-import { WasmTensorEngine } from './wasm-engine.js';
+import { WasmEngineProxy } from './wasm-engine-proxy.js';
 import { applyPipelineMethods } from './brain-renderer/pipelines.js';
 import { applyGeometryMethods } from './brain-renderer/geometry.js';
 import { applyStimulusMethods } from './brain-renderer/stimulus.js';
@@ -78,8 +78,10 @@ export class BrainRenderer {
         // When wasmMode is true the C++ BrainTensorEngine drives the tensor physics
         // instead of the WebGPU compute shader.  Falls back to WebGPU automatically
         // if the WASM build has not been run or the browser does not support it.
+        // [Phase D] The engine runs in a dedicated Worker; this is its main-thread
+        // proxy (src/wasm-engine-proxy.js), and the field arrives a frame late.
         this.wasmMode   = false;
-        this.wasmEngine = new WasmTensorEngine(DEFAULT_VOXEL_DIM); // lazy-initialised on first enable
+        this.wasmEngine = new WasmEngineProxy(DEFAULT_VOXEL_DIM); // lazy-initialised on first enable
 
         // Shared with the WebGL backend: src/renderer-params.js.
         this.params = createDefaultRendererParams();

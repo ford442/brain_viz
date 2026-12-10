@@ -54,7 +54,7 @@ For the current architecture and module responsibilities, see [`AGENTS.md`](../A
 - ~~**Reserved field parameters**~~ — done: `decayRate`, `diffusionRate` and `retentionBias` are specified (`docs/tensor-physics.md` §3.4) and read by all three steppers; `cognitiveDissonance` was removed from the layout (§6.14). The WGSL path is now validated by naga in `npm test` and compared with the CPU reference by `npm run test:wgsl` (§9).
 - **GPU tract normalisation** — the WGSL step re-normalises tract directions every step instead of once at upload (`docs/tensor-physics.md` §8.6). Closing it needs the WebGPU upload and the clipmap affinity bake to emit unit directions.
 - ~~**`pulseSaturation`**~~ — done: wired `pulseSaturation` to scale soma emissive core and sparkle intensity in `soma-render.js`, completing the Neuro-Script Implementation Cycle item.
-- **WASM pthreads** (Phase 30 follow-up) — off until the production host is confirmed to send COOP/COEP (`crossOriginIsolated === true` on the deployed page); `WASM_PTHREADS=1` opts in, and the loader refuses a pthreads build on a non-isolated page. The step is single-threaded either way: threads only pay once `bte_update()` tiles z-slabs, which with SIMD fiber gathers is what a 64³ hybrid frame needs (measured ~85–98 ms today, `docs/wasm-engine.md` → *Performance*).
+- **WASM pthreads by default** (Phase D follow-up) — the engine now runs in a Worker, the step tiles z-slabs across a fixed thread pool (bit-identical at every count), and fiber gathers are SIMD: 64³ is ~50 ms single-threaded, 14–21 ms on 4 threads (`docs/wasm-engine.md` → *Performance*). What is left: put `deploy/nginx-isolation.conf` on the production host, pass `npm run verify:isolation -- https://test.1ink.us/brain-viz/`, then make `WASM_PTHREADS=1` the default. Until then the loader refuses a pthreads build on a non-isolated page, and production runs the worker single-threaded.
 
 - ~~**Collaborative rooms**~~ (Phase 32 follow-up, [#405](https://github.com/ford442/brain_viz/issues/405)). A local WebSocket room: one host sim, clients send stimulus and paint, plus an optional partner tensor. No cloud and no accounts. (Completed: implemented local host bridge and stimulus relay.)
   - Host: `scripts/nw_room_bridge.mjs`, following the `openbci_ws_bridge.mjs` pattern with the existing `ws` dependency.
@@ -76,7 +76,7 @@ and delete it here (and from the root `agent_plan.md` inbox).
 - **Exchange-tab Timeline Editor** — build routines with the timeline editor directly in the Exchange tab.
 - **Neuro-Script Exchange, hosted gallery** — the local-first part is done (Phase 32, [`nwroutine.md`](nwroutine.md)). A hosted gallery stays out of scope; a static one in the repo or on GitHub Pages is enough.
 - **Multi-Brain, beyond two** — two cortices are done (Phase 32, [`synaptix.md`](synaptix.md) → *Multi-Brain*). Open: N > 2 brains, split or over-the-shoulder camera presets, WebXR.
-- **Fractal Recursive Zoom, Phase D** — Phases A–C are done on WebGPU ([`docs/field-resolution.md`](field-resolution.md) §7–§8). Next: WASM SIMD kernels, a 128³ brick, dual SynaptiX clipmaps, a fine NWS1 chunk.
+- **Fractal Recursive Zoom, beyond Phase D** — Phases A–C are done on WebGPU, and Phase D's WASM work (worker, SIMD gathers, z-slab threads) is in ([`docs/field-resolution.md`](field-resolution.md) §7–§9). Next: a 128³ brick, dual SynaptiX clipmaps, a fine NWS1 chunk.
 
 ## Related Specs & Vision Docs
 

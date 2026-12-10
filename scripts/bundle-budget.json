@@ -1,9 +1,10 @@
 {
-  "total": 1149748,
+  "total": 1169245,
   "chunks": {
-    "index.js": 727441,
+    "index.js": 727254,
     "inference-engine.js": 407327,
     "timeline-editor.js": 7730,
-    "ui-timeline-editor.js": 7250
+    "ui-timeline-editor.js": 7250,
+    "wasm-engine-worker.js": 19684
   }
 }

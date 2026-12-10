@@ -77,7 +77,7 @@
  *
  * @property {() => Promise<boolean>} enableWasmMode - Attempt to switch tensor evolution to the C++/WASM engine; resolves false (and stays on the existing backend's own stepper) when unavailable.
  * @property {() => void} disableWasmMode - Return to the backend's own tensor stepper (WebGPU compute shader / CPU reference).
- * @property {(steps?: number) => {steps: number, elapsedMs: number, stepsPerSec: number}|null} runWasmBenchmark - Time `steps` WASM field steps (synchronous). Null when the WASM engine is not loaded — always on WebGL2, which has no WASM path.
+ * @property {(steps?: number) => Promise<{steps: number, elapsedMs: number, stepsPerSec: number}|null>} runWasmBenchmark - Time `steps` WASM field steps. Asynchronous: the engine runs in a Worker (src/wasm-engine-proxy.js). Resolves null when the WASM engine is not loaded — always on WebGL2, which has no WASM path.
  *
  * @property {(name: string, opts?: Object) => boolean} selectPathway - Toggle a named connectome pathway selection on/off.
  * @property {(name: string, blocked: boolean) => void} setPathwayBlocked - Mark a pathway as lesioned/blocked without changing its selection.

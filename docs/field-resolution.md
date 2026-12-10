@@ -1,10 +1,11 @@
 # Field Resolution
 
 **Status:** Phase A (runtime `voxelDim`), Phase B (clipmap field: a 64³ fine
-brick) and Phase C (recursive-zoom cortical patch) are done on WebGPU. Phase D
-(WASM pthreads and SIMD fiber gathers for a 64³ hybrid frame, a 128³ brick, a
-fine brick chunk in NWS1) is not started; its groundwork, the explicit SIMD
-stencil and a measured 64³ WASM budget, is in. See §6–§9.
+brick) and Phase C (recursive-zoom cortical patch) are done on WebGPU. Phase D's
+WASM half is done: the C++ engine steps in a Worker, SIMD fiber gathers and
+z-slab threads bring a 64³ step to 14–21 ms on 4 threads — but the pthreads
+build stays opt-in until production is verified cross-origin isolated. A 128³
+brick, dual SynaptiX clipmaps and a fine NWS1 chunk are not started. See §6–§9.
 
 This document covers the neural field's grid resolution: how it is carried,
 what changes it, and what is still hardcoded. `docs/tensor-physics.md` remains
@@ -135,13 +136,13 @@ into a field takes the target dim at construction.
 - **The CI fixture.** `npm run test:golden` pins the C++ engine against the JS
   reference at 32³. That is the contract fixture, not a limit — `bte_create()`
   has always taken a dim.
-- **WASM at 64³.** `-msimd128` is on (`scripts/wasm_flags.sh`) *and* the §6.2
-  stencil is an explicit SIMD kernel (`wasm/src/stencil.cpp`), so neither is
-  the thing to turn on next. The step is still single-threaded and dominated by
-  scalar fiber gathers and advection: measured ~85–98 ms per 64³ step against a
-  16 ms frame (`npm run bench:wasm`; table and ablation in
-  `docs/wasm-engine.md` → *Performance*). The hybrid path at 64³ coarse does
-  not hold a frame budget (Phase D).
+- **WASM at 64³, by default.** The engine runs in a Worker (it no longer
+  costs the main thread anything at any dim), and the stencil and fiber gathers
+  are explicit SIMD, but a default build is single-threaded: ~50 ms per 64³
+  step, so the field steps ~20 times a second while the page renders at full
+  rate. The pthreads build does 14–21 ms on 4 threads and needs a
+  cross-origin-isolated host (§9; `docs/wasm-engine.md` → *Performance*,
+  *Threads*).
 - **`BrainGeometry` itself.** It is still a deformed UV sphere with Bézier
   tracts. A finer *field* does not make the *surface* finer; Phase C (§8) swaps
   in a finer cortical patch where you are looking, rather than refining the
@@ -324,13 +325,39 @@ inside the brick's footprint is swapped for a **cortical patch**
 No megatexture library, no Three.js volume shaders, no OpenVDB/NanoVDB: a
 brick texture, a lattice and the existing raymarch.
 
-## 9. Phase D and later (not started)
+## 9. Phase D and later
 
-- **WASM pthreads z-slab tiling and SIMD fiber gathers** so hybrid mode holds a
-  frame at 64³ coarse. The SIMD stencil and per-step hoists are done and leave
-  64³ at ~85–98 ms (`docs/wasm-engine.md` → *Performance*); threads also need
-  the production host to be cross-origin isolated. Never the fine brick on
-  WASM.
+### 9.1 Phase D — the WASM coarse field at 64³ (done, threads opt-in)
+
+All in `docs/wasm-engine.md`; in short:
+
+- **Off the main thread.** `src/wasm-engine-worker.js` hosts the engine in a
+  module Worker; the renderer holds `WasmEngineProxy`, same API. The field is
+  one frame behind its parameters, and at most one step is in flight, so a slow
+  step drops field updates, never frames. Tensor handoff is a
+  `SharedArrayBuffer` double buffer (Atomics front index) on isolated pages
+  and transferable `ArrayBuffer` ping-pong elsewhere. Measured in Chromium: no
+  main-thread long tasks from the engine at 48³/64³ (it was 45 ms a frame at
+  64³).
+- **z-slab tiling.** `step()` = serial prologue, `step_slab()` over contiguous
+  z ranges, serial epilogue (`frame += 1`). A fixed `std::thread` pool of
+  `min(hardwareConcurrency − 1, 4)`, one barrier per step, no work stealing.
+  Output is bit-identical at every thread count; `npm run test:golden` compares
+  field hashes at 1–4 threads, host and wasm.
+- **SIMD fiber gathers** (§6.3/§6.4, `wasm/src/gather.cpp`), bit-identical to
+  the scalar fallback; §6.4 reuses §6.3's two taps per slot instead of reading
+  them again.
+- **Cross-origin isolation.** `deploy/nginx-isolation.conf` and
+  `npm run verify:isolation`. **Still open:** run that check against
+  production and pass it, then make `WASM_PTHREADS=1` the default — not
+  before. Until then production gets the worker and the SIMD gathers, single
+  threaded, through the transfer handoff.
+
+Never the fine brick on WASM; no relaxed SIMD / FMA (it would break the golden
+bit-identity).
+
+### 9.2 Later (not started)
+
 - **A 128³ brick** (or a second brick level) — the device is already
   provisioned for it; the cost is the affinity atlas (~100 MB at rgba32float)
   and the step.

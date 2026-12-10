@@ -323,11 +323,21 @@ See [`docs/wasm-engine.md`](docs/wasm-engine.md) for the full specification.  Ke
   `scripts/wasm_flags.sh`. `-msimd128` is **on**, and `wasm/src/stencil.cpp`
   is an explicit SIMD kernel that must stay bit-identical to its scalar
   fallback — never `-mrelaxed-simd`, never `wasm_f32x4_max` for `std::max`.
-  64³ still misses a frame (~85–98 ms measured): do not "turn on SIMD" again;
-  see `docs/wasm-engine.md` → *Performance*.
+  So are the §6.3/§6.4 fiber gathers (`wasm/src/gather.cpp`). 64³ is ~50 ms
+  single-threaded, 14–21 ms on 4 threads; see `docs/wasm-engine.md` →
+  *Performance*.
+- [Phase D] The engine runs in a module Worker (`src/wasm-engine-worker.js`);
+  the renderer holds `WasmEngineProxy` (same API; the field is one frame
+  behind; `getTensorData()` returns `null` when no step finished; `benchmark()`
+  is async). `step()` = serial prologue, contiguous z-slabs on a fixed pool
+  (`wasm/src/thread_pool.*`, ≤ 4 threads, one barrier, no stealing), serial
+  epilogue. Output is bit-identical at every thread count — `test:golden`
+  compares hashes at 1–4 threads — so a new cross-voxel statistic must reduce
+  per-slab partials in slab order, never accumulate across slabs.
 - A `WASM_PTHREADS=1` build is refused at init on a page that is not
   cross-origin isolated (`brain_tensor_engine.build.json` manifest); pthreads
-  stay off until the production host sends COOP/COEP.
+  stay off until `npm run verify:isolation` passes on the production host
+  (`deploy/nginx-isolation.conf`).
 - clangd: `wasm/compile_flags.txt` for a fresh clone; `npm run
   gen:compile-commands` (host, no emsdk) or `:wasm` (Emscripten graph) writes
   `wasm/compile_commands.json`.

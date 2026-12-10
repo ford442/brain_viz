@@ -1,8 +1,13 @@
 // wasm/tests/bench_step.cpp
 // [Tensor Physics] bte_update() frame-budget benchmark.
 //
-//   bash scripts/bench_wasm.sh            # em++ SIMD + scalar builds under node
+//   bash scripts/bench_wasm.sh            # em++ SIMD, scalar and pthreads builds under node
 //   BENCH_HOST=1 bash scripts/bench_wasm.sh  # also the host compiler, for scale
+//
+//   bench <label> [steps] [threads...]
+// With thread counts, each dim is measured once per count through
+// bte_set_thread_count() (a build without threads clamps every count to 1).
+// Without, the engine's build default is used.
 //
 // Runs the golden scenario's parameters (fibers on, fluid, hazards, stimulus —
 // the expensive branches all taken) at each requested dim and prints the
@@ -49,9 +54,10 @@ void apply_bench_scenario(BrainTensorParams& p, uint32_t dim)
     p.retentionBias[3] = 0.2f;
 }
 
-double bench(uint32_t dim, bool fibers, uint32_t steps)
+double bench(uint32_t dim, bool fibers, uint32_t steps, uint32_t threads)
 {
     void* engine = bte_create(dim);
+    if (threads > 0u) bte_set_thread_count(engine, threads);
     if (fibers) bte_fill_reference_fiber_affinities(engine);
     BrainTensorParams params{};
     apply_bench_scenario(params, dim);
@@ -77,15 +83,25 @@ int main(int argc, char** argv)
 {
     const char* label = argc > 1 ? argv[1] : "build";
     const uint32_t steps = argc > 2 ? static_cast<uint32_t>(std::atoi(argv[2])) : 40u;
+    std::vector<uint32_t> threadCounts;
+    for (int i = 3; i < argc; ++i) threadCounts.push_back(static_cast<uint32_t>(std::atoi(argv[i])));
+    if (threadCounts.empty()) threadCounts.push_back(0u);  // 0: the build's default
+
     const uint32_t features = bte_build_features();
     std::printf("[bench] %-14s simd128=%s pthreads=%s\n", label,
                 (features & BTE_FEATURE_SIMD128) ? "on " : "off",
                 (features & BTE_FEATURE_PTHREADS) ? "on" : "off");
-    for (uint32_t dim : {32u, 48u, 64u}) {
-        const double withFibers = bench(dim, true, steps);
-        const double isotropic = bench(dim, false, steps);
-        std::printf("[bench]   %2u^3  fibers %8.2f ms/step   isotropic %8.2f ms/step%s\n",
-                    dim, withFibers, isotropic, withFibers > 16.0 ? "   (over a 16 ms frame)" : "");
+    for (uint32_t requested : threadCounts) {
+        void* probe = bte_create(8u);
+        const uint32_t threads = requested > 0u ? bte_set_thread_count(probe, requested)
+                                                : bte_get_thread_count(probe);
+        bte_destroy(probe);
+        for (uint32_t dim : {32u, 48u, 64u}) {
+            const double withFibers = bench(dim, true, steps, threads);
+            const double isotropic = bench(dim, false, steps, threads);
+            std::printf("[bench]   %2u^3  threads %u  fibers %8.2f ms/step   isotropic %8.2f ms/step%s\n",
+                        dim, threads, withFibers, isotropic, withFibers > 16.0 ? "   (over a 16 ms frame)" : "");
+        }
     }
     return 0;
 }

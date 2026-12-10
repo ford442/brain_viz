@@ -21,7 +21,7 @@ Neuro-Weaver uses a **hybrid simulation architecture** introduced in Phase 1:
 | Mode | Physics runs on | Description |
 |------|----------------|-------------|
 | **WebGPU Compute** (default) | GPU | WGSL compute shader parallelises all 32 768 voxels simultaneously. |
-| **C++ WASM** (hybrid) | CPU | Emscripten-compiled `BrainTensorEngine` runs simulation in native C++, uploads result to the GPU storage buffer each frame. |
+| **C++ WASM** (hybrid) | CPU, in a dedicated Worker | Emscripten-compiled `BrainTensorEngine` steps the field off the main thread (Phase D, *Off the main thread* below); the render loop uploads the newest finished field to the GPU storage buffer, one frame behind. |
 
 Both modes write identical data into the same `tensorBuffer` WebGPU storage buffer, so the render pipeline, visualization styles, and all downstream effects are completely unchanged.
 
@@ -41,7 +41,9 @@ wasm/
 │   ├── field_math.h           §1 constants, §2 helpers, §4.1, §8.1 hash (inline)
 │   ├── region.h               §3 region / hypoxia / criticality / neuromodulation (inline)
 │   ├── stencil.cpp            §6.2 neighbourhood — explicit wasm SIMD + scalar fallback
-│   ├── step.cpp               §6 the step
+│   ├── gather.cpp             §6.3/§6.4 fiber taps per row — explicit wasm SIMD + scalar fallback
+│   ├── step.cpp               §6 the step: serial prologue, z-slabs, serial epilogue
+│   ├── thread_pool.h/.cpp     fixed slab pool (std::thread), one barrier per step
 │   ├── stimulus.cpp           §6.9 one-shot stimulus
 │   └── affinity.cpp           §7 fiber affinities
 └── tests/
@@ -51,12 +53,20 @@ wasm/
 scripts/
 ├── wasm_flags.sh              THE flags and source list — everything below reads it
 ├── build_wasm.sh              Emscripten build (build_wasm_colab.sh: same, Colab emsdk)
-├── test_golden.sh             host golden test (+ GOLDEN_WASM=1: the SIMD build under node)
-├── bench_wasm.sh              SIMD vs scalar wasm (+ BENCH_HOST=1) timing
+├── test_golden.sh             host golden test at 1–4 threads (+ GOLDEN_WASM=1: SIMD, scalar, pthreads wasm)
+├── bench_wasm.sh              SIMD vs scalar vs pthreads wasm (+ BENCH_HOST=1) timing
 └── gen_compile_commands.mjs   host or Emscripten compile graph for clangd
 
 src/
-└── wasm-engine.js             JS loader + bridge (WasmTensorEngine class)
+├── wasm-engine.js             JS loader + bridge (WasmTensorEngine) — runs inside the worker
+├── wasm-engine-worker.js      the module Worker: binds the host to the worker scope
+├── wasm-engine-host.js        the worker's message handler + SharedArrayBuffer layout (pure, tested)
+└── wasm-engine-proxy.js       main-thread WasmEngineProxy — what the renderer holds
+
+deploy/nginx-isolation.conf    COOP/COEP for the production host (threads, shared handoff)
+verification/
+├── verify_wasm_worker.mjs     no main-thread long tasks from the step (npm run verify:wasm-worker)
+└── verify_isolation.mjs       is a deployed page cross-origin isolated (npm run verify:isolation)
 
 public/wasm/                        Build output (generated — do not edit)
 ├── brain_tensor_engine.mjs         Emscripten glue, an ES module (EXPORT_ES6)
@@ -156,7 +166,16 @@ uint32_t bte_get_voxel_dim(void* engine);
 uint32_t bte_get_frame(void* engine);
 void     bte_set_frame(void* engine, uint32_t frame);
 double   bte_benchmark(void* engine, uint32_t steps, float dt);
+
+// Threads (Phase D) — 0 = auto; returns the count the engine will use
+uint32_t bte_set_thread_count(void* engine, uint32_t threads);
+uint32_t bte_get_thread_count(void* engine);
 ```
+
+`bte_set_thread_count()` clamps to `[1, 4]` and returns 1 in a build without
+threads (a default `em++` build); `0` means `min(hardwareConcurrency − 1, 4)`.
+The output is bit-identical at every count (*Threads*, below), so the count is
+a speed setting, never a physics one.
 
 ### `wasm/brain_tensor_params.h` is generated
 
@@ -196,10 +215,27 @@ otherwise; the host graph needs only `node` and `bash`.
 
 ---
 
-## JavaScript API (`src/wasm-engine.js`)
+## JavaScript API
+
+The renderer holds a **`WasmEngineProxy`** (`src/wasm-engine-proxy.js`). It
+has the API `WasmTensorEngine` always had, and runs the engine in a Worker —
+see *Off the main thread* for what that changes. Four differences callers see:
+
+| Method | `WasmTensorEngine` (in the worker) | `WasmEngineProxy` (main thread) |
+|---|---|---|
+| `update(time, params, stimulus)` | steps synchronously | snapshots params, requests a step, returns at once |
+| `getTensorData()` | the field after the last step | the field of the newest step **finished since the last call**, else `null` |
+| `benchmark(steps)` | returns the result | returns a `Promise` (runs on the worker) — `renderer.runWasmBenchmark()` is async on both backends |
+| `setThreadCount(n)` | returns the effective count | returns a `Promise` of it; `threadCount` holds the current one |
+
+The proxy also reports `handoff` (`'shared'` or `'transfer'`), `lastStepMs`
+(worker-side ms of the last step) and `stepsCompleted`; the Activity tab's
+*Simulation Backend* status shows the first two and the thread count.
+
+### `WasmTensorEngine` (`src/wasm-engine.js`)
 
 ```js
-const wasmEngine = new WasmTensorEngine(32);
+const wasmEngine = new WasmTensorEngine(DEFAULT_VOXEL_DIM);
 
 // Load and initialise (safe to call multiple times)
 const ok = await wasmEngine.init();   // → true if WASM available
@@ -223,11 +259,17 @@ renderer.setVoxelData(data);
 
 // Benchmark
 const result = wasmEngine.benchmark(100);
-// → { steps: 100, elapsedMs: …, stepsPerSec: … }
+// → { steps: 100, elapsedMs: …, stepsPerSec: … }   (threads: wasmEngine.threadCount)
 
 // Cleanup
 wasmEngine.dispose();
 ```
+
+The worker uses three lower-level methods the proxy needs: `setParamsImage(u8)`
+copies a ready `TensorParams` image (built on the main thread by the exported
+`writeTensorParams()`, the same bytes the WebGPU compute shader gets) into the
+heap; `step()` advances one frame; `copyTensorInto(out)` copies the field into a
+caller's array (a slot of the shared double buffer, or the transfer buffer).
 
 ---
 
@@ -236,20 +278,125 @@ wasmEngine.dispose();
 `brain-renderer.js` exposes:
 
 ```js
-await renderer.enableWasmMode();   // load WASM, activate hybrid mode
-renderer.disableWasmMode();        // revert to WebGPU compute
-renderer.runWasmBenchmark(steps);  // run benchmark, log to console
+await renderer.enableWasmMode();         // start the worker, load WASM, activate hybrid mode
+renderer.disableWasmMode();              // revert to WebGPU compute (terminates the worker)
+await renderer.runWasmBenchmark(steps);  // benchmark on the worker, log to console
 ```
 
 ### Render Loop Logic
 
 ```
 if (tensorPlaybackMode)          → skip simulation (TensorPlayer drives buffer)
-else if (wasmMode && available)  → C++ engine → writeBuffer to tensorBuffer
+else if (wasmMode && available)  → wasmEngine.update(…)            (request the next step)
+                                   data = wasmEngine.getTensorData()
+                                   if (data) writeBuffer(tensorBuffer, data)   (newest finished step)
 else                             → WebGPU compute dispatch
 ```
 
+A frame with no finished step uploads nothing: the GPU keeps the last field,
+which is exactly what the field was.
+
 The WASM stimulus path is wired into `injectStimulus()`: when `wasmMode` is active the same call that updates the compute-shader uniforms also calls `wasmEngine.injectStimulus()`.
+
+---
+
+## Off the main thread: the engine worker (Phase D)
+
+Before Phase D, `bte_update()` ran on the main thread, so every frame at 48³
+or 64³ carried a 25–98 ms long task, and the render loop, input and the
+routine player waited for it (measured in Chromium at 64³: 45 ms of engine
+time per frame, 15 long tasks in 6 s, the worst 84 ms). Now:
+
+```
+main thread                                  engine worker (src/wasm-engine-worker.js)
+───────────                                  ─────────────
+WasmEngineProxy.update(t, params, stim)
+  writeTensorParams → params image    ──step──▶  setParamsImage, step(),
+  (returns at once)                              copyTensorInto(back slot)
+WasmEngineProxy.getTensorData()      ◀─stepped─  publish (shared) / transfer back
+  → newest finished field, or null
+```
+
+The params image is the `TensorParams` struct's bytes
+(`COMPUTE_UNIFORM_BYTE_SIZE`), copied into each request. The worker is created as
+`new Worker(new URL('./wasm-engine-worker.js', import.meta.url), { type: 'module' })`
+— the literal form Vite bundles as a worker chunk (`vite.config.js` sets
+`worker.format: 'es'`) — and loads the engine exactly as the main thread used
+to (`WasmTensorEngine.init()`, the build manifest check, the layout hash).
+
+### Latency: one frame behind
+
+**The field the renderer draws lags the parameters by at least one frame.**
+Frame *N*'s `update()` sends frame *N*'s parameters; the step runs while frame
+*N* renders the field from an earlier step; frame *N + 1* (or later) uploads
+its result. Specifically:
+
+- **At most one step is in flight.** `update()` calls made while one runs
+  coalesce — the newest parameters are sent the moment it finishes; the older
+  ones are never stepped. So the field advances at min(frame rate, engine
+  rate): a 50 ms step at 60 fps means ~20 field steps a second and every frame
+  still renders. Slow steps drop *field updates*, never *frames*.
+- **Inputs keep their order.** `injectStimulus()`, `setFiberAffinities()`,
+  `setAiTensor()` and `reset()` are messages on the same channel as step
+  requests, so a stimulus injected before frame *N*'s `update()` is in frame
+  *N*'s step, and shows up one frame later than it did when the step was
+  synchronous.
+- **`setTensorData()` and `reset()` discard the step in flight** (an epoch
+  counter): its result was computed from the field being replaced and is never
+  uploaded. The renderer's resolution change (`setVoxelDim()`) creates a new
+  proxy and disposes the old one.
+- **Time** is the frame's `time` as sent with the request, not the time the
+  worker gets to it, so §6 sees the same clock the shader would.
+
+None of this changes what one step computes: the worker runs the same
+`bte_update()` on the same parameter bytes; `npm run test:golden` is
+unaffected.
+
+### Handoff: shared vs transfer
+
+The proxy picks by `chooseTensorHandoff(crossOriginIsolated, typeof SharedArrayBuffer)`:
+
+| | `'shared'` (cross-origin isolated) | `'transfer'` (any page — production today) |
+|---|---|---|
+| Buffers | one `SharedArrayBuffer`: a 16-byte `Int32` header `[FRONT, SEQ, EPOCH]` + two field slots | two `ArrayBuffer`s |
+| Worker → main | writes the slot that is not `FRONT`, then `Atomics.store`s `EPOCH`, `FRONT`, `SEQ` (in that order) | posts the filled buffer back as a transferable |
+| `getTensorData()` | `Atomics.load(SEQ)`; if newer than the last read and the epoch matches, a view of slot `FRONT` — no copy, no message | the buffer that arrived, if any; the other one goes out with the next request |
+| Copies per step | one (`copyTensorInto` into the slot) | one (`copyTensorInto` into the buffer); the transfer moves it |
+
+Either way **the array `getTensorData()` returns is valid until the next
+`update()`/`getTensorData()` call** — use it synchronously
+(`queue.writeBuffer` and `TypedArray.set` copy at call time), never keep it.
+The render loop keeps `_lastHumanTensor` for SynaptiX and uploads that, never
+the view. Why a shared read never races the worker's write is spelled out at
+the top of `src/wasm-engine-proxy.js`; `tests/test_wasm_engine_worker.js`
+runs both handoffs through an in-process worker (one frame behind, coalescing,
+epoch discard, input order, zero-copy detach, alternating slots).
+
+### Failure
+
+If the worker cannot be created (no `Worker`), its script fails to load (e.g.
+a host serving the worker chunk without COEP to an isolated page — see
+`deploy/nginx-isolation.conf`), or the engine does not load inside it within
+30 s, `init()` resolves `false` with `unavailableReason` set, the worker is
+terminated, and the renderer stays on WebGPU compute — the same fallback as a
+missing build.
+
+### Checking it
+
+```bash
+npm run verify:wasm-worker   # dev server (isolated); needs a WASM build
+VERIFY_URL=http://127.0.0.1:4173/brain-viz/ npm run verify:wasm-worker   # any server, e.g. non-isolated
+```
+
+`verification/verify_wasm_worker.mjs` loads `?renderer=webgpu` on SwiftShader
+and, at 48³ and 64³, times every `update()`/`getTensorData()` call on the main
+thread and counts long tasks, beside a WebGPU-compute baseline window. It fails
+if any engine call blocks for ≥ 50 ms, if the field stops stepping, or if the
+handoff does not match the page's isolation. Measured (4-vCPU VM, Chromium,
+6 s windows): 0.3–0.8 ms of engine time per frame, the worst single call
+6–9 ms, no long tasks from the engine — on the isolated dev server, on a non-isolated
+static server (transfer handoff) and with the pthreads build. The same check
+against the pre-worker code fails: 45 ms per frame at 64³.
 
 ---
 
@@ -297,34 +444,60 @@ reason to widen the epsilon.
 
 ## Performance
 
-Measured with `npm run bench:wasm` (`wasm/tests/bench_step.cpp`): the golden
-scenario's parameters — fiber coupling, fluid advection, hazards and a live
-stimulus all on, i.e. every expensive branch taken — median ms per
-`bte_update()`, V8 in Node 24, one core of an 8-vCPU x86-64 Linux VM. A browser
-tab will be somewhat slower. The fibers column varied by about ±10% between runs
-on this machine, so read it as a range.
+Measured with `BENCH_HOST=1 npm run bench:wasm` (`wasm/tests/bench_step.cpp`):
+the golden scenario's parameters — fiber coupling, fluid advection, hazards and
+a live stimulus all on, i.e. every expensive branch taken — median ms per
+`bte_update()`, V8 in Node 24, on a **4-vCPU** x86-64 Linux VM (so 4 threads is
+every core, sharing with the OS). Between runs the fibers columns moved by
+±10–20% on this machine: a range spans several runs, a single number is one.
+A browser tab will be somewhat slower.
 
-| Build | 32³ fibers | 32³ isotropic | 48³ fibers | 64³ fibers | 64³ isotropic |
+| Build | threads | 32³ fibers | 48³ fibers | 64³ fibers | 64³ isotropic |
 |---|---|---|---|---|---|
-| Before the split (1 TU, `-O3 -flto -msimd128`, auto-vectoriser only) | 16–20 | 10 | 50–52 | 122–124 | 76–79 |
-| Now, `-msimd128` off | 12–13 | 6 | 38–40 | 92–96 | 47–49 |
-| **Now, release (`-O3 -flto -msimd128`)** | **10–13** | **5** | **35–39** | **85–98** | **40** |
-| Host `-O2` (for scale) | 8 | 4.6 | 25 | 62 | 33 |
+| Before Phase D, release (same VM) | 1 | — | 25 | 65 | — |
+| Release flags minus `-msimd128` (scalar fallbacks) | 1 | 11 | 26 | 82 | 36 |
+| **Release `-O3 -flto -msimd128`** | **1** | **6.6** | **22** | **50–56** | **29–39** |
+| `WASM_PTHREADS=1` (release + `-pthread`) | 2 | 4.1 | 12 | 26–37 | 21 |
+| `WASM_PTHREADS=1` | **4** | **2.6** | **8–12** | **14–21** | **11** |
+| Host `-O2` (for scale) | 1 / 4 | 5.2 / 2.1 | 17 / 6.7 | 41–54 / 15–18 | 20 / 7.9 |
 
-**64³ hybrid mode does not hold a 16 ms frame, and SIMD alone will not get it
-there.** Neither did the old `-msimd128` flag: the auto-vectoriser left the
-600-line per-voxel step entirely scalar. What moved the numbers:
+**64³ hybrid mode gets near a 16 ms step only with threads.** Single-threaded,
+64³ is ~50 ms a step; with 4 threads it is 14–21 ms, inside Phase D's 30 ms
+target. Off the main thread (the worker, above) a step that misses a frame
+costs field updates, not rendered frames, so both are usable; threads decide
+how many field steps a second the user sees at 64³ (~20 single-threaded, ~50
+on 4 threads). 48³ is within a frame on 4 threads. What moved the numbers, in order:
 
 1. **Hoisting per-axis transcendentals** (`step.cpp`, `AxisTables`): the six
    fluid `sin`/`cos` factors are each a function of one axis, the no-tract
    phase wave of `y`, and the §3.4 retention `exp2` of the zone. Computing them
-   per step instead of per voxel was most of the win — wasm's libm is
-   software, ~20–50 ns a call. Each table entry is the exact expression the
+   per step instead of per voxel was most of the pre-Phase D win — wasm's libm
+   is software, ~20–50 ns a call. Each table entry is the exact expression the
    per-voxel code evaluated on the same inputs, so the output is bit-identical.
-2. **The explicit SIMD stencil** (`stencil.cpp`): ~17% at 64³ isotropic,
-   within run-to-run noise once fiber gathers dominate.
+   Phase D added the voxel-centre world coordinate (`AxisTables::world`).
+2. **The explicit SIMD stencil** (`stencil.cpp`): ~17% at 64³ isotropic.
+3. **SIMD fiber gathers** (`gather.cpp`, Phase D): 65 → 50–56 ms at 64³
+   single-threaded. Per row, each active tract slot's forward and backward
+   §4.2 taps are computed four voxels at a time — the 4×4 fiber-direction
+   transpose, the tap position, `u32x4.trunc_sat` to an index, the in-cube
+   mask — then loaded lane by lane (wasm has no gather instruction) and zeroed
+   outside the cube with `andnot`. §6.4's `upVal`/`downVal` are the *same* two
+   reads as §6.3's backward/forward taps (same position, same rounding), so
+   they are gathered once: five §4.2 reads per slot became two, plus one centre
+   read per voxel. Bit-identical to the scalar path: every lane does the
+   scalar's operations in the scalar's order, f32x4 arithmetic is correctly
+   rounded, there is no FMA, `trunc_sat` equals `static_cast<uint32_t>` on
+   `[0, dim]`, and an out-of-cube lane reads +0.0f exactly as `sample()` did.
+4. **z-slab threads** (`step.cpp`, `thread_pool.cpp`, Phase D): ~2.5–3.5× on 4
+   threads at 64³. Not 4×: four cores shared with the OS and the browser, the
+   serial prologue/epilogue, and memory bandwidth at 64³.
 
-Where the remaining 64³ time goes (ablation, release build, ~85 ms total):
+(Phase D's plan called these "trilinear gathers"; they are
+§4.2 *nearest-voxel* samples. §6.8's advection is the one trilinear read, and
+it is still scalar.)
+
+Where the remaining single-threaded 64³ time goes is still fiber taps plus
+advection; the pre-Phase D ablation (release build, then ~85 ms total) was:
 
 | Turned off | 64³ fibers | Saves |
 |---|---|---|
@@ -333,75 +506,121 @@ Where the remaining 64³ time goes (ablation, release build, ~85 ms total):
 | fluid + stimulus + all hazards | 58 | ~28 ms |
 | isotropic, fluid + stimulus + hazards off | 17 | per-voxel floor (§6.1/6.5/6.11) |
 
-So the tracts (fibers vs isotropic is ~45 ms at 64³: five §4.2 nearest-voxel
-samples per active slot, up to three slots per voxel) and advection are the
-budget, not the stencil. The next levers, in expected order of
-payoff: z-slab tiling across pthreads (needs cross-origin isolation, below),
-then SIMD over the §4.2 gather address arithmetic. **Clipmap Phase B must not
-assume "SIMD on" means a 64³ coarse field fits a frame.** Re-run
-`npm run bench:wasm` before relying on any of these numbers.
+Next levers, if 64³ single-threaded ever matters (non-isolated hosts): SIMD
+over §6.8's trilinear address arithmetic, and fusing the per-slot branches.
+Not relaxed SIMD (*Build flags*). **Clipmap Phase B must not assume a 64³
+coarse WASM field fits a frame without threads.** Re-run `npm run bench:wasm`
+before relying on any of these numbers.
 
 The WebGPU compute shader does the same 64³ step in well under a millisecond on
 a discrete GPU. WASM mode is for platforms without WebGPU compute, for
-inspecting the physics with conventional tools, and for a future worker-hosted
-or server-side stepper — not for speed.
+inspecting the physics with conventional tools, and for server-side stepping —
+not for speed.
 
 ---
 
 ## Threads and cross-origin isolation
 
+### The threaded step (Phase D)
+
+`step()` is a serial prologue (per-step parameters, the axis tables), the z
+range split into contiguous slabs, and a serial epilogue (swap the field
+buffers, `frame += 1`). `step_slab(eng, f, z0, z1, scratch)` is the per-voxel
+§6 body for `z0 ≤ z < z1`; the serial step is `step_slab(…, 0, dim, …)`. A slab
+reads the previous field and writes only its own z range of the next one, and
+every per-row scratch row (`StencilRow`, `FiberRow`) is per slab, so slabs
+share nothing writable.
+
+`wasm/src/thread_pool.cpp` is a fixed pool: `kMaxSlabThreads = 4` (the caller
+plus up to three helpers), created on first use and never torn down; **one
+barrier per step, no work stealing**, slab *i* always on the same thread. The
+thread count is `bte_set_thread_count()` (default `BTE_THREADS`: `0` = auto,
+`min(hardwareConcurrency − 1, 4)`, on a pthreads build; `1` elsewhere).
+
+**The output is bit-identical at every thread count, by construction:** the
+partition is a fixed function of `(dim, slabs)`, each voxel is computed by
+exactly the same operations whichever slab owns it, and nothing is reduced
+across voxels. `npm run test:golden` builds the host test at
+`-DBTE_THREADS=1,2,3,4` (`GOLDEN_THREADS`) and requires the same FNV-1a hash of
+the 32³ fixtures *and* of a 48³ SynaptiX + fibers + stimulus scenario at every
+count; `GOLDEN_WASM=1` adds the SIMD, scalar and pthreads (1/2/4 threads) wasm
+builds to the same comparison. It is also clean under ThreadSanitizer (`g++
+-fsanitize=thread`, 2–4 threads).
+
+**A future global statistic** (a field mean for a governor, a max for
+normalisation) must not accumulate across slabs in completion order — that is
+the one way threads could change the output. Compute per-slab partials into
+`SlabScratch`, then reduce them in slab order in the epilogue.
+
+`PTHREAD_POOL_SIZE=4` in `BTE_PTHREAD_FLAGS` pre-spawns the helpers' Web
+Workers at startup: the slab barrier blocks with `Atomics.wait` and never
+yields to the event loop, so a helper spawned on demand would never start.
+`npm test` fails if the pool is smaller than `kMaxSlabThreads − 1`.
+
+### Cross-origin isolation
+
 `WASM_PTHREADS=1 npm run build:wasm` builds with `-pthread`. It is **off by
-default and is not a supported shipping option yet**, for two reasons:
+default** — the one Phase D item not flipped — because production is not yet
+confirmed to be cross-origin isolated. A `-pthread` module needs
+`SharedArrayBuffer`, which browsers only expose when the page is served with
 
-1. **The step is single-threaded.** A pthreads build today only proves the
-   plumbing; it is no faster until `bte_update()` tiles z-slabs across workers.
-2. **Production is not confirmed to be cross-origin isolated.** A `-pthread`
-   module needs `SharedArrayBuffer`, which browsers only expose when the page
-   is served with
+```
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: require-corp
+```
 
-   ```
-   Cross-Origin-Opener-Policy: same-origin
-   Cross-Origin-Embedder-Policy: require-corp
-   ```
+`vite.config.js` sends both for `npm run dev` and `npm run preview`.
+`deploy.py` cannot: it uploads `dist/` files to the storage service's API, and
+response headers are the serving host's configuration.
+**`deploy/nginx-isolation.conf`** is that configuration for an nginx host (next
+to `nginx-redirects.conf`): both headers on every response including errors,
+`.mjs`/`.wasm` MIME types without replacing nginx's type map, and the include
+goes in a `location ^~ /brain-viz/` — without `^~` a server-level regex
+location such as a `\.js$` caching rule serves the worker chunk without COEP,
+and Chrome refuses to start the worker (tested on nginx 1.24). Netlify /
+Cloudflare Pages would read the same headers from a `public/_headers` file; the
+current host is neither.
 
-   `vite.config.js` sends both for `npm run dev` and `npm run preview`.
-   `deploy.py` cannot: it uploads `dist/` files to the storage service's API,
-   and response headers are the serving host's configuration, not part of the
-   upload. Whether `test.1ink.us` / `go.1ink.us` send them is unverified.
-   Check a deployed page with `crossOriginIsolated` in the devtools console;
-   it must be `true`.
+Then check the deployed page:
+
+```bash
+npm run verify:isolation -- https://test.1ink.us/brain-viz/
+```
+
+`verification/verify_isolation.mjs` asserts, in Chromium, that the document
+sends both headers, `crossOriginIsolated === true`, every same-origin script
+(worker chunk, Emscripten glue, ONNX Runtime's `.mjs`) carries COEP, nothing
+was blocked by COEP/CORP, and — on WebGPU with a WASM build deployed — the
+engine starts with the shared handoff. **Flip the default (make
+`WASM_PTHREADS=1` the `build:wasm` behaviour in `scripts/wasm_flags.sh`) only
+after it passes against production.** At the time of writing it could not
+reach `test.1ink.us` / `go.1ink.us` from the sandbox it was written in; it
+passes against the config above on a local nginx and fails, as it should, on a
+plain static server.
+
+**Cross-origin asset audit** (what `require-corp` would block): Google Fonts
+(`fonts.googleapis.com` CSS, `fonts.gstatic.com` files) send CORS and
+`Cross-Origin-Resource-Policy: cross-origin` — fine. The ONNX model and ONNX
+Runtime's wasm are same-origin (`BASE_URL`). The one CDN asset, a
+`cdn.freesound.org` mp3 in `src/mini-routines/part2.js`, is `fetch()`ed and
+sends `Access-Control-Allow-Origin: *` — allowed — but currently 404s,
+independently of isolation. No `window.open` relies on an opener.
 
 What happens if a pthreads build reaches a non-isolated page: the build writes
 `brain_tensor_engine.build.json` next to the glue, and `WasmTensorEngine.init()`
-reads it **before** importing the module (a pthreads module cannot be
-instantiated to ask). If `pthreads` is true and `crossOriginIsolated` is false,
-init resolves `false` with `unavailableReason` naming the missing headers, the
-Activity tab's *Simulation Backend* status shows that reason, and the renderer
-stays on WebGPU compute. A default build has `"pthreads": false` and loads on
-any host; a build from before the manifest existed is treated the same way.
-
-Making threads shippable means configuring the host, then flipping the default.
-For an nginx-served host:
-
-```nginx
-location /brain-viz/ {
-    add_header Cross-Origin-Opener-Policy  "same-origin"  always;
-    add_header Cross-Origin-Embedder-Policy "require-corp" always;
-    types { application/javascript mjs; application/wasm wasm; }
-}
-```
-
-(Netlify / Cloudflare Pages read the same two headers from a `public/_headers`
-file; the current host is neither, so none is shipped.) `require-corp` also
-blocks any cross-origin subresource that sends neither CORS nor
-`Cross-Origin-Resource-Policy`. Check ONNX models, fonts and CDN scripts before
-turning it on.
+(in the worker) reads it **before** importing the module (a pthreads module
+cannot be instantiated to ask). If `pthreads` is true and `crossOriginIsolated`
+is false, init resolves `false` with `unavailableReason` naming the missing
+headers, the Activity tab's *Simulation Backend* status shows that reason, and
+the renderer stays on WebGPU compute. A default build has `"pthreads": false`
+and loads on any host — in the worker, with the transfer handoff — and a build
+from before the manifest existed is treated the same way.
 
 ---
 
 ## Fallback Behaviour
 
-If the WASM build has not been run, the browser fails to load the module, the `.wasm` was built from a stale params layout, or a pthreads build meets a page that is not cross-origin isolated, `WasmTensorEngine.init()` catches the error, logs a warning, records it in `unavailableReason` (shown in the Activity tab), and returns `false`. The renderer silently falls back to the WebGPU compute shader. **The visualisation is never broken by a missing WASM build.**
+If the WASM build has not been run, the engine worker cannot start, the browser fails to load the module, the `.wasm` was built from a stale params layout, or a pthreads build meets a page that is not cross-origin isolated, `WasmEngineProxy.init()` catches the error, logs a warning, records it in `unavailableReason` (shown in the Activity tab), and returns `false`. The renderer silently falls back to the WebGPU compute shader. **The visualisation is never broken by a missing WASM build.**
 
 ---
 
@@ -409,10 +628,11 @@ If the WASM build has not been run, the browser fails to load the module, the `.
 
 - **Phase 2**: Multi-compartment neuron models; region-specific fibre dynamics; connectome graph simulation.
 - **Phase 3**: Real EEG/BCI tensor input pipelines; ONNX model hooks inside the C++ engine.
-- **Phase 4**: WebAssembly SIMD — the flag (`-msimd128`) and the §6.2 stencil
-  kernel are done; the fiber gathers are not (see *Performance*). pthreads
-  z-slab tiling once the host is isolated; WebWorker-based async compute; GPU ↔
-  WASM zero-copy interop via `GPUBuffer.mapAsync`.
+- **Phase 4**: WebAssembly SIMD (`-msimd128`, the §6.2 stencil and the
+  §6.3/§6.4 fiber gathers) and worker-hosted, z-slab-threaded stepping are
+  done (Phase D). Open: making the pthreads build the default once
+  `npm run verify:isolation` passes on production; SIMD for §6.8 advection;
+  GPU ↔ WASM zero-copy interop via `GPUBuffer.mapAsync`.
 
 ### Build flags
 
@@ -430,9 +650,14 @@ Two flags are deliberately **off**:
   rounding and breaking `src/stencil.cpp`'s bit-identity with its scalar
   fallback, and with it the golden fixture's epsilon. `npm test` fails if it
   is switched on.
-- `-pthread` (`WASM_PTHREADS=1`) — see *Threads and cross-origin isolation*.
+- `-pthread` (`WASM_PTHREADS=1`, which also sets `PTHREAD_POOL_SIZE=4`) —
+  off until production is verified isolated; see *Threads and cross-origin
+  isolation*. The host golden and bench builds always link `-pthread`
+  (`BTE_HOST_FLAGS`), since the slab pool is plain `std::thread` there.
 
 If the production host does not map `.mjs` to a JavaScript MIME type, the module
 import will be rejected by the browser; `src/wasm-engine.js` falls back to
 `brain_tensor_engine.js` from an older build, but the real fix is the server
-mapping.
+mapping. Stock nginx 1.24's `mime.types` has `.wasm` but not `.mjs`;
+`deploy/nginx-isolation.conf` sets both without a `types {}` block, which
+would replace the whole map for the location.

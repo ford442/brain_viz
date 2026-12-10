@@ -11,6 +11,14 @@
 //
 //   bash scripts/test_golden.sh
 //
+// Every run also prints `hash=` — FNV-1a over the output field's bytes — so
+// scripts/test_golden.sh can require *bit-identical* results across builds
+// that must not differ at all: -DBTE_THREADS=1/2/3/4 on the host (Phase D
+// z-slabs), and the wasm build with and without -msimd128 and with pthreads
+// (GOLDEN_WASM=1). The fixture epsilon cannot catch a slab or a SIMD lane that
+// is off by an ulp; the hash can. An optional second argument sets the thread
+// count at runtime (bte_set_thread_count) — the wasm pthreads build uses it.
+//
 // apply_scenario() below mirrors GOLDEN_SCENARIO / NEUROMOD_SCENARIO in
 // tests/golden-scenario.js. The two
 // are small and explicit on purpose: a scenario loaded from JSON would need a
@@ -20,6 +28,7 @@
 #include "../brain_tensor_engine.h"
 
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -104,10 +113,32 @@ std::vector<float> load_fixture(const std::string& path, uint32_t expectedCount)
     return data;
 }
 
+// 0 = keep the build's default (BTE_THREADS); else bte_set_thread_count().
+uint32_t gThreads = 0u;
+
+void* create_engine(uint32_t dim)
+{
+    void* engine = bte_create(dim);
+    if (gThreads > 0u) bte_set_thread_count(engine, gThreads);
+    return engine;
+}
+
+// FNV-1a 64 over the field's bytes: equal hashes mean bit-identical fields.
+uint64_t field_hash(const std::vector<float>& field)
+{
+    uint64_t h = 1469598103934665603ull;
+    const unsigned char* bytes = reinterpret_cast<const unsigned char*>(field.data());
+    for (size_t i = 0; i < field.size() * sizeof(float); ++i) {
+        h ^= bytes[i];
+        h *= 1099511628211ull;
+    }
+    return h;
+}
+
 // Returns 0 on a match, 1 on drift.
 int run_fixture(const Fixture& fixture, const std::string& fixtureDir)
 {
-    void* engine = bte_create(kVoxelDim);
+    void* engine = create_engine(kVoxelDim);
     bte_fill_reference_fiber_affinities(engine);
 
     BrainTensorParams params{};
@@ -138,8 +169,9 @@ int run_fixture(const Fixture& fixture, const std::string& fixtureDir)
     }
     const double meanAbs = sumAbs / static_cast<double>(count);
 
-    std::printf("[golden] %-12s voxels=%u  meanAbsDiff=%.3e  maxAbsDiff=%.3e  epsilon=%.1e\n",
-                fixture.name, count, meanAbs, static_cast<double>(maxAbs), static_cast<double>(kEpsilon));
+    std::printf("[golden] %-12s voxels=%u  meanAbsDiff=%.3e  maxAbsDiff=%.3e  epsilon=%.1e  hash=%016llx\n",
+                fixture.name, count, meanAbs, static_cast<double>(maxAbs), static_cast<double>(kEpsilon),
+                static_cast<unsigned long long>(field_hash(actual)));
 
     if (overCount > 0) {
         std::fprintf(stderr,
@@ -154,6 +186,43 @@ int run_fixture(const Fixture& fixture, const std::string& fixtureDir)
     return 0;
 }
 
+// No fixture: a 48³ run with every gather path on — fibers, the §6.4 SynaptiX
+// reads (the fixtures have synaptiXActive = 0), fluid — and a one-shot
+// stimulus mid-run. Only its hash is printed; test_golden.sh compares it across
+// thread counts and SIMD/scalar builds, which must agree bit for bit. 48 also
+// does not split evenly into 3 slabs, so the uneven partition is exercised.
+void run_invariance()
+{
+    constexpr uint32_t dim = 48u;
+    void* engine = create_engine(dim);
+    bte_fill_reference_fiber_affinities(engine);
+    const uint32_t count = bte_get_voxel_count(engine);
+    std::vector<float> ai(count);
+    for (uint32_t i = 0; i < count; ++i) {
+        // Deterministic and libm-free, so host and wasm see the same input.
+        ai[i] = static_cast<float>((i * 2654435761u) >> 8) / 16777216.0f;
+    }
+    bte_set_ai_tensor(engine, ai.data(), count);
+
+    BrainTensorParams params{};
+    apply_scenario(params, Scenario::Baseline);
+    params.voxelDim = dim;
+    params.synaptiXActive = 1.0f;
+    params.aiInfluence = 0.4f;
+    params.fiberCoupling = 0.7f;
+    for (uint32_t step = 0; step < 12u; ++step) {
+        params.time = static_cast<float>(step) * kDt;
+        bte_set_params(engine, &params);
+        bte_update(engine);
+        if (step == 4u) bte_inject_stimulus(engine, -0.3f, 0.2f, 0.1f, 1.2f, 0.3f, 0.0f, 0.9f);
+    }
+    std::vector<float> actual(count);
+    bte_get_tensor_data(engine, actual.data(), count);
+    bte_destroy(engine);
+    std::printf("[golden] %-12s voxels=%u  (thread/SIMD invariance only — no fixture)  hash=%016llx\n",
+                "invariance-48", count, static_cast<unsigned long long>(field_hash(actual)));
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -164,6 +233,13 @@ int main(int argc, char** argv)
     if (fixtureDir.size() > 4 && fixtureDir.compare(fixtureDir.size() - 4, 4, ".bin") == 0) {
         const size_t slash = fixtureDir.find_last_of('/');
         fixtureDir = (slash == std::string::npos) ? "." : fixtureDir.substr(0, slash);
+    }
+
+    if (argc > 2) gThreads = static_cast<uint32_t>(std::atoi(argv[2]));
+    {
+        void* probe = create_engine(8u);
+        std::printf("[golden] threads=%u\n", bte_get_thread_count(probe));
+        bte_destroy(probe);
     }
 
     // The ABI guards the JS bridge also performs at init.
@@ -178,6 +254,7 @@ int main(int argc, char** argv)
 
     int failures = 0;
     for (const Fixture& fixture : kFixtures) failures += run_fixture(fixture, fixtureDir);
+    run_invariance();
     if (failures > 0) return 1;
 
     std::printf("[golden] PASS: C++ engine matches the JS reference stepper on every fixture.\n");

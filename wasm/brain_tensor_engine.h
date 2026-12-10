@@ -68,6 +68,19 @@ uint32_t bte_params_layout_hash(void);
 uint32_t bte_build_features(void);
 
 /**
+ * Set how many threads bte_update() steps with: 0 = auto
+ * (min(hardwareConcurrency − 1, 4)), else clamped to [1, 4]. Returns the count
+ * in effect, which is always 1 on a build without pthreads. The field is
+ * bit-identical at every count — the step runs as z-slabs with no reduction
+ * (src/thread_pool.h) — so this only trades cores for latency. A new engine
+ * starts at the build's BTE_THREADS default (auto on a pthreads build).
+ */
+uint32_t bte_set_thread_count(void* engine, uint32_t threads);
+
+/** Threads bte_update() currently steps with (see bte_set_thread_count). */
+uint32_t bte_get_thread_count(void* engine);
+
+/**
  * Copy a full parameter block into the engine. Every field of the WGSL
  * `TensorParams` struct is present; the engine reads the ones spec §6 lists
  * and ignores the ones spec §6.14 documents as reserved.

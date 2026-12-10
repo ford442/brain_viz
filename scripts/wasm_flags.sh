@@ -33,6 +33,7 @@
 #   BTE_COMMON_FLAGS     em++ flags shared by debug and release (incl. -s settings)
 #   BTE_RELEASE_FLAGS    release-only optimisation flags
 #   BTE_DEBUG_FLAGS      debug-only instrumentation flags
+#   BTE_PTHREAD_FLAGS    the em++ flags a pthreads build adds (bench_wasm.sh uses them directly)
 #   BTE_PTHREADS         1 if this configuration builds with pthreads, else 0
 
 OUT_DIR="${OUT_DIR:-${REPO_ROOT}/public/wasm}"
@@ -43,9 +44,11 @@ OUT_NAME="${OUT_NAME:-brain_tensor_engine}"
 BTE_SRCS=(
     "${REPO_ROOT}/wasm/brain_tensor_engine.cpp"   # C ABI
     "${REPO_ROOT}/wasm/src/affinity.cpp"          # §7
+    "${REPO_ROOT}/wasm/src/gather.cpp"            # §6.3/§6.4 tract samples (explicit SIMD)
     "${REPO_ROOT}/wasm/src/stencil.cpp"           # §6.2 (explicit SIMD)
-    "${REPO_ROOT}/wasm/src/step.cpp"              # §6
+    "${REPO_ROOT}/wasm/src/step.cpp"              # §6, as z-slabs
     "${REPO_ROOT}/wasm/src/stimulus.cpp"          # §6.9 one-shot
+    "${REPO_ROOT}/wasm/src/thread_pool.cpp"       # Phase D slab pool
 )
 BTE_GOLDEN_SRC="${REPO_ROOT}/wasm/tests/golden_step_test.cpp"
 BTE_BENCH_SRC="${REPO_ROOT}/wasm/tests/bench_step.cpp"
@@ -71,10 +74,13 @@ BTE_CLANG_FLAGS=(
 )
 
 # The golden test's build: the same language setup, optimised like a release
-# but with no Emscripten anywhere (CI has only a host compiler).
+# but with no Emscripten anywhere (CI has only a host compiler). -pthread links
+# the Phase D slab pool (wasm/src/thread_pool.cpp); a build without
+# -DBTE_THREADS still steps serially.
 BTE_HOST_FLAGS=(
     "${BTE_CLANG_FLAGS[@]}"
     -O2
+    -pthread
 )
 
 # 128-bit SIMD. A target feature, not an optimisation level, so the debug build
@@ -118,6 +124,8 @@ BTE_COMMON_FLAGS=(
         "_bte_params_byte_size",
         "_bte_params_layout_hash",
         "_bte_build_features",
+        "_bte_set_thread_count",
+        "_bte_get_thread_count",
         "_bte_set_params",
         "_bte_get_params",
         "_bte_set_fiber_affinities",
@@ -155,22 +163,28 @@ BTE_DEBUG_FLAGS=(
 
 # Pthreads stay OFF by default, deliberately. SharedArrayBuffer needs
 # cross-origin isolation on *every* host that serves the app; vite.config.js
-# sets COOP/COEP on the dev and preview servers, but the production host
-# (deploy.py) is not confirmed to. A pthreads build cannot even be instantiated
-# without isolation, so src/wasm-engine.js reads BTE_MANIFEST and refuses a
-# pthreads build up front when `crossOriginIsolated` is false, rather than
-# failing obscurely inside the glue. See docs/wasm-engine.md "Threads".
+# sets COOP/COEP on the dev and preview servers, and deploy/nginx-isolation.conf
+# is the production host's half, but a deployed page is not confirmed isolated
+# until `npm run verify:isolation` passes against it. A pthreads build cannot
+# even be instantiated without isolation, so src/wasm-engine.js reads
+# BTE_MANIFEST and refuses a pthreads build up front when `crossOriginIsolated`
+# is false, rather than failing obscurely inside the glue. See
+# docs/wasm-engine.md "Threads".
 #
-# Note the step itself is still single-threaded: WASM_PTHREADS=1 today only
-# proves the plumbing. It buys nothing until bte_update() tiles z-slabs.
+# With threads the step runs as z-slabs (wasm/src/thread_pool.h): auto-sized to
+# min(hardwareConcurrency - 1, 4), bit-identical at every count. The pool's
+# helpers come from PTHREAD_POOL_SIZE: kMaxSlabThreads - 1 = 3 are needed, and
+# the pool must be pre-spawned, because a pthread created beyond it only starts
+# once the creating thread yields — and the step's barrier never yields.
+BTE_PTHREAD_FLAGS=(
+    -pthread
+    -s PTHREAD_POOL_SIZE=4
+)
 BTE_PTHREADS=0
 if [[ "${WASM_PTHREADS:-0}" == "1" ]]; then
     echo "[wasm_flags] pthreads ENABLED — the serving host must send COOP/COEP." >&2
     BTE_PTHREADS=1
-    BTE_COMMON_FLAGS+=(
-        -pthread
-        -s PTHREAD_POOL_SIZE=4
-    )
+    BTE_COMMON_FLAGS+=("${BTE_PTHREAD_FLAGS[@]}")
 fi
 
 # Shared by both build scripts: everything after the em++ invocation.
