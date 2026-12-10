@@ -11,52 +11,48 @@
 // with, so a "resize" is invisible until the group is rebuilt).
 //
 // What deliberately does *not* get rebuilt:
-//   - the device. `deriveRequiredLimits()` provisions it for MAX_VOXEL_DIM up
-//     front, so a switch never needs a new adapter/device/canvas config.
+//   - the device. `negotiateLimits()` provisions it for MAX_VOXEL_DIM up
+//     front, so a switch never needs a new adapter/device/canvas config (on
+//     an adapter that falls short, `capabilities.supportedVoxelDims` says so).
 //   - the pipelines or bind group *layouts*. Neither depends on the dim —
 //     the shaders read it from `uniforms.voxelDim` / `params.voxelDim`.
 //   - the uniform buffers. Their size comes from the generated layout.
 
 import {
     assertVoxelDim,
-    fiberAffinityByteLengthFor,
     resampleField,
     voxelCountFor,
 } from '../voxel-dim.js';
+import { describeShortfalls, unmetLimits, voxelDimLimitRequirements } from '../renderer-capabilities.js';
 import { WasmEngineProxy } from '../wasm-engine-proxy.js';
 
+/** How each per-dim limit reads in a refusal. */
+const LIMIT_WORDING = {
+    maxStorageBufferBindingSize: (dim, need, have) =>
+        `${dim}³ needs a ${need}-byte storage binding for the fiber affinity buffer, but this device caps storage bindings at ${have} bytes.`,
+    maxBufferSize: (dim, need, have) =>
+        `${dim}³ needs a ${need}-byte buffer, but this device caps buffers at ${have} bytes.`,
+    maxComputeWorkgroupsPerDimension: (dim, need, have) =>
+        `${dim}³ dispatches ${need} workgroups, but this device caps dispatches at ${have}.`,
+};
+
 /**
- * Throws if `dim` needs more than the device was provisioned for. This should
- * only ever fire on an adapter that clamped `deriveRequiredLimits()` down —
- * i.e. hardware that genuinely cannot hold the larger field — which is a
- * refusal, not a silent downgrade to a resolution the caller did not ask for.
+ * Throws if `dim` needs more than the device was provisioned for. Only fires
+ * on an adapter that could not grant the limits gpu-context.js asked for —
+ * hardware that genuinely cannot hold the larger field — which is a refusal,
+ * not a silent downgrade to a resolution the caller did not ask for. The UI
+ * never offers such a dim: it reads `capabilities.supportedVoxelDims`, derived
+ * from the same requirements (src/renderer-capabilities.js).
  *
  * @param {GPUDevice} device
  * @param {number} dim
  */
 function assertDeviceCanHold(device, dim) {
-    const needBytes = fiberAffinityByteLengthFor(dim);
-    const limits = device.limits;
-    if (limits.maxStorageBufferBindingSize < needBytes) {
-        throw new Error(
-            `[Field Resolution] ${dim}³ needs a ${needBytes}-byte storage binding for the fiber ` +
-            `affinity buffer, but this device caps storage bindings at ` +
-            `${limits.maxStorageBufferBindingSize} bytes.`
-        );
-    }
-    if (limits.maxBufferSize < needBytes) {
-        throw new Error(
-            `[Field Resolution] ${dim}³ needs a ${needBytes}-byte buffer, but this device caps ` +
-            `buffers at ${limits.maxBufferSize} bytes.`
-        );
-    }
-    const workgroups = Math.ceil(voxelCountFor(dim) / 64);
-    if (limits.maxComputeWorkgroupsPerDimension < workgroups) {
-        throw new Error(
-            `[Field Resolution] ${dim}³ dispatches ${workgroups} workgroups, but this device caps ` +
-            `dispatches at ${limits.maxComputeWorkgroupsPerDimension}.`
-        );
-    }
+    const unmet = unmetLimits(device.limits, voxelDimLimitRequirements(dim));
+    if (!unmet.length) return;
+    const first = unmet[0];
+    const word = LIMIT_WORDING[first.key];
+    throw new Error(`[Field Resolution] ${word ? word(dim, first.wanted, first.supported) : `${dim}³: ${describeShortfalls(unmet)}`}`);
 }
 
 export function applyResolutionMethods(Target) {
@@ -90,6 +86,14 @@ export function applyResolutionMethods(Target) {
             return true;
         }
 
+        // [Capabilities] What the UI offers is what is allowed: a dim the
+        // capability report excludes is refused even if this device object
+        // could technically allocate it (see createGPUContext()).
+        const caps = this.capabilities;
+        if (caps?.initialized && !caps.supportedVoxelDims.includes(dim)) {
+            const note = caps.notes.find((n) => n.startsWith(`${dim}³`));
+            throw new Error(`[Field Resolution] ${note || `${dim}³ is not supported by this device`}`);
+        }
         assertDeviceCanHold(this.device, dim);
 
         // Carry the live field across. Resample before anything is destroyed so

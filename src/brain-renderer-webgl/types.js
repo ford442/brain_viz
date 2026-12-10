@@ -67,6 +67,12 @@
  *
  * @property {(newOptions: Object) => void} setDebugOptions
  * @property {() => Object} getDebugOptions
+ *
+ * @property {() => void} buildGLResources - Programs, geometry, tensor grid, immune particles, GL state (initialize() and context restore). context.js.
+ * @property {() => void} installContextLossHandlers
+ * @property {(event: Event) => void} handleContextLost
+ * @property {() => void} handleContextRestored
+ * @property {() => Readonly<import('../renderer-capabilities.js').RendererCapabilities>} collectWebGLCapabilities
  */
 
 /**

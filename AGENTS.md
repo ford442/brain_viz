@@ -389,6 +389,52 @@ Policy is pure JS in `src/clipmap/`; GPU work in `src/brain-renderer/clipmap.js`
 - WGSL reserved words (`target`, `meta`, …) as identifiers make Chrome reject
   the whole module; `tests/test_shader.js` scans for them.
 
+### 5.6a Capabilities, Async Pipelines and Context Loss
+
+**The Issue:** `deriveRequiredLimits()` used to clamp each requested limit to
+the adapter silently, so a GPU that could not hold the 64³ field still offered
+it and failed with a validation error on the switch. Every pipeline compiled
+synchronously at startup, shader errors surfaced only as opaque validation
+messages, and the WebGL2 context had no context-loss handling.
+
+**How it is handled:**
+- `src/renderer-capabilities.js` (pure, shared) turns the negotiated limits into
+  a frozen `renderer.capabilities`: `tier`, `supportedVoxelDims`,
+  `clipmapSupported` / `clipmapReason`, `shortfalls`, `adapter`, `hdrOutput`,
+  `notes`. It is on the shared facade (`check:facade` enforces assigned
+  *properties* as well as methods). `deriveRequiredLimits()` returns
+  `{ limits, shortfalls }`; requirements come from
+  `voxelDimLimitRequirements(dim)` and `clipmapLimitRequirements()`, never from a
+  hand-written byte count.
+- WebGPU pipelines are created with `create*PipelineAsync` in named groups
+  (`PIPELINE_GROUP_BUILDERS` in `src/brain-renderer/pipelines.js`). Only `core`
+  is awaited by `initialize()`; `connectome`, `synaptix`, `clipmap` and `patch`
+  compile on first use via `ensurePipelineGroup()`, which returns `false` (draw
+  nothing) until they are ready.
+- Every shader module goes through `createCheckedShaderModule()` and every
+  pipeline through `createCheckedPipeline()` (`src/brain-renderer/shader-diagnostics.js`):
+  `getCompilationInfo()` in dev or `?gpuDebug`, `[shader <file>:<export>] line:col message`,
+  a `validation` error scope around creation.
+- The WebGL2 backend owns its GL handles through `GL_RESOURCE_KEYS`
+  (`src/brain-renderer-webgl/context.js`) and rebuilds them on `webglcontextrestored`.
+
+**Action:**
+1. Gate a feature on `renderer.capabilities`, not on `backendType` or a
+   try/catch. A new limit-bound feature adds its requirement function to
+   `renderer-capabilities.js` and its field to `RendererCapabilities`.
+2. A new WebGPU pipeline goes into a builder in `PIPELINE_GROUP_BUILDERS`
+   (an existing group or a new lazy one) and is created through
+   `createCheckedPipeline()` with a `<file>.js:<export>` shader label. Never call
+   `device.createRenderPipeline()` synchronously; draw code checks
+   `ensurePipelineGroup(name)` first.
+3. A pipeline that draws into the scene render target belongs to a group in
+   `SCENE_FORMAT_GROUPS`, so `setHdrOutput()` rebuilds it for the new format.
+4. A new WebGL buffer, VAO or program is listed in `GL_RESOURCE_KEYS`, and
+   built from `buildGLResources()`, so context restore recreates it.
+   `tests/test_gpu_capabilities.js` greps for drift.
+5. `docs/webgl-fallback.md` has the capability matrix, the HDR notes and the
+   compatibility-mode investigation.
+
 ### 5.7 One Handler per Event Type; Phenomena Are Data
 
 See [`docs/phenomena.md`](docs/phenomena.md).
@@ -455,6 +501,7 @@ npm run knip         # no orphan modules (knip.json lists script entry points)
 npm run check:bundle # after `npm run build`: dist/assets/*.js within 10% of scripts/bundle-budget.json
 npm run verify:webgpu-routine  # WebGPU (SwiftShader) routine playback keeps running and advancing
 npm run verify:webgpu-styles   # WebGPU (SwiftShader) per-style screenshots vs verification/goldens/ (--update to rewrite)
+npm run verify:gpu-context     # WebGPU (SwiftShader) + WebGL: capabilities, reduced-limits adapter, lazy pipelines, shader diagnostics, HDR, WebGL context loss/restore
 npm run check:facade # standalone: both backends implement src/renderer-contract.js
 ```
 

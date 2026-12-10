@@ -1,6 +1,4 @@
 // @ts-check
-import { meshVertexSource, meshFragmentSource, pointVertexSource, pointFragmentSource } from './webgl-shaders.js';
-import { createProgram } from './webgl-gl-utils.js';
 import { createDefaultRendererParams } from './renderer-params.js';
 import { applyPathwayMethods, createPathwayState } from './pathway-renderer.js';
 import { applyCameraFramingMethods } from './camera-framing.js';
@@ -14,6 +12,8 @@ import { applyDrawMethods } from './brain-renderer-webgl/draw.js';
 import { applyLifecycleMethods } from './brain-renderer-webgl/lifecycle.js';
 import { applyResolutionMethods } from './brain-renderer-webgl/resolution.js';
 import { applyClipmapMethods } from './brain-renderer-webgl/clipmap.js';
+import { applyContextMethods, releaseGLResources, webglContextAttributes } from './brain-renderer-webgl/context.js';
+import { pendingCapabilities } from './renderer-capabilities.js';
 import { DEFAULT_VOXEL_DIM, voxelCountFor } from './voxel-dim.js';
 import { BRIDGE_MAX_VERTICES } from './multi-brain-layout.js';
 
@@ -34,6 +34,18 @@ export class BrainRendererWebGL {
         this.device = null;
         this.context = null;
         this.rendererFallbackReason = null;
+        // [Capabilities] Conservative until initialize(); see src/renderer-capabilities.js.
+        this.capabilities = pendingCapabilities('webgl');
+        // Set between 'webglcontextlost' and 'webglcontextrestored' (brain-renderer-webgl/context.js).
+        this.isContextLost = false;
+        /** @type {(() => void)|null} Optional app hooks around a context loss. */
+        this.onContextLost = null;
+        /** @type {(() => void)|null} */
+        this.onContextRestored = null;
+        /** Whether the loop was running when the context was lost (resume on restore). */
+        this._resumeAfterRestore = false;
+        /** @type {AbortController|null} Removes the context-loss listeners on destroy(). */
+        this._contextAbort = null;
 
         this.rotation = { x: 0, y: 0 };
         this.targetRotation = { x: 0.3, y: 0 };
@@ -187,9 +199,10 @@ export class BrainRendererWebGL {
     }
 
     /**
-     * Permanently tear the renderer down: stop the loop and remove its canvas
-     * listeners. Idempotent. The WebGL2 context belongs to the canvas and is
-     * left for the browser to reclaim.
+     * Permanently tear the renderer down: stop the loop, remove its canvas
+     * listeners (input and context loss) and delete every GL object it owns
+     * (GL_RESOURCE_KEYS). Idempotent. The context itself belongs to the
+     * canvas and is left for the browser to reclaim.
      * @type {import('./renderer-contract.js').BrainRendererFacade['destroy']}
      */
     destroy() {
@@ -198,6 +211,8 @@ export class BrainRendererWebGL {
         // @ts-expect-error stop is attached by applyLifecycleMethods() (brain-renderer-webgl/lifecycle.js).
         this.stop();
         if (this._inputAbort) { this._inputAbort.abort(); this._inputAbort = null; }
+        if (this._contextAbort) { this._contextAbort.abort(); this._contextAbort = null; }
+        if (this.gl) releaseGLResources(this, this.isContextLost ? null : this.gl);
     }
 
     /** @type {import('./renderer-contract.js').BrainRendererFacade['setCameraParams']} */
@@ -215,33 +230,23 @@ export class BrainRendererWebGL {
     }
 
     async initialize() {
-        const gl = this.canvas.getContext('webgl2', { antialias: true, alpha: true, xrCompatible: true });
+        // Attributes and their rationale: brain-renderer-webgl/context.js.
+        const gl = this.canvas.getContext('webgl2', webglContextAttributes());
         if (!gl) {
             throw new Error('WebGL2 is unavailable in this browser.');
         }
         this.gl = gl;
         this.context = gl;
+        this.isContextLost = false;
 
-        gl.enable(gl.DEPTH_TEST);
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-
-        this.meshProgram = createProgram(gl, meshVertexSource, meshFragmentSource);
-        this.pointProgram = createProgram(gl, pointVertexSource, pointFragmentSource);
-
-        // buildAndUploadGeometry/buildTensorDebugGrid/buildImmuneResources/resize
-        // are attached to BrainRendererWebGL.prototype by the applyXMethods()
-        // mixins below (applyGeometryMethods, applyTensorSimMethods,
-        // applyImmuneMethods, applyDrawMethods) — not visible to TS across that
-        // module boundary, same as setupInputHandlers()/generate() elsewhere.
-        // @ts-expect-error
-        this.buildAndUploadGeometry();
-        // @ts-expect-error
-        this.buildTensorDebugGrid();
-        // @ts-expect-error
-        this.buildImmuneResources();
-        // @ts-expect-error
-        this.resize();
+        // @ts-expect-error installContextLossHandlers/buildGLResources/collectWebGLCapabilities
+        // are attached by applyContextMethods() below — not visible to TS across
+        // the mixin boundary, same as setupInputHandlers()/generate() elsewhere.
+        this.installContextLossHandlers();
+        // @ts-expect-error see above.
+        this.buildGLResources();
+        // @ts-expect-error see above.
+        this.capabilities = this.collectWebGLCapabilities();
     }
 }
 
@@ -255,4 +260,5 @@ applyLifecycleMethods(BrainRendererWebGL);
 applyPathwayMethods(BrainRendererWebGL);
 applyResolutionMethods(BrainRendererWebGL);
 applyClipmapMethods(BrainRendererWebGL);
+applyContextMethods(BrainRendererWebGL);
 applyCameraFramingMethods(BrainRendererWebGL);

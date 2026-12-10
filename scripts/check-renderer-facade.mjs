@@ -10,7 +10,9 @@
 // for why that isn't used here). This script is the documented fallback: it
 // statically greps every source file that contributes to each backend for
 // the method names declared in `BrainRendererFacade`
-// (src/renderer-contract.js) and fails if either backend is missing one.
+// (src/renderer-contract.js) and fails if either backend is missing one. Data
+// properties (`capabilities`, `voxelDim`, …) must be assigned (`this.x = `) by
+// both backends too.
 //
 // Run directly: node scripts/check-renderer-facade.mjs
 // Wired into: npm run check:facade (and npm test).
@@ -69,6 +71,7 @@ const BACKENDS = {
             'src/brain-renderer-webgl/lifecycle.js',
             'src/brain-renderer-webgl/resolution.js',
             'src/brain-renderer-webgl/clipmap.js',
+            'src/brain-renderer-webgl/context.js',
             'src/pathway-renderer.js',
             'src/camera-framing.js'
         ]
@@ -133,25 +136,38 @@ function assertFileListMatchesEntryPoint(backend) {
 }
 
 /**
- * Pull every method name out of the `BrainRendererFacade` typedef: JSDoc
- * `@property {(...) => ...} name` lines (function-typed properties only —
- * plain data properties like `canvas` or `params` aren't part of either
- * backend's method surface and are skipped).
- * @returns {string[]}
+ * Pull every member out of the `BrainRendererFacade` typedef: JSDoc
+ * `@property {Type} name` lines. Function-typed properties are methods; the
+ * rest are data properties (canvas, params, voxelDim, capabilities, …).
+ * @returns {{ methods: string[], properties: string[] }}
  */
-function extractFacadeMethods() {
+function extractFacadeMembers() {
     const text = read('src/renderer-contract.js');
+    const facade = text.slice(text.indexOf('@typedef {Object} BrainRendererFacade'), text.indexOf('*/', text.indexOf('@typedef {Object} BrainRendererFacade')));
     const methods = [];
-    for (const line of text.split('\n')) {
+    const properties = [];
+    for (const line of facade.split('\n')) {
         const m = line.match(/@property\s+\{(.*)\}\s+([a-zA-Z0-9_]+)(?:\s*-|\s*$)/);
         if (!m) continue;
         const [, type, name] = m;
-        if (type.includes('=>')) methods.push(name);
+        (type.includes('=>') ? methods : properties).push(name);
     }
     if (methods.length === 0) {
-        throw new Error('extractFacadeMethods() found zero methods — did the @property format in renderer-contract.js change?');
+        throw new Error('extractFacadeMembers() found zero methods — did the @property format in renderer-contract.js change?');
     }
-    return methods;
+    return { methods, properties };
+}
+
+/**
+ * True if data property `name` is assigned (`this.name = …`) somewhere in
+ * `files` — a facade property that only one backend ever sets reads as
+ * undefined on the other, which is exactly the drift this script exists for.
+ * @param {string} name
+ * @param {string[]} files
+ */
+function isAssigned(name, files) {
+    const assign = new RegExp(`\\bthis\\.${name}\\s*=(?!=)`);
+    return files.some((file) => assign.test(read(file)));
 }
 
 /**
@@ -180,19 +196,23 @@ function main() {
         }
     }
 
-    const facadeMethods = extractFacadeMethods();
+    const { methods: facadeMethods, properties: facadeProperties } = extractFacadeMembers();
     /** @type {string[]} */
     const failures = [];
 
-    for (const [key, backend] of Object.entries(BACKENDS)) {
+    for (const backend of Object.values(BACKENDS)) {
         const missing = facadeMethods.filter((name) => !isImplemented(name, backend.files));
         if (missing.length > 0) {
             failures.push(`${backend.label} is missing: ${missing.join(', ')}`);
         }
+        const unset = facadeProperties.filter((name) => !isAssigned(name, backend.files));
+        if (unset.length > 0) {
+            failures.push(`${backend.label} never assigns: ${unset.join(', ')}`);
+        }
     }
 
     if (failures.length > 0) {
-        console.error(`[check-renderer-facade] ${facadeMethods.length} facade methods checked. FAILED:\n`);
+        console.error(`[check-renderer-facade] ${facadeMethods.length} facade methods and ${facadeProperties.length} properties checked. FAILED:\n`);
         for (const failure of failures) console.error(`  - ${failure}`);
         console.error('\nEvery method in BrainRendererFacade (src/renderer-contract.js) must exist on');
         console.error('both backends — see docs/webgl-fallback.md for how to add the WebGL2 side of a');
@@ -200,7 +220,7 @@ function main() {
         process.exit(1);
     }
 
-    console.log(`[check-renderer-facade] OK — ${facadeMethods.length} facade methods present on both backends.`);
+    console.log(`[check-renderer-facade] OK — ${facadeMethods.length} facade methods and ${facadeProperties.length} properties (${facadeProperties.join(', ')}) present on both backends.`);
 }
 
 main();

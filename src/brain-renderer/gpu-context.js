@@ -8,8 +8,18 @@
 // module only creates, configures, and tears it down.
 
 import { RENDER_UNIFORM_BUFFER_SIZE, COMPUTE_UNIFORM_BUFFER_SIZE } from './constants.js';
-import { MAX_VOXEL_DIM, voxelCountFor } from '../voxel-dim.js';
-import { AFFINITY_SLOTS, MAX_BRICK_DIM } from '../clipmap/brick-layout.js';
+import { DEFAULT_VOXEL_DIM, MAX_VOXEL_DIM } from '../voxel-dim.js';
+import { MAX_BRICK_DIM } from '../clipmap/brick-layout.js';
+import {
+    FIELD_WORKGROUP_SIZE,
+    clipmapLimitRequirements,
+    describeShortfalls,
+    snapshotLimits,
+    summarizeAdapterInfo,
+    supportedVoxelDimsFor,
+    voxelDimLimitRequirements,
+    webgpuCapabilities,
+} from '../renderer-capabilities.js';
 
 /**
  * Device features we actually consume.
@@ -41,88 +51,150 @@ export const REQUIRED_GPU_FEATURES = [];
 export const OPTIONAL_GPU_FEATURES = ['timestamp-query'];
 
 /**
- * Derive the device limits this renderer needs, clamped to what the adapter
- * can actually provide. Requesting more than the adapter supports throws, so
- * every value is min()'d against the adapter limit. Requesting less than the
- * WebGPU default is harmless too — maximum limits are clamped up to the default
- * — so these values document what the renderer needs rather than capping it.
+ * The device limits this renderer asks for. Every value is a *maximum* the
+ * renderer may use; requesting less than the WebGPU default is harmless (the
+ * device is clamped up to the default), so these values document what the
+ * renderer needs rather than capping it.
  *
- * [Field Resolution] The limits are derived from the *largest* resolution this
- * build supports, not from the resolution the renderer happens to boot at.
- * Device limits are fixed for the device's lifetime, so sizing them to the
- * 32³ default would make `setVoxelDim(64)` impossible without tearing down and
- * recreating the device (and with it every pipeline, buffer and canvas
- * configuration). Headroom for 64³ costs nothing on any adapter that can
- * already run 32³ — the values are maximums, not reservations.
+ * [Field Resolution] Sized for the *largest* resolution this build supports,
+ * not the one the renderer boots at. Device limits are fixed for the device's
+ * lifetime, so sizing them to the 32³ default would make `setVoxelDim(64)`
+ * impossible without tearing down and recreating the device (and with it every
+ * pipeline, buffer and canvas configuration). Headroom for 64³ costs nothing
+ * on any adapter that can already run 32³ — the values are maximums, not
+ * reservations. The per-dim and clipmap requirements themselves live in
+ * src/renderer-capabilities.js, which also turns the granted limits back into
+ * `renderer.capabilities`.
  *
- * @param {GPUAdapter} adapter
- * @param {{ voxelCount?: number }} [opts] - Ignored for sizing; accepted so
- *   callers that still pass the boot-time voxel count keep working.
+ * @returns {Record<string, number>}
  */
-export function deriveRequiredLimits(adapter, opts = {}) {
-    const adapterLimits = adapter.limits;
-    const voxelCount = voxelCountFor(MAX_VOXEL_DIM);
-    // Largest storage binding: the fiber-direction buffer is 3 vec4<f32> per voxel.
-    const maxStorageBytes = voxelCount * 12 * 4;
+export function wantedLimits() {
+    const field = voxelDimLimitRequirements(MAX_VOXEL_DIM);
+    // [Clipmap] Sized for MAX_BRICK_DIM (128) so a larger brick never needs a
+    // new device, as storage limits are sized for MAX_VOXEL_DIM; both are far
+    // below the WebGPU default of 2048 for 3D textures.
+    const clipmap = clipmapLimitRequirements(MAX_BRICK_DIM);
     // Largest uniform binding across the render / compute contracts.
     const maxUniformBytes = Math.max(RENDER_UNIFORM_BUFFER_SIZE, COMPUTE_UNIFORM_BUFFER_SIZE, 256);
-
-    const wanted = {
+    return {
         // Volumetric tensor + fiber affinity storage buffers.
-        maxStorageBufferBindingSize: maxStorageBytes,
-        maxBufferSize: Math.max(maxStorageBytes, maxUniformBytes),
+        maxStorageBufferBindingSize: field.maxStorageBufferBindingSize,
+        maxBufferSize: Math.max(field.maxBufferSize, maxUniformBytes),
         // Uniforms struct in shaders.js (see RENDER_UNIFORM_BUFFER_SIZE).
         maxUniformBufferBindingSize: maxUniformBytes,
         // The tensor compute pass dispatches ceil(voxelCount / 64) workgroups of 64.
-        maxComputeWorkgroupSizeX: 64,
-        maxComputeInvocationsPerWorkgroup: 64,
-        maxComputeWorkgroupsPerDimension: Math.ceil(voxelCount / 64),
+        maxComputeWorkgroupSizeX: FIELD_WORKGROUP_SIZE,
+        maxComputeInvocationsPerWorkgroup: FIELD_WORKGROUP_SIZE,
+        maxComputeWorkgroupsPerDimension: field.maxComputeWorkgroupsPerDimension,
         // Render bind group: 1 uniform + 3 read-only storage + 1 uniform.
+        // The coarse compute pass binds 4 storage buffers.
         maxStorageBuffersPerShaderStage: 4,
         maxUniformBuffersPerShaderStage: 4,
-        // [Clipmap] The brick's affinity atlas stacks one brick-deep slab per
-        // tract slot along z — the tallest 3D texture. Sized for MAX_BRICK_DIM
-        // (128) so a larger brick never needs a new device, as storage limits
-        // are sized for MAX_VOXEL_DIM above; both are far below the WebGPU
-        // default of 2048.
-        maxTextureDimension3D: MAX_BRICK_DIM * AFFINITY_SLOTS,
+        maxTextureDimension3D: clipmap.maxTextureDimension3D,
         // Brick correct pass: state + render copy (storage); stepped state,
         // cell means and affinity atlas (sampled). Render pipelines sample one.
-        maxStorageTexturesPerShaderStage: 2,
-        maxSampledTexturesPerShaderStage: 3,
+        maxStorageTexturesPerShaderStage: clipmap.maxStorageTexturesPerShaderStage,
+        maxSampledTexturesPerShaderStage: clipmap.maxSampledTexturesPerShaderStage,
         // Fiber pipeline binds 5 vertex buffers / 6 attributes.
         maxVertexBuffers: 8,
         maxVertexAttributes: 8
     };
-
-    /** @type {Record<string, number>} */
-    const limits = {};
-    for (const [key, value] of Object.entries(wanted)) {
-        const supported = adapterLimits[key];
-        if (typeof supported !== 'number') continue;
-        limits[key] = Math.min(value, supported);
-    }
-    return limits;
 }
 
 /**
- * Canvas configuration. Split out so both first init and post-device-loss
- * reconfiguration use identical options.
+ * Negotiate `wanted` against what an adapter offers. Pure: tests drive it with
+ * a fake `adapter.limits`.
+ *
+ * A limit the adapter cannot grant is requested at the adapter's value (asking
+ * for more throws in requestDevice) **and recorded as a shortfall**. It used
+ * to be min()'d silently, so on an adapter whose `maxStorageBufferBindingSize`
+ * could not hold 64³ fiber directions the device was created anyway and
+ * `setVoxelDim(64)` failed later with a validation error far from the cause.
+ * Shortfalls now become `renderer.capabilities` (supportedVoxelDims,
+ * clipmapSupported), which the UI reads to disable what cannot run.
+ *
+ * A limit the adapter does not report (an older browser) is not requested.
+ *
+ * @param {GPUSupportedLimits|Record<string, number>} adapterLimits
+ * @param {Record<string, number>} [wanted]
+ * @returns {{ limits: Record<string, number>, shortfalls: import('../renderer-capabilities.js').LimitShortfall[] }}
+ */
+export function negotiateLimits(adapterLimits, wanted = wantedLimits()) {
+    /** @type {Record<string, number>} */
+    const limits = {};
+    /** @type {import('../renderer-capabilities.js').LimitShortfall[]} */
+    const shortfalls = [];
+    const offered = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (adapterLimits));
+    for (const [key, value] of Object.entries(wanted)) {
+        const supported = offered[key];
+        if (typeof supported !== 'number') continue;
+        if (supported < value) {
+            shortfalls.push({ key, wanted: value, supported });
+            limits[key] = supported;
+        } else {
+            limits[key] = value;
+        }
+    }
+    return { limits, shortfalls };
+}
+
+/**
+ * `negotiateLimits()` against an adapter.
+ * @param {{ limits: GPUSupportedLimits|Record<string, number> }} adapter
+ */
+export function deriveRequiredLimits(adapter) {
+    return negotiateLimits(adapter.limits);
+}
+
+/** The extended-range canvas format (docs/webgl-fallback.md → HDR output). */
+export const HDR_CANVAS_FORMAT = 'rgba16float';
+
+/**
+ * Canvas configuration. Split out so first init, post-device-loss
+ * reconfiguration and the HDR toggle all use identical options.
+ *
+ * SDR (default): the preferred 8-bit format, standard tone mapping — values
+ * above 1.0 clip. HDR (opt-in, `setHdrOutput(true)`): rgba16float with
+ * `toneMapping: { mode: 'extended' }`, so values above 1.0 reach the display's
+ * headroom. A browser that predates `toneMapping` ignores the member.
  *
  * @param {GPUCanvasContext} context
  * @param {GPUDevice} device
+ * @param {{ hdr?: boolean }} [opts]
+ * @returns {GPUTextureFormat} The configured format.
  */
-export function configureCanvas(context, device) {
-    context.configure({
+export function configureCanvas(context, device, { hdr = false } = {}) {
+    const format = hdr ? HDR_CANVAS_FORMAT : navigator.gpu.getPreferredCanvasFormat();
+    context.configure(/** @type {GPUCanvasConfiguration} */ ({
         device,
-        format: navigator.gpu.getPreferredCanvasFormat(),
+        format,
         // COPY_SRC lets session capture / verification read the swap chain back.
         usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
         // The brain is authored and lit in sRGB; 'opaque' skips the compositor
         // blend since the post pass always writes alpha = 1.
         colorSpace: 'srgb',
+        toneMapping: { mode: hdr ? 'extended' : 'standard' },
         alphaMode: 'opaque'
-    });
+    }));
+    return format;
+}
+
+/**
+ * True when the browser understands `toneMapping` on a configured canvas
+ * (feature detection per the spec note: getConfiguration() echoes the member
+ * only if it is supported) and the display currently reports HDR.
+ * @param {GPUCanvasContext} context
+ */
+export function detectHdrOutput(context) {
+    let api = false;
+    try {
+        const config = /** @type {any} */ (context).getConfiguration?.();
+        api = Boolean(config && 'toneMapping' in config);
+    } catch {
+        api = false;
+    }
+    const display = typeof matchMedia === 'function' && matchMedia('(dynamic-range: high)').matches;
+    return { api, display, available: api && display };
 }
 
 /**
@@ -130,12 +202,11 @@ export function configureCanvas(context, device) {
  *
  * @param {{
  *   canvas: HTMLCanvasElement,
- *   voxelCount: number,
  *   onDeviceLost?: (info: GPUDeviceLostInfo) => void,
  *   onUncapturedError?: (error: unknown) => void
  * }} opts
  */
-export async function createGPUContext({ canvas, voxelCount, onDeviceLost, onUncapturedError }) {
+export async function createGPUContext({ canvas, onDeviceLost, onUncapturedError }) {
     if (!navigator.gpu) throw new Error('WebGPU is unavailable in this browser.');
 
     const adapter = await navigator.gpu.requestAdapter({
@@ -145,9 +216,28 @@ export async function createGPUContext({ canvas, voxelCount, onDeviceLost, onUnc
         // 'core' keeps us on the full WebGPU feature set rather than silently
         // landing on a compatibility-mode adapter with reduced limits. Older
         // Chrome builds ignore unknown options, so this is safe to always pass.
+        // (A compatibility tier is investigated, not shipped: docs/webgl-fallback.md.)
         featureLevel: 'core'
     });
     if (!adapter) throw new Error('No GPU');
+
+    // [Capabilities] Bug reports used to be unable to say which GPU was
+    // involved. Browsers may blank fields for privacy; that is fine.
+    const adapterInfo = summarizeAdapterInfo(/** @type {any} */ (adapter).info);
+    if (adapterInfo) {
+        console.info(`[WebGPU] Adapter: ${[adapterInfo.vendor, adapterInfo.architecture, adapterInfo.device, adapterInfo.description].filter(Boolean).join(' / ') || '(not disclosed)'}`);
+    }
+
+    const { limits: requiredLimits, shortfalls } = negotiateLimits(adapter.limits);
+    // The 32³ default is the floor: an adapter below it cannot run the app at
+    // all, and the factory should fall back to WebGL2 with a reason instead of
+    // creating a device that fails on the first dispatch.
+    if (!supportedVoxelDimsFor(requiredLimits).includes(DEFAULT_VOXEL_DIM)) {
+        throw new Error(`WebGPU adapter cannot hold the ${DEFAULT_VOXEL_DIM}³ field: ${describeShortfalls(shortfalls)}`);
+    }
+    if (shortfalls.length) {
+        console.warn(`[WebGPU] Reduced device limits: ${describeShortfalls(shortfalls)}. See renderer.capabilities.`);
+    }
 
     const requiredFeatures = REQUIRED_GPU_FEATURES.filter((f) => adapter.features.has(f));
     for (const feature of OPTIONAL_GPU_FEATURES) {
@@ -157,7 +247,7 @@ export async function createGPUContext({ canvas, voxelCount, onDeviceLost, onUnc
     const device = await adapter.requestDevice({
         label: 'neuro-weaver-device',
         requiredFeatures,
-        requiredLimits: deriveRequiredLimits(adapter, { voxelCount }),
+        requiredLimits,
         // Labels surface in Spector/devtools captures and in validation messages.
         defaultQueue: { label: 'neuro-weaver-queue' }
     });
@@ -178,15 +268,38 @@ export async function createGPUContext({ canvas, voxelCount, onDeviceLost, onUnc
 
     const context = canvas.getContext('webgpu');
     if (!context) throw new Error('Failed to acquire a WebGPU canvas context.');
-    configureCanvas(context, device);
+    const format = configureCanvas(context, device);
+    const hdr = detectHdrOutput(context);
+
+    // Capabilities come from what the device *granted* (device.limits), capped
+    // by what the adapter reports. On real hardware the cap is a no-op (an
+    // adapter's limits are never below its device's); when an adapter's limits
+    // are reduced artificially — a test wrapping adapter.limits, or a browser
+    // that under-reports — the device can still come up at the spec defaults,
+    // and the renderer must not use more than the adapter claimed.
+    const granted = snapshotLimits(device.limits);
+    const offered = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (adapter.limits));
+    for (const key of Object.keys(granted)) {
+        const cap = offered[key];
+        if (typeof cap === 'number' && !key.startsWith('min')) granted[key] = Math.min(granted[key], cap);
+    }
+    const capabilities = webgpuCapabilities({
+        limits: granted,
+        shortfalls,
+        features: requiredFeatures,
+        adapter: adapterInfo,
+        hdrOutput: hdr.available,
+    });
 
     return {
         adapter,
         device,
         context,
-        format: navigator.gpu.getPreferredCanvasFormat(),
+        format,
         features: new Set(requiredFeatures),
-        hasTimestampQuery: requiredFeatures.includes('timestamp-query')
+        hasTimestampQuery: requiredFeatures.includes('timestamp-query'),
+        hdr,
+        capabilities
     };
 }
 
@@ -240,6 +353,8 @@ export function destroyGPUResources(renderer) {
         'pointCloudPipeline', 'postPipeline', 'computePipeline', 'synaptixBridgePipeline',
         'bindGroup', 'avatarABindGroup', 'partnerBindGroup', 'computeBindGroup', 'postBindGroup',
         'synaptixBridgeBindGroup',
+        // Layouts: dim-independent, but device-bound like everything else.
+        'renderBindGroupLayout', 'computeBindGroupLayout', 'postBindGroupLayout', 'synaptixBridgeBindGroupLayout',
         'sampler',
         // [Clipmap]
         'brickComputePipeline', 'brickBindGroupLayout', 'brickBindGroup',

@@ -245,8 +245,11 @@ would be ~800 MB. So:
 pass) → scene render → post. The render copy is rgba16float because core
 WebGPU can both store to and *filter* it; r32float/rg32float filtering would
 need `float32-filterable`, so the brick requests no optional feature.
-`deriveRequiredLimits()` sizes the 3D-texture limit for a 128³ brick
-(`MAX_BRICK_DIM`) up front, as it sizes storage for `MAX_VOXEL_DIM`.
+`deriveRequiredLimits()` asks for the 3D-texture limit of a 128³ brick
+(`MAX_BRICK_DIM`) up front, as it asks for storage for `MAX_VOXEL_DIM`. It
+returns `{ limits, shortfalls }`: what the adapter cannot grant is clamped and
+recorded, and `renderer.capabilities` turns the shortfalls into
+`supportedVoxelDims` / `clipmapSupported` (`src/renderer-capabilities.js`).
 
 The fine brick is read by: the Heatmap raymarch (which now marches in model
 space, so the volume turns with the shell, and spends `brickFineSteps` steps

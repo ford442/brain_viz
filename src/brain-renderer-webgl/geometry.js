@@ -1,6 +1,7 @@
 // @ts-check
 import { BrainGeometry } from '../brain-geometry.js';
 import { BRAIN_RANGE } from './constants.js';
+import { releaseGLResources } from './context.js';
 
 /** @param {import('./types.js').WebGLRendererClass} Klass */
 export function applyGeometryMethods(Klass) {
@@ -68,6 +69,9 @@ export function applyGeometryMethods(Klass) {
                 wireIndices[w++] = c; wireIndices[w++] = a;
             }
 
+            // A geometry rebuild (a fold slider) used to allocate a fresh set
+            // of buffers and VAOs every time and leak the last one.
+            releaseGLResources(this, gl, { groups: ['geometry'], programs: false });
             this.meshBuffers.position = gl.createBuffer();
             this.meshBuffers.color = gl.createBuffer();
             this.meshBuffers.partnerPosition = gl.createBuffer();

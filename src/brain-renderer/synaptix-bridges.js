@@ -1,27 +1,44 @@
 // @ts-check
 import { synaptixBridgeVertexShader, synaptixBridgeFragmentShader } from '../shaders/synaptix-bridge.js';
 import { BRIDGE_MAX_VERTICES, forEachBridgeVertex } from '../multi-brain-layout.js';
+import { createCheckedPipeline } from './shader-diagnostics.js';
 
 const MAX_VERTICES = BRIDGE_MAX_VERTICES;
 
 export function applySynaptiXBridgeMethods(Target) {
-    Target.prototype.initSynaptiXBridges = function(format) {
+    /**
+     * Bridge vertex buffer and bind group. The pipeline is the lazily-built
+     * 'synaptix' group (buildSynaptiXPipelines(), pipelines.js), compiled on
+     * the first multi-brain frame.
+     */
+    Target.prototype.initSynaptiXBridges = function() {
         this.synaptixBridgeData = new Float32Array(MAX_VERTICES * 6);
         this.synaptixBridgeBuffer = this.device.createBuffer({
             size: this.synaptixBridgeData.byteLength,
             usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
         });
-        const layout = this.device.createBindGroupLayout({
+        this.synaptixBridgeBindGroupLayout = this.device.createBindGroupLayout({
+            label: 'synaptix-bridges',
             entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform' } }],
         });
         this.synaptixBridgeBindGroup = this.device.createBindGroup({
-            layout,
+            layout: this.synaptixBridgeBindGroupLayout,
             entries: [{ binding: 0, resource: { buffer: this.uniformBuffer } }],
         });
-        this.synaptixBridgePipeline = this.device.createRenderPipeline({
-            layout: this.device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+        this.synaptixBridgeVertexCount = 0;
+    };
+
+    /** Group 'synaptix': the two-cortex bridge lines. */
+    Target.prototype.buildSynaptiXPipelines = async function() {
+        const format = this.sceneFormat;
+        const [vsModule, fsModule] = await Promise.all([
+            this.shaderModule('synaptix-bridge.js:synaptixBridgeVertexShader', synaptixBridgeVertexShader),
+            this.shaderModule('synaptix-bridge.js:synaptixBridgeFragmentShader', synaptixBridgeFragmentShader),
+        ]);
+        const synaptixBridgePipeline = await createCheckedPipeline(this.device, 'render', 'synaptix-bridges', () => ({
+            layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.synaptixBridgeBindGroupLayout] }),
             vertex: {
-                module: this.device.createShaderModule({ code: synaptixBridgeVertexShader }),
+                module: vsModule,
                 entryPoint: 'main',
                 buffers: [{
                     arrayStride: 24,
@@ -32,7 +49,7 @@ export function applySynaptiXBridgeMethods(Target) {
                 }],
             },
             fragment: {
-                module: this.device.createShaderModule({ code: synaptixBridgeFragmentShader }),
+                module: fsModule,
                 entryPoint: 'main',
                 targets: [{
                     format,
@@ -44,8 +61,8 @@ export function applySynaptiXBridgeMethods(Target) {
             },
             primitive: { topology: 'line-list' },
             depthStencil: { depthWriteEnabled: false, depthCompare: 'less', format: 'depth32float' },
-        });
-        this.synaptixBridgeVertexCount = 0;
+        }));
+        return { synaptixBridgePipeline };
     };
 
     Target.prototype.updateSynaptiXBridges = function() {

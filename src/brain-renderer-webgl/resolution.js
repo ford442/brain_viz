@@ -1,4 +1,5 @@
 // @ts-check
+import { releaseGLResources } from './context.js';
 // src/brain-renderer-webgl/resolution.js
 // [Field Resolution] Runtime resolution switching for the WebGL2 fallback.
 //
@@ -66,11 +67,8 @@ export function applyResolutionMethods(Klass) {
          */
         rebuildTensorDebugGrid() {
             const gl = this.gl;
-            if (!gl) return;
-            if (this.tensorVao) gl.deleteVertexArray(this.tensorVao);
-            if (this.meshBuffers?.tensorPosition) gl.deleteBuffer(this.meshBuffers.tensorPosition);
-            if (this.meshBuffers?.tensorColorSize) gl.deleteBuffer(this.meshBuffers.tensorColorSize);
-            this.tensorVao = null;
+            if (!gl || this.isContextLost) return;
+            releaseGLResources(this, gl, { groups: ['tensorGrid'], programs: false });
             this.buildTensorDebugGrid();
         },
     }));

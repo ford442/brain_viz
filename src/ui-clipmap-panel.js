@@ -35,7 +35,7 @@ function describe(renderer) {
     row('pressure', `${fmt(t.pressure)}  LoD load ${fmt(t.lodLoad)}`);
 
     if (!c.supported) {
-        row('Brick', 'WebGPU only');
+        row('Brick', c.backend === 'webgpu' ? (c.reason || 'unavailable') : 'WebGPU only');
     } else if (!c.active) {
         row('Brick', !c.options?.enabled ? 'disabled' : c.tier === 0 ? `off (tier ${c.tierName})` : 'off — zoom in');
     } else {
@@ -70,11 +70,18 @@ export function setupClipmapPanel(renderer) {
         autoQuality: autoQuality ? autoQuality.checked : true,
         focus: focus ? focus.value : 'auto',
     });
-    const supported = apply();
+    apply();
+    // [Capabilities] Whether the device can hold the brick at all. Not the
+    // setClipmapOptions() result: that is false while the brick pipelines are
+    // still compiling in the background, which is not a reason to disable.
+    const supported = renderer.capabilities?.initialized ? renderer.capabilities.clipmapSupported : renderer.getClipmapState().supported;
     for (const el of [enable, patch, autoQuality, focus]) {
         if (!el) continue;
         el.addEventListener('change', apply);
-        if (!supported) el.disabled = true;
+        if (!supported) {
+            el.disabled = true;
+            if (renderer.capabilities?.clipmapReason) el.title = renderer.capabilities.clipmapReason;
+        }
     }
 
     const update = () => {

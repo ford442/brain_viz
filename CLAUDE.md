@@ -18,6 +18,7 @@ npm run lint                   # ESLint: eslint:recommended + JSDoc tag validity
 npm run check:bundle           # After build: dist/assets/*.js within 10% of scripts/bundle-budget.json
 npm run verify:webgpu-routine  # WebGPU (SwiftShader) routine playback check
 npm run verify:webgpu-styles   # WebGPU (SwiftShader) per-style screenshots vs verification/goldens/ (-- --update)
+npm run verify:gpu-context     # WebGPU/WebGL context hardening: capabilities, reduced adapter, lazy pipelines, shader diagnostics, HDR, WebGL context loss
 npm run check:facade           # Both renderer backends implement src/renderer-contract.js
 npm run dev                    # Start dev server (http://localhost:5173)
 npm run build                  # Build production bundle to dist/
@@ -219,7 +220,9 @@ is still 32³, the clipmap fine brick and the recursive-zoom cortical patch.
 3. A dimension arriving from outside the engine (file header, UI, API) goes
    through `assertVoxelDim()` (hard boundary) or `normalizeVoxelDim()` (soft).
 4. `SUPPORTED_VOXEL_DIMS` entries must satisfy `dim³ % 64 === 0` (the compute
-   workgroup size) and fit the limits `deriveRequiredLimits()` asks for.
+   workgroup size) and fit the limits `deriveRequiredLimits()` asks for. An
+   adapter that grants less drops the dim from `capabilities.supportedVoxelDims`
+   (§3e) — the selector disables it and `setVoxelDim()` refuses it.
 5. **Clipmap (WebGPU only).** A 64³ fine brick (a window into a 256³ lattice)
    nests one-way in the coarse field when zoomed in; a cortical patch replaces
    the organic mesh below a further zoom. Policy: `src/clipmap/` (pure JS,
@@ -253,10 +256,55 @@ names are `EVENT_ALIASES`, and `DEFAULT_RENDERER_PARAMS`
 4. A mini-routine hotkey goes in a `src/mini-routines/` object literal, with a
    key no other routine uses.
 
+### 3e. Capabilities, Async Pipelines and Context Loss
+**The Issue:** `deriveRequiredLimits()` used to clamp each requested limit to
+the adapter silently, so a GPU that could not hold the 64³ field still offered
+it and failed with a validation error on the switch. Every pipeline compiled
+synchronously at startup, shader errors surfaced only as opaque validation
+messages, and the WebGL2 context had no context-loss handling.
+
+**How it is handled:**
+- `src/renderer-capabilities.js` (pure, shared) turns the negotiated limits into
+  a frozen `renderer.capabilities`: `tier`, `supportedVoxelDims`,
+  `clipmapSupported` / `clipmapReason`, `shortfalls`, `adapter`, `hdrOutput`,
+  `notes`. It is on the shared facade (`check:facade` enforces assigned
+  *properties* as well as methods). `deriveRequiredLimits()` returns
+  `{ limits, shortfalls }`; requirements come from
+  `voxelDimLimitRequirements(dim)` and `clipmapLimitRequirements()`, never from a
+  hand-written byte count.
+- WebGPU pipelines are created with `create*PipelineAsync` in named groups
+  (`PIPELINE_GROUP_BUILDERS` in `src/brain-renderer/pipelines.js`). Only `core`
+  is awaited by `initialize()`; `connectome`, `synaptix`, `clipmap` and `patch`
+  compile on first use via `ensurePipelineGroup()`, which returns `false` (draw
+  nothing) until they are ready.
+- Every shader module goes through `createCheckedShaderModule()` and every
+  pipeline through `createCheckedPipeline()` (`src/brain-renderer/shader-diagnostics.js`):
+  `getCompilationInfo()` in dev or `?gpuDebug`, `[shader <file>:<export>] line:col message`,
+  a `validation` error scope around creation.
+- The WebGL2 backend owns its GL handles through `GL_RESOURCE_KEYS`
+  (`src/brain-renderer-webgl/context.js`) and rebuilds them on `webglcontextrestored`.
+
+**Action:**
+1. Gate a feature on `renderer.capabilities`, not on `backendType` or a
+   try/catch. A new limit-bound feature adds its requirement function to
+   `renderer-capabilities.js` and its field to `RendererCapabilities`.
+2. A new WebGPU pipeline goes into a builder in `PIPELINE_GROUP_BUILDERS`
+   (an existing group or a new lazy one) and is created through
+   `createCheckedPipeline()` with a `<file>.js:<export>` shader label. Never call
+   `device.createRenderPipeline()` synchronously; draw code checks
+   `ensurePipelineGroup(name)` first.
+3. A pipeline that draws into the scene render target belongs to a group in
+   `SCENE_FORMAT_GROUPS`, so `setHdrOutput()` rebuilds it for the new format.
+4. A new WebGL buffer, VAO or program is listed in `GL_RESOURCE_KEYS`, and
+   built from `buildGLResources()`, so context restore recreates it.
+   `tests/test_gpu_capabilities.js` greps for drift.
+5. `docs/webgl-fallback.md` has the capability matrix, the HDR notes and the
+   compatibility-mode investigation.
+
 ### 4. Minimal Automated Tests
 `npm test` runs headless Node assertions (`tests/test_uniform_layout.js`,
 `tests/test_shader.js`, `tests/test_tensor_physics.js`, `tests/test_voxel_dim.js`,
-`tests/test_clipmap.js`, …) — no WebGPU, no browser — covering uniform-struct
+`tests/test_clipmap.js`, `tests/test_gpu_capabilities.js`, …) — no WebGPU, no browser — covering uniform-struct
 alignment/drift, fiber geometry, WGSL reserved words, the neural-field
 contract, and the clipmap's policy, lattice math and affinity bakes, and
 `tests/test_wgsl_naga.js` validates every emitted WGSL source with naga (skips
@@ -308,7 +356,8 @@ Routine files can drive SynaptiX through the custom `synaptix` event type. First
 1. `renderer.setVoxelDim(48)` — or the "Field Resolution" selector in the
    Activity tab. Both backends implement it; the live field is resampled, not reset.
 2. To add a new supported resolution, extend `SUPPORTED_VOXEL_DIMS` in
-   `src/voxel-dim.js` and check `deriveRequiredLimits()` still asks for enough.
+   `src/voxel-dim.js` and check `deriveRequiredLimits()` still asks for enough
+   (`voxelDimLimitRequirements()` in `src/renderer-capabilities.js`).
 3. Run `npm test` (`tests/test_voxel_dim.js` exercises every listed dim).
 
 ### Adding a Uniform Parameter

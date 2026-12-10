@@ -41,6 +41,9 @@ npm run lint
 npm run verify:webgpu-routine
 npm run verify:webgpu-styles
 
+# Context hardening: capabilities, reduced adapter, lazy pipelines, shader diagnostics, HDR, WebGL context loss
+npm run verify:gpu-context
+
 # Standalone: both renderer backends implement src/renderer-contract.js
 npm run check:facade
 ```
@@ -143,6 +146,10 @@ Routine handlers used to be registered in five places, and later ones silently r
 - **A new phenomenon is a preset file, unless it needs a new shader or field effect.** Add `src/phenomena/presets/<id>.json` plus one import line in `src/phenomena/index.js`.
 - A handler that needs code goes in a `src/routine-handlers/` module. Follow-ups use `player.scheduleEvents()` / `player.after()`, never `player.routine.push`.
 - Mini-routine hotkeys go in `src/mini-routines/` object literals, with keys no other routine uses.
+
+#### 4b. **Capabilities, Async Pipelines and Context Loss**
+
+`renderer.capabilities` (frozen, on the shared facade; `src/renderer-capabilities.js`) records what the device was actually granted: `tier`, `supportedVoxelDims`, `clipmapSupported`/`clipmapReason`, limit `shortfalls`, adapter info, `hdrOutput`. `deriveRequiredLimits()` returns `{ limits, shortfalls }` instead of clamping silently. Gate features on capabilities, not on `backendType`. WebGPU pipelines are async and grouped (`PIPELINE_GROUP_BUILDERS` in `src/brain-renderer/pipelines.js`): only `core` is awaited at init, the rest compile on first use and draw code checks `ensurePipelineGroup(name)`. Create pipelines through `createCheckedPipeline()` and modules through `createCheckedShaderModule()` (`src/brain-renderer/shader-diagnostics.js`) so a WGSL error reports `[shader <file>:<export>] line:col message`. WebGL GL handles are listed in `GL_RESOURCE_KEYS` (`src/brain-renderer-webgl/context.js`) and rebuilt on `webglcontextrestored`. See AGENTS.md §5.6a and `docs/webgl-fallback.md`.
 
 #### 5. **WGSL Buffer Alignment & Padding**
 

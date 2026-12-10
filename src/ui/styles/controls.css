@@ -395,3 +395,17 @@ hr { border: 0; border-top: 1px solid rgba(100, 150, 200, 0.1); margin: 12px 0; 
 .webgpu-only-badge { display:inline-block; margin-left:6px; padding:0 5px; font-size:9px; line-height:14px; letter-spacing:.03em;
     text-transform:uppercase; color:#ffcc66; border:1px solid rgba(255,204,102,0.45); border-radius:3px; vertical-align:middle; }
 .webgpu-only-disabled { opacity:0.4; cursor:not-allowed; }
+
+/* [Diagnostics] GPU diagnostics panel + compile status pill (src/ui-gpu-diagnostics.js) */
+.gpu-diagnostics-text { max-height: 260px; overflow: auto; }
+.gpu-shader-messages { margin-top: 6px; color: #ff8a7a; font: 10px/1.45 var(--font-mono); white-space: pre-wrap; }
+.gpu-shader-messages:empty { display: none; }
+.gpu-diagnostics-copy { margin-top: 6px; width: 100%; padding: 6px; background: #0a1a2a; border: 1px solid rgba(0,200,180,0.3);
+    border-radius: 6px; color: #99aabb; font-size: 11px; cursor: pointer; }
+.gpu-diagnostics-copy-status { display: block; margin-top: 4px; font-size: 10px; color: #556677; }
+.pipeline-compile-status { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 50; pointer-events: none;
+    padding: 4px 12px; border-radius: 12px; background: rgba(5, 15, 25, 0.85); border: 1px solid rgba(0, 200, 180, 0.35);
+    color: #9fd8d0; font: 11px/1.4 var(--font-mono); opacity: 0; transition: opacity 0.2s ease; }
+.pipeline-compile-status.visible { opacity: 1; }
+.pipeline-compile-status.error { color: #ff8a7a; border-color: rgba(255, 120, 100, 0.5); }
+.capability-disabled { opacity: 0.45; }

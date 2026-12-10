@@ -43,6 +43,8 @@ import {
     patchVertexShader,
 } from '../shaders/cortical-patch.js';
 import { BRICK_UNIFORM_BYTE_SIZE, BRICK_UNIFORM_FLOAT_COUNT, BRICK_UNIFORM_OFFSETS as B } from '../shaders/uniform-layout.js';
+import { clipmapLimitRequirements, describeShortfalls, unmetLimits } from '../renderer-capabilities.js';
+import { createCheckedPipeline } from './shader-diagnostics.js';
 
 const CHUNK_TEXELS = BRICK_CHUNK_DIM ** 3;
 /** Bytes of one slot's plane in a planar chunk (vec4<f32> per voxel). */
@@ -58,18 +60,16 @@ const ADDITIVE_PREMULTIPLIED = {
 
 /**
  * Throws if this device cannot hold the brick. Like assertDeviceCanHold() in
- * resolution.js, a device that clamped deriveRequiredLimits() down is a
- * refusal, reported in the clipmap state — never a silently smaller brick.
+ * resolution.js, a device whose adapter fell short of the requested limits is
+ * a refusal, reported in the clipmap state — never a silently smaller brick.
+ * The same requirements produce `capabilities.clipmapSupported`
+ * (src/renderer-capabilities.js), so the UI and this check cannot disagree.
  * @param {GPUDevice} device
  */
 function assertDeviceCanHoldBrick(device) {
-    const limits = device.limits;
-    const tallest = BRICK_DIM * AFFINITY_SLOTS;
-    if (limits.maxTextureDimension3D < tallest) {
-        throw new Error(`[Clipmap] the affinity atlas needs 3D textures of ${tallest} texels; this device allows ${limits.maxTextureDimension3D}.`);
-    }
-    if (limits.maxStorageTexturesPerShaderStage < 2) {
-        throw new Error('[Clipmap] the brick correct pass writes two storage textures; this device allows fewer.');
+    const unmet = unmetLimits(device.limits, clipmapLimitRequirements());
+    if (unmet.length) {
+        throw new Error(`[Clipmap] this device cannot hold the ${BRICK_DIM}³ brick: ${describeShortfalls(unmet)}.`);
     }
 }
 
@@ -90,14 +90,19 @@ export function applyClipmapMethods(Target) {
     };
 
     /**
-     * Allocates every brick/patch GPU object. Called from initialize() after
+     * Allocates every brick/patch GPU resource. Called from initialize() after
      * the render bind group layout exists and before the render bind groups
      * are created (they bind the brick render texture). On a device that
      * cannot hold the brick, allocates a 1³ placeholder render texture so the
      * shared bind group stays valid, and marks the clipmap unsupported.
-     * @param {GPUTextureFormat} format
+     *
+     * [Async Pipelines] The brick's compute pipelines compile in the
+     * background ('clipmap' group, buildClipmapPipelines()); the controller
+     * reports the brick unsupported ("compiling") until they are ready, so a
+     * zoom during startup simply shows the coarse field. The cortical-patch
+     * pipelines ('patch' group) compile on the first frame that draws a patch.
      */
-    Target.prototype.initClipmap = function(format) {
+    Target.prototype.initClipmap = function() {
         const device = this.device;
         this.brickSampler = device.createSampler({
             label: 'brick-sampler',
@@ -197,14 +202,6 @@ export function applyClipmapMethods(Target) {
                 { binding: 5, visibility: C, storageTexture: /** @type {any} */ (storage3d('rgba16float')) },
             ],
         });
-        const computePipeline = (label, layout, code) => device.createComputePipeline({
-            label,
-            layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
-            compute: { module: device.createShaderModule({ label, code }), entryPoint: 'main' },
-        });
-        this.brickComputePipeline = computePipeline('brick-step', this.brickBindGroupLayout, brickComputeShader);
-        this.brickRestrictPipeline = computePipeline('brick-restrict', this.brickRestrictBindGroupLayout, brickRestrictShader);
-        this.brickCorrectPipeline = computePipeline('brick-correct', this.brickCorrectBindGroupLayout, brickCorrectShader);
         this.brickRestrictBindGroup = device.createBindGroup({
             label: 'brick-restrict',
             layout: this.brickRestrictBindGroupLayout,
@@ -227,8 +224,46 @@ export function applyClipmapMethods(Target) {
         });
         this.createBrickBindGroups();
 
-        // --- Phase C pipelines (share the render bind group layout) ---
-        const layout = device.createPipelineLayout({ bindGroupLayouts: [this.renderBindGroupLayout] });
+        // Fresh textures: nothing the controller believed resident is any more.
+        this.clipmap.resetGpuState();
+        this.patchGpu = null;
+        this.clipmap.setSupported(false, 'compiling brick shaders…');
+        this.loadPipelineGroup('clipmap');
+    };
+
+    /** Group 'clipmap': the brick's step → restrict → correct compute pipelines. */
+    Target.prototype.buildClipmapPipelines = async function() {
+        const device = this.device;
+        const computePipeline = async (label, layout, source, code) => {
+            const module = await this.shaderModule(source, code);
+            return createCheckedPipeline(device, 'compute', label, () => ({
+                layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+                compute: { module, entryPoint: 'main' },
+            }));
+        };
+        const [brickComputePipeline, brickRestrictPipeline, brickCorrectPipeline] = await Promise.all([
+            computePipeline('brick-step', this.brickBindGroupLayout, 'brick-compute.js:brickComputeShader', brickComputeShader),
+            computePipeline('brick-restrict', this.brickRestrictBindGroupLayout, 'brick-compute.js:brickRestrictShader', brickRestrictShader),
+            computePipeline('brick-correct', this.brickCorrectBindGroupLayout, 'brick-compute.js:brickCorrectShader', brickCorrectShader),
+        ]);
+        return { brickComputePipeline, brickRestrictPipeline, brickCorrectPipeline };
+    };
+
+    /** Group 'patch': Phase C cortical patch (shares the render bind group layout). */
+    Target.prototype.buildPatchPipelines = async function() {
+        const device = this.device;
+        const format = this.sceneFormat;
+        const module = (label, code) => this.shaderModule(`cortical-patch.js:${label}`, code);
+        const [patchVs, patchFs, somaVs, somaFs, impostorVs, impostorFs] = await Promise.all([
+            module('patchVertexShader', patchVertexShader),
+            module('patchFragmentShader', patchFragmentShader),
+            module('patchSomaVertexShader', patchSomaVertexShader),
+            module('patchSomaFragmentShader', patchSomaFragmentShader),
+            module('patchImpostorVertexShader', patchImpostorVertexShader),
+            module('patchImpostorFragmentShader', patchImpostorFragmentShader),
+        ]);
+        const layout = () => device.createPipelineLayout({ bindGroupLayouts: [this.renderBindGroupLayout] });
+        /** @type {{arrayStride: number, attributes: GPUVertexAttribute[]}} */
         const patchVertexLayout = {
             arrayStride: PATCH_VERTEX_FLOATS * 4,
             attributes: [
@@ -237,69 +272,56 @@ export function applyClipmapMethods(Target) {
                 { shaderLocation: 2, offset: 24, format: 'float32x4' },
             ],
         };
-        this.patchPipeline = device.createRenderPipeline({
-            label: 'cortical-patch',
-            layout,
-            vertex: { module: device.createShaderModule({ label: 'patch-vs', code: patchVertexShader }), entryPoint: 'main', buffers: [/** @type {any} */ (patchVertexLayout)] },
-            fragment: {
-                module: device.createShaderModule({ label: 'patch-fs', code: patchFragmentShader }),
-                entryPoint: 'main',
-                targets: [{ format, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } } }],
-            },
-            primitive: { topology: 'triangle-list', cullMode: 'none' },
-            depthStencil: { depthWriteEnabled: false, depthCompare: 'less', format: 'depth32float' },
-        });
-        this.patchSomaPipeline = device.createRenderPipeline({
-            label: 'cortical-patch-somas',
-            layout,
-            vertex: {
-                module: device.createShaderModule({ label: 'patch-soma-vs', code: patchSomaVertexShader }),
-                entryPoint: 'main',
-                buffers: [
-                    { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] },
-                    {
-                        arrayStride: PATCH_SOMA_FLOATS * 4,
-                        stepMode: 'instance',
-                        attributes: [
-                            { shaderLocation: 1, offset: 0, format: 'float32x4' },
-                            { shaderLocation: 2, offset: 16, format: 'float32x4' },
-                            { shaderLocation: 3, offset: 32, format: 'float32x4' },
-                        ],
-                    },
-                ],
-            },
-            fragment: {
-                module: device.createShaderModule({ label: 'patch-soma-fs', code: patchSomaFragmentShader }),
-                entryPoint: 'main',
-                targets: [{ format, blend: /** @type {any} */ (ADDITIVE_PREMULTIPLIED) }],
-            },
-            primitive: { topology: 'triangle-list', cullMode: 'back' },
-            depthStencil: { depthWriteEnabled: false, depthCompare: 'less', format: 'depth32float' },
-        });
-        this.patchImpostorPipeline = device.createRenderPipeline({
-            label: 'cortical-patch-impostor',
-            layout,
-            vertex: {
-                module: device.createShaderModule({ label: 'patch-impostor-vs', code: patchImpostorVertexShader }),
-                entryPoint: 'main',
-                buffers: [
-                    { arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }] },
-                    { ...patchVertexLayout, stepMode: 'instance', attributes: patchVertexLayout.attributes.map((a) => ({ ...a, shaderLocation: a.shaderLocation + 1 })) },
-                ],
-            },
-            fragment: {
-                module: device.createShaderModule({ label: 'patch-impostor-fs', code: patchImpostorFragmentShader }),
-                entryPoint: 'main',
-                targets: [{ format, blend: /** @type {any} */ (ADDITIVE_PREMULTIPLIED) }],
-            },
-            primitive: { topology: 'triangle-list', cullMode: 'none' },
-            depthStencil: { depthWriteEnabled: false, depthCompare: 'less', format: 'depth32float' },
-        });
-
-        // Fresh textures: nothing the controller believed resident is any more.
-        this.clipmap.resetGpuState();
-        this.patchGpu = null;
-        this.clipmap.setSupported(true);
+        const [patchPipeline, patchSomaPipeline, patchImpostorPipeline] = await Promise.all([
+            createCheckedPipeline(device, 'render', 'cortical-patch', () => ({
+                layout: layout(),
+                vertex: { module: patchVs, entryPoint: 'main', buffers: [/** @type {any} */ (patchVertexLayout)] },
+                fragment: {
+                    module: patchFs,
+                    entryPoint: 'main',
+                    targets: [{ format, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } } }],
+                },
+                primitive: { topology: 'triangle-list', cullMode: 'none' },
+                depthStencil: { depthWriteEnabled: false, depthCompare: 'less', format: 'depth32float' },
+            })),
+            createCheckedPipeline(device, 'render', 'cortical-patch-somas', () => ({
+                layout: layout(),
+                vertex: {
+                    module: somaVs,
+                    entryPoint: 'main',
+                    buffers: [
+                        { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] },
+                        {
+                            arrayStride: PATCH_SOMA_FLOATS * 4,
+                            stepMode: 'instance',
+                            attributes: [
+                                { shaderLocation: 1, offset: 0, format: 'float32x4' },
+                                { shaderLocation: 2, offset: 16, format: 'float32x4' },
+                                { shaderLocation: 3, offset: 32, format: 'float32x4' },
+                            ],
+                        },
+                    ],
+                },
+                fragment: { module: somaFs, entryPoint: 'main', targets: [{ format, blend: /** @type {any} */ (ADDITIVE_PREMULTIPLIED) }] },
+                primitive: { topology: 'triangle-list', cullMode: 'back' },
+                depthStencil: { depthWriteEnabled: false, depthCompare: 'less', format: 'depth32float' },
+            })),
+            createCheckedPipeline(device, 'render', 'cortical-patch-impostor', () => ({
+                layout: layout(),
+                vertex: {
+                    module: impostorVs,
+                    entryPoint: 'main',
+                    buffers: [
+                        { arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }] },
+                        { ...patchVertexLayout, stepMode: 'instance', attributes: patchVertexLayout.attributes.map((a) => ({ ...a, shaderLocation: a.shaderLocation + 1 })) },
+                    ],
+                },
+                fragment: { module: impostorFs, entryPoint: 'main', targets: [{ format, blend: /** @type {any} */ (ADDITIVE_PREMULTIPLIED) }] },
+                primitive: { topology: 'triangle-list', cullMode: 'none' },
+                depthStencil: { depthWriteEnabled: false, depthCompare: 'less', format: 'depth32float' },
+            })),
+        ]);
+        return { patchPipeline, patchSomaPipeline, patchImpostorPipeline };
     };
 
     /**
@@ -353,7 +375,10 @@ export function applyClipmapMethods(Target) {
      * @param {import('../clipmap/cortical-patch.js').CorticalPatch} patch
      */
     Target.prototype.uploadCorticalPatch = function(patch) {
-        if (!this.device || !this.patchPipeline) return;
+        // Not gated on the patch pipelines: they compile lazily, and the
+        // controller counts an upload as done — the buffers must exist when
+        // the pipelines arrive.
+        if (!this.device) return;
         const ensure = (key, data, usage) => {
             const existing = this[key];
             if (!existing || existing.size < data.byteLength) {
@@ -404,7 +429,7 @@ export function applyClipmapMethods(Target) {
      */
     Target.prototype.encodeBrickPass = function(encoder) {
         const frame = this.clipmapFrame;
-        if (!frame?.active || !frame.dispatch || !this.brickBindGroup) return;
+        if (!frame?.active || !frame.dispatch || !this.brickBindGroup || !this.brickComputePipeline) return;
         const pass = encoder.beginComputePass({
             label: 'brick',
             timestampWrites: this.gpuTimer ? this.gpuTimer.timestampWrites('brick') : undefined,
@@ -434,6 +459,9 @@ export function applyClipmapMethods(Target) {
     Target.prototype.drawCorticalPatch = function(pass) {
         const patch = this.clipmapFrame?.patch;
         if (!patch?.draw || !this.patchGpu || !this.patchVertexBuffer) return;
+        // [Async Pipelines] First patch frame starts the compile; the coarse
+        // mesh keeps drawing (it fades under the footprint) until it lands.
+        if (!this.ensurePipelineGroup('patch')) return;
         if (patch.impostor) {
             pass.setPipeline(this.patchImpostorPipeline);
             pass.setVertexBuffer(0, this.pointCloudQuadBuffer);
