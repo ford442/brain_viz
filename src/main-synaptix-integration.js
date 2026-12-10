@@ -151,11 +151,16 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
                     wasmToggleBtn.style.borderColor = 'rgba(0,229,100,0.5)';
                     wasmToggleBtn.style.color = '#00e564';
                     if (wasmBenchmarkBtn) wasmBenchmarkBtn.style.display = '';
-                    const features = renderer.wasmEngine?.buildFeatures;
+                    const engine = renderer.wasmEngine;
+                    const features = engine?.buildFeatures;
+                    const threads = engine?.threadCount ?? 1;
                     const detail = features
-                        ? ` SIMD ${features.simd128 ? 'on' : 'off'}, ${features.pthreads ? 'threaded' : 'single-threaded'}.`
+                        ? ` SIMD ${features.simd128 ? 'on' : 'off'}, ${threads} thread${threads === 1 ? '' : 's'}.`
                         : '';
-                    if (wasmStatusDiv)    wasmStatusDiv.textContent = `WASM engine active — tensor physics running on CPU (C++).${detail}`;
+                    // [Phase D] Always off the main thread now; 'shared' needs cross-origin isolation.
+                    const handoff = engine?.handoff === 'shared' ? 'shared buffers' : 'transferred buffers';
+                    if (wasmStatusDiv)    wasmStatusDiv.textContent =
+                        `WASM engine active — tensor physics running on CPU (C++) in a worker, ${handoff}.${detail}`;
                 } else {
                     wasmToggleBtn.textContent = '⚙️ WebGPU Compute (active) — WASM unavailable';
                     // The engine records why: a missing build, a stale params
@@ -201,12 +206,15 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
     }
 
     if (wasmBenchmarkBtn) {
-        wasmBenchmarkBtn.addEventListener('click', () => {
-            const result = renderer.runWasmBenchmark(100);
+        wasmBenchmarkBtn.addEventListener('click', async () => {
+            // Runs in the engine's worker; the page stays responsive meanwhile.
+            if (wasmStatusDiv) wasmStatusDiv.textContent = 'Benchmark running in the engine worker…';
+            const result = await renderer.runWasmBenchmark(100);
             if (result && wasmStatusDiv) {
+                const threads = renderer.wasmEngine?.threadCount ?? 1;
                 wasmStatusDiv.textContent =
                     `Benchmark: 100 steps in ${result.elapsedMs.toFixed(1)} ms` +
-                    ` (${result.stepsPerSec.toFixed(0)} steps/sec)`;
+                    ` (${result.stepsPerSec.toFixed(0)} steps/sec, ${threads} thread${threads === 1 ? '' : 's'})`;
             }
         });
     }

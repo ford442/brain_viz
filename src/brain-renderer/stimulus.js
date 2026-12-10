@@ -203,7 +203,8 @@ export function applyStimulusMethods(Target) {
         console.log('[BrainRenderer] WASM simulation mode DISABLED — using WebGPU compute');
     };
 
-    Target.prototype.runWasmBenchmark = function(steps = 100) {
+    // Asynchronous: the engine (and so the benchmark) runs in its worker.
+    Target.prototype.runWasmBenchmark = async function(steps = 100) {
         if (!this.wasmEngine.available) {
     console.warn('[BrainRenderer] WASM not initialised — call enableWasmMode() first');
     return null;

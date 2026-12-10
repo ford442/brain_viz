@@ -33,15 +33,31 @@ bte::BrainTensorEngine::BrainTensorEngine(uint32_t dim)
     , params{}
     , tensor(static_cast<size_t>(dim) * dim * dim, 0.0f)
     , scratch(static_cast<size_t>(dim) * dim * dim, 0.0f)
-    , rowStorage(static_cast<size_t>(kStencilRowFields) * dim, 0.0f)
-    , axisStorage(static_cast<size_t>(kAxisTableFields) * dim, 0.0f)
+    , slabStorage(static_cast<size_t>(bte::kSlabScratchFields) * dim * bte::kMaxSlabThreads, 0.0f)
+    , axisStorage(static_cast<size_t>(bte::kAxisTableFields) * dim, 0.0f)
+    , threads(bte::resolve_thread_count(BTE_THREADS))
 {
-    float* r = rowStorage.data();
-    row = StencilRow{r, r + dim, r + 2u * dim, r + 3u * dim,
-                     r + 4u * dim, r + 5u * dim, r + 6u * dim, r + 7u * dim};
+    // One scratch block per slab thread, carved once: `slab` holds pointers
+    // into slabStorage, so it must never be resized after this.
+    for (uint32_t t = 0u; t < bte::kMaxSlabThreads; ++t) {
+        float* r = slabStorage.data() + static_cast<size_t>(t) * bte::kSlabScratchFields * dim;
+        bte::SlabScratch& s = slab[t];
+        s.row = bte::StencilRow{r, r + dim, r + 2u * dim, r + 3u * dim,
+                                r + 4u * dim, r + 5u * dim, r + 6u * dim, r + 7u * dim};
+        float* g = r + static_cast<size_t>(bte::kStencilRowFields) * dim;
+        s.fiber.center = g;
+        g += dim;
+        for (uint32_t slot = 0u; slot < bte::FIBER_SLOTS; ++slot) {
+            s.fiber.fwd[slot] = g; g += dim;
+            s.fiber.bwd[slot] = g; g += dim;
+            s.fiber.aiFwd[slot] = g; g += dim;
+            s.fiber.aiBwd[slot] = g; g += dim;
+        }
+    }
     float* a = axisStorage.data();
     axis = AxisTables{a, a + dim, a + 2u * dim, a + 3u * dim,
-                      a + 4u * dim, a + 5u * dim, a + 6u * dim};
+                      a + 4u * dim, a + 5u * dim, a + 6u * dim, a + 7u * dim};
+    for (uint32_t i = 0u; i < dim; ++i) axis.world[i] = bte::voxel_to_world(i, dim);
 
     // Defaults mirror DEFAULT_FIELD_PARAMS in src/physics/tensor-field.js;
     // a zeroed struct would give a zero mitochondrialFunction and kill every
@@ -97,6 +113,18 @@ uint32_t bte_build_features(void)
     features |= BTE_FEATURE_PTHREADS;
 #endif
     return features;
+}
+
+uint32_t bte_set_thread_count(void* engine_ptr, uint32_t threads)
+{
+    BrainTensorEngine* eng = static_cast<BrainTensorEngine*>(engine_ptr);
+    eng->threads = bte::resolve_thread_count(threads);
+    return eng->threads;
+}
+
+uint32_t bte_get_thread_count(void* engine_ptr)
+{
+    return static_cast<BrainTensorEngine*>(engine_ptr)->threads;
 }
 
 void bte_set_params(void* engine_ptr, const BrainTensorParams* params)

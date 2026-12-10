@@ -5,50 +5,84 @@
 // spec section it implements, and the JavaScript reference stepper in
 // ../../src/physics/tensor-field.js carries the same markers on the same steps.
 // Changing one without the other breaks `npm run test:golden`.
+//
+// [Phase D] The step is three parts: a serial prologue (per-step constants and
+// the axis tables), step_slab() over z-slabs on the slab pool
+// (thread_pool.h), and a serial epilogue (swap, frame += 1). A slab reads only
+// the previous field, the inputs and the prologue's constants, and writes only
+// its own planes of the next field, so the slabs need no reduction and the
+// result is bit-identical at any thread count. Anything added to step_slab()
+// must keep that true: no shared accumulator, no read of `out`, no state that
+// outlives the voxel. A global statistic is per-slab partials reduced in slab
+// order in the epilogue.
 
 #include "engine.h"
 #include "region.h"
 
-
-#if defined(BTE_PTHREADS) && BTE_PTHREADS
-#include <thread>
-#include <vector>
-#include <algorithm>
-#endif
-
 namespace bte {
 
-static void step_z_range(BrainTensorEngine& eng, uint32_t z0, uint32_t z1,
-                         const HypoxiaPhysics& hyp, const Neuromodulation& nm,
-                         float isotropicMix, float couplingMix, float criticality,
-                         float ambientWave, float phaseSpeed, float waveFreq,
-                         const float retentionScale[5],
-                         float* out, const float* data, const StencilRow& row)
+namespace {
+
+// The per-step constants every slab reads. Filled by the serial prologue;
+// read-only while the slabs run.
+struct StepFrame {
+    const float* data;   // eng.tensor — the field being stepped
+    float* out;          // eng.scratch — never aliases `data` (§6: never in place)
+    HypoxiaPhysics hyp;
+    Neuromodulation nm;
+    float isotropicMix;
+    float couplingMix;
+    float criticality;
+    float ambientWave;
+    float phaseSpeed;
+    float waveFreq;
+    float retentionScale[5];
+    float voxelStep;
+    bool hasFibers;
+    bool synaptiX;
+    int32_t frame;
+};
+
+// §6 for the planes z in [z0, z1), using one thread's scratch.
+void step_slab(const BrainTensorEngine& eng, const StepFrame& f,
+               uint32_t z0, uint32_t z1, const SlabScratch& s)
 {
     const BrainTensorParams& p = eng.params;
     const uint32_t dim = eng.voxelDim;
     const uint32_t dim2 = dim * dim;
-    const uint32_t total = eng.voxelCount;
-
-    const float voxelStep = (BRAIN_RANGE / static_cast<float>(dim)) * 0.9f;
-    const bool hasFibers = eng.fibers.size() >= static_cast<size_t>(total) * FIBER_STRIDE;
-    const bool synaptiX = p.synaptiXActive > 0.5f && eng.aiTensor.size() >= total;
-    const int32_t frame = static_cast<int32_t>(eng.frame);
+    const float* data = f.data;
+    float* out = f.out;
+    const HypoxiaPhysics& hyp = f.hyp;
+    const Neuromodulation& nm = f.nm;
+    const float isotropicMix = f.isotropicMix;
+    const float couplingMix = f.couplingMix;
+    const float criticality = f.criticality;
+    const float ambientWave = f.ambientWave;
+    const float phaseSpeed = f.phaseSpeed;
+    const float waveFreq = f.waveFreq;
+    const float* retentionScale = f.retentionScale;
+    const bool hasFibers = f.hasFibers;
+    const bool synaptiX = f.synaptiX;
+    const int32_t frame = f.frame;
     const AxisTables& axis = eng.axis;
+    const StencilRow& row = s.row;
+    const FiberRow& fiber = s.fiber;
 
     for (uint32_t z = z0; z < z1; ++z) {
-    const float wz = voxel_to_world(z, dim);
+    const float wz = axis.world[z];
     const float npz = clamp01((wz / BRAIN_RANGE) * 0.5f + 0.5f);
     for (uint32_t y = 0; y < dim; ++y) {
-    const float wy = voxel_to_world(y, dim);
+    const float wy = axis.world[y];
     const float npy = clamp01((wy / BRAIN_RANGE) * 0.5f + 0.5f);
 
     // §6.2 Clamped 6-neighbourhood, a whole row at a time (stencil.cpp).
     stencil_row(data, dim, y, z, row);
+    // §6.3/§6.4 Every tract sample of the row, read once (gather.cpp).
+    if (hasFibers) gather_fiber_row(eng, y, z, f.voxelStep, synaptiX && p.fiberCoupling > 0.0f, fiber);
 
     for (uint32_t x = 0; x < dim; ++x) {
         const uint32_t index = z * dim2 + y * dim + x;
-        const float wx = voxel_to_world(x, dim);
+        const float wx = axis.world[x];
         const float npx = clamp01((wx / BRAIN_RANGE) * 0.5f + 0.5f);
 
         float val = data[index];
@@ -84,7 +118,7 @@ static void step_z_range(BrainTensorEngine& eng, uint32_t z0, uint32_t z1,
                 if (weight < 0.01f) continue;
                 const float fx = eng.fibers[b + 0], fy = eng.fibers[b + 1], fz = eng.fibers[b + 2];
 
-                const float alongSample = eng.sample_directional(wx, wy, wz, fx, fy, fz, voxelStep);
+                const float alongSample = directional_mix(fiber.center[x], fiber.fwd[slot][x], fiber.bwd[slot][x]);
                 const float along = std::fabs(gnx * fx + gny * fy + gnz * fz);
                 directionalTransport += alongSample * weight * mixf(0.75f, 1.35f, along);
                 isotropicLeak -= std::fabs(gradX * fx + gradY * fy + gradZ * fz) * diffusion * weight * 0.08f;
@@ -110,18 +144,16 @@ static void step_z_range(BrainTensorEngine& eng, uint32_t z0, uint32_t z1,
                 const size_t b = fb + slot * 4u;
                 const float weight = eng.fibers[b + 3];
                 if (weight < 0.01f) continue;
-                const float fx = eng.fibers[b + 0], fy = eng.fibers[b + 1], fz = eng.fibers[b + 2];
-
-                const float ux = wx - fx * voxelStep, uy = wy - fy * voxelStep, uz = wz - fz * voxelStep;
-                const float dx = wx + fx * voxelStep, dy = wy + fy * voxelStep, dz = wz + fz * voxelStep;
-                const float upVal = eng.sample(eng.tensor, ux, uy, uz);
-                const float downVal = eng.sample(eng.tensor, dx, dy, dz);
+                // upVal/downVal are the §4.2 reads at w ∓ f·voxelStep — the
+                // same reads §6.3 took as its backward/forward taps (gather.cpp).
+                const float upVal = fiber.bwd[slot][x];
+                const float downVal = fiber.fwd[slot][x];
                 // Relaxation toward the lead sample, never injection: see §6.4.
                 const float lead = std::max(upVal, downVal);
                 val += std::max(0.0f, lead - val) * weight * p.fiberCoupling * 0.46f;
                 if (synaptiX) {
-                    const float aiUp = eng.sample(eng.aiTensor, ux, uy, uz);
-                    const float aiDown = eng.sample(eng.aiTensor, dx, dy, dz);
+                    const float aiUp = fiber.aiBwd[slot][x];
+                    const float aiDown = fiber.aiFwd[slot][x];
                     val += std::max(aiUp, aiDown) * weight * p.aiInfluence * p.fiberCoupling * 0.18f;
                 }
             }
@@ -247,37 +279,62 @@ static void step_z_range(BrainTensorEngine& eng, uint32_t z0, uint32_t z1,
     }
     }
     }
-
-
 }
+
+struct SlabJob {
+    const BrainTensorEngine* eng;
+    const StepFrame* frame;
+    uint32_t slabs;
+};
+
+// run_slabs() task: slab i takes planes [i·dim/n, (i+1)·dim/n) and scratch i.
+// A fixed partition: which thread computes a plane never depends on timing,
+// and each plane's voxels are computed exactly as the serial step computes
+// them. (Interleaving planes across threads, z ≡ i mod n, was measured too and
+// was within run-to-run noise of this; contiguous keeps a slab's stencil reads
+// local.)
+void run_slab(void* arg, uint32_t slab)
+{
+    const SlabJob& job = *static_cast<const SlabJob*>(arg);
+    const uint32_t dim = job.eng->voxelDim;
+    const uint32_t z0 = static_cast<uint32_t>(static_cast<uint64_t>(slab) * dim / job.slabs);
+    const uint32_t z1 = static_cast<uint32_t>(static_cast<uint64_t>(slab + 1u) * dim / job.slabs);
+    step_slab(*job.eng, *job.frame, z0, z1, job.eng->slab[slab]);
+}
+
+} // namespace
 
 void step(BrainTensorEngine& eng)
 {
     const BrainTensorParams& p = eng.params;
     const uint32_t dim = eng.voxelDim;
-    const float* data = eng.tensor.data();
-    float* out = eng.scratch.data();
+    const uint32_t total = eng.voxelCount;
 
-
-    const HypoxiaPhysics hyp = get_hypoxia_physics(p.hypoxiaStress, p.metabolicRate,
-                                                   p.mitochondrialFunction);
+    // ── Prologue (serial) ──
+    StepFrame f;
+    f.data = eng.tensor.data();
+    f.out = eng.scratch.data();
+    f.hyp = get_hypoxia_physics(p.hypoxiaStress, p.metabolicRate, p.mitochondrialFunction);
     // §3.4 Neuromodulation: global scales here, the per-lobe term per voxel.
-    const Neuromodulation nm = get_neuromodulation(p.decayRate, p.diffusionRate);
-    const float isotropicMix = spread(0.7f, nm.diffusionScale);
-    const float couplingMix = std::min(spread(clampf(0.45f + p.fiberCoupling * 0.35f, 0.0f, 0.92f),
-                                              nm.diffusionScale), 0.92f);
-    const float criticality = avalanche_criticality(p.cognitiveLoad, p.stress, p.fluidActive);
+    f.nm = get_neuromodulation(p.decayRate, p.diffusionRate);
+    f.isotropicMix = spread(0.7f, f.nm.diffusionScale);
+    f.couplingMix = std::min(spread(clampf(0.45f + p.fiberCoupling * 0.35f, 0.0f, 0.92f),
+                                    f.nm.diffusionScale), 0.92f);
+    f.criticality = avalanche_criticality(p.cognitiveLoad, p.stress, p.fluidActive);
     // §6.11 Ambient drive — the low-amplitude heartbeat between stimuli.
-    const float ambientWave = std::sin(p.time * p.frequency) * 0.5f + 0.5f;
+    f.ambientWave = std::sin(p.time * p.frequency) * 0.5f + 0.5f;
     // §6.6 constants.
-    const float phaseSpeed = 4.0f;
-    const float waveFreq = 6.2832f;
+    f.phaseSpeed = 4.0f;
+    f.waveFreq = 6.2832f;
+    f.voxelStep = (BRAIN_RANGE / static_cast<float>(dim)) * 0.9f;
+    f.hasFibers = eng.fibers.size() >= static_cast<size_t>(total) * FIBER_STRIDE;
+    f.synaptiX = p.synaptiXActive > 0.5f && eng.aiTensor.size() >= total;
+    f.frame = static_cast<int32_t>(eng.frame);
 
     // ── Per-step hoists (engine.h AxisTables). Same expressions, same inputs. ──
     // §3.4 The regional retention term depends on the zone alone: 5 exp2 calls
     // per step rather than one per voxel.
-    float retentionScale[5];
-    for (uint32_t zone = 0; zone < 5u; ++zone) retentionScale[zone] = retention_loss_scale(zone, p.retentionBias);
+    for (uint32_t zone = 0; zone < 5u; ++zone) f.retentionScale[zone] = retention_loss_scale(zone, p.retentionBias);
 
     const AxisTables& axis = eng.axis;
     const float fluidTs = p.time * 2.0f;
@@ -285,7 +342,7 @@ void step(BrainTensorEngine& eng)
         const float w = voxel_to_world(i, dim);
         const float np = clamp01((w / BRAIN_RANGE) * 0.5f + 0.5f);
         // §6.6 The no-tract wave reads npy only.
-        axis.waveY[i] = std::sin(np * waveFreq - p.time * phaseSpeed) * 0.5f + 0.5f;
+        axis.waveY[i] = std::sin(np * f.waveFreq - p.time * f.phaseSpeed) * 0.5f + 0.5f;
         // §6.8 Each velocity component is a product of single-axis factors.
         if (p.fluidActive > 0.0f) {
             axis.fluidSinY3[i] = std::sin(w * 3.0f + fluidTs);
@@ -297,30 +354,16 @@ void step(BrainTensorEngine& eng)
         }
     }
 
-
-#if defined(BTE_PTHREADS) && BTE_PTHREADS
-    const unsigned nthreads = std::min(dim, 4u);
-    std::vector<std::thread> workers;
-
-    if (eng.rowStorage.size() < static_cast<size_t>(8) * dim * nthreads) {
-        eng.rowStorage.resize(static_cast<size_t>(8) * dim * nthreads, 0.0f);
+    // ── Slabs (parallel) ──
+    const uint32_t slabs = std::max(1u, std::min(eng.threads, dim));
+    if (slabs == 1u) {
+        step_slab(eng, f, 0u, dim, eng.slab[0]);
+    } else {
+        SlabJob job{&eng, &f, slabs};
+        run_slabs(slabs, &run_slab, &job);
     }
 
-    for (unsigned t = 0; t < nthreads; ++t) {
-        uint32_t z0 = t * dim / nthreads;
-        uint32_t z1 = (t + 1) * dim / nthreads;
-        if (t == nthreads - 1) z1 = dim;
-
-        workers.emplace_back([&eng, z0, z1, hyp, nm, isotropicMix, couplingMix, criticality, ambientWave, phaseSpeed, waveFreq, &retentionScale, out, data, t, dim]() {
-            float* r = eng.rowStorage.data() + t * 8 * dim;
-            StencilRow local_row{r, r + dim, r + 2u * dim, r + 3u * dim, r + 4u * dim, r + 5u * dim, r + 6u * dim, r + 7u * dim};
-            step_z_range(eng, z0, z1, hyp, nm, isotropicMix, couplingMix, criticality, ambientWave, phaseSpeed, waveFreq, retentionScale, out, data, local_row);
-        });
-    }
-    for (auto& worker : workers) worker.join();
-#else
-    step_z_range(eng, 0, dim, hyp, nm, isotropicMix, couplingMix, criticality, ambientWave, phaseSpeed, waveFreq, retentionScale, out, data, eng.row);
-#endif
+    // ── Epilogue (serial) ──
     std::swap(eng.tensor, eng.scratch);
     eng.frame += 1u;
 }

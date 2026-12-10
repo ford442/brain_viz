@@ -19,12 +19,15 @@
 //     for the rest of the session. Views are taken fresh from the module's
 //     current heap on each use; see `_heap()`.
 //
-// Usage (hybrid mode):
+// Usage: the renderer does not use this class directly any more. It drives a
+// WasmEngineProxy (src/wasm-engine-proxy.js), which runs this class inside a
+// dedicated module Worker (src/wasm-engine-worker.js) so a 35–98 ms step never
+// blocks the render loop. Inside the worker, or in a test, it is used as:
 //   const engine = new WasmTensorEngine(DEFAULT_VOXEL_DIM);
 //   await engine.init();
 //   engine.setFiberAffinities(geometry.getFiberAffinityData());
 //   engine.update(time, params);
-//   renderer.setVoxelData(engine.getTensorData());
+//   const field = engine.getTensorData();
 //
 // If the module is unavailable (build not run, unsupported environment) init()
 // resolves false, `unavailableReason` says why, and callers stay on the WebGPU
@@ -168,6 +171,87 @@ async function importModuleFactory(urls) {
     );
 }
 
+/**
+ * The stimulus block the renderer keeps (`renderer.stimulus`). It travels
+ * separately from the slider params because it is renderer state.
+ * @typedef {{pos?: number[], active?: number, radius?: number, erase?: boolean,
+ *            electricalActive?: number, mercuryActive?: number}} TensorStimulus
+ */
+
+/**
+ * Write a full `TensorParams` image — the byte layout of COMPUTE_UNIFORM_LAYOUT,
+ * the same image the WebGPU compute shader receives — into `view`.
+ *
+ * Pure, so the main-thread proxy (src/wasm-engine-proxy.js) and the in-worker
+ * engine build the parameters in one place. A parameter the renderer sets but
+ * this function does not name is a bug in *this* list — the spec's §6.14 is
+ * the place that records a field as deliberately unread.
+ *
+ * @param {DataView} view  COMPUTE_UNIFORM_BYTE_SIZE bytes; zeroed first
+ * @param {number} voxelDim
+ * @param {number} time
+ * @param {Object<string, any>} params  the renderer's params object
+ * @param {TensorStimulus | null} [stimulus]
+ */
+export function writeTensorParams(view, voxelDim, time, params, stimulus = null) {
+    /** @param {string} name @param {number} value */
+    const f = (name, value) => view.setFloat32(cOff(name), Number.isFinite(value) ? value : 0, true);
+
+    // Zero first: an unwritten field must read as 0, not as whatever the
+    // previous frame or another allocation left there.
+    new Uint8Array(view.buffer, view.byteOffset, COMPUTE_UNIFORM_BYTE_SIZE).fill(0);
+
+    view.setFloat32(cOff('time'), time, true);
+    view.setUint32(cOff('voxelDim'), voxelDim, true);
+    f('frequency', params.frequency ?? 2.0);
+    f('amplitude', params.amplitude ?? 0.5);
+    f('spikeThreshold', params.spikeThreshold ?? 0.6);
+    f('smoothing', params.smoothing ?? 0.9);
+    f('style', params.style ?? 0.0);
+
+    const pos = stimulus?.pos ?? [0, 0, 0];
+    view.setFloat32(cOff('stimulusPos') + 0, pos[0] ?? 0, true);
+    view.setFloat32(cOff('stimulusPos') + 4, pos[1] ?? 0, true);
+    view.setFloat32(cOff('stimulusPos') + 8, pos[2] ?? 0, true);
+    f('stimulusActive', stimulus?.active ?? 0.0);
+    f('stimulusRadius', stimulus?.radius ?? 0.0);
+    f('stimulusErase', stimulus?.erase ? 1.0 : 0.0);
+
+    f('hypoxiaStress', params.hypoxiaStress ?? 0.0);
+    f('metabolicRate', params.metabolicRate ?? 1.0);
+    f('mitochondrialFunction', params.mitochondrialFunction ?? 1.0);
+    f('fluidActive', params.fluidActive ?? 0.0);
+    f('electricalActive', stimulus?.electricalActive ?? 0.0);
+    f('mercuryActive', stimulus?.mercuryActive ?? 0.0);
+    f('cognitiveLoad', params.cognitiveLoad ?? 0.0);
+    f('stress', params.stress ?? 0.0);
+    f('heavyMetal', params.heavyMetal ?? 0.0);
+
+    // SynaptiX coupling is visual-only on the WebGPU path too — see the
+    // matching note in brain-renderer/uniforms.js.
+    f('aiInfluence', 0.0);
+    f('resonanceThreshold', params.resonanceThreshold ?? 0.2);
+    f('synaptiXActive', 0.0);
+    f('fiberCoupling', params.fiberCoupling ?? 0.5);
+
+    // §3.4 neuromodulation — read by the engine since the spec gave it a meaning.
+    f('decayRate', params.decayRate ?? 0.96);
+    f('diffusionRate', params.diffusionRate ?? 0.1);
+    f('pulseSaturation', params.pulseSaturation ?? 1.0);
+    f('trailLength', params.trailLength ?? 1.0);
+    view.setFloat32(cOff('retentionBias') + 0, params.retentionBiasX ?? 0.5, true);
+    view.setFloat32(cOff('retentionBias') + 4, params.retentionBiasY ?? 0.0, true);
+    view.setFloat32(cOff('retentionBias') + 8, params.retentionBiasZ ?? 0.2, true);
+    view.setFloat32(cOff('retentionBias') + 12, params.retentionBiasW ?? 0.2, true);
+
+    view.setFloat32(cOff('lesionCenter') + 0, params.lesionCenterX ?? 0, true);
+    view.setFloat32(cOff('lesionCenter') + 4, params.lesionCenterY ?? 0, true);
+    view.setFloat32(cOff('lesionCenter') + 8, params.lesionCenterZ ?? 0, true);
+    f('lesionActive', params.lesionActive ?? 0.0);
+    f('lesionRadius', params.lesionRadius ?? 0.0);
+    f('decimation', params.decimation ?? 0.0);
+}
+
 export class WasmTensorEngine {
     constructor(voxelDim = DEFAULT_VOXEL_DIM) {
         assertVoxelDim(voxelDim, 'WasmTensorEngine');
@@ -185,6 +269,8 @@ export class WasmTensorEngine {
         this.unavailableReason = null;
         /** @type {{simd128: boolean, pthreads: boolean}|null} from bte_build_features() */
         this.buildFeatures = null;
+        /** Threads bte_update() steps with (1 on a build without pthreads). */
+        this.threadCount = 1;
 
         this._bte = {};
     }
@@ -225,6 +311,13 @@ export class WasmTensorEngine {
                 setTensorData: cwrap('bte_set_tensor_data', null, ['number', 'number', 'number']),
                 reset: cwrap('bte_reset', null, ['number']),
                 benchmark: cwrap('bte_benchmark', 'number', ['number', 'number', 'number']),
+                // Absent from builds that predate Phase D; such a build is serial.
+                setThreadCount: typeof this._module._bte_set_thread_count === 'function'
+                    ? cwrap('bte_set_thread_count', 'number', ['number', 'number'])
+                    : null,
+                getThreadCount: typeof this._module._bte_get_thread_count === 'function'
+                    ? cwrap('bte_get_thread_count', 'number', ['number'])
+                    : null,
             };
 
             // ABI guard: a .wasm built before a layout change would read every
@@ -263,10 +356,12 @@ export class WasmTensorEngine {
                 this.buildFeatures = { simd128: (bits & 0x1) !== 0, pthreads: (bits & 0x2) !== 0 };
             }
 
+            this.threadCount = this._bte.getThreadCount ? (this._bte.getThreadCount(this._handle) >>> 0) : 1;
+
             this.available = true;
             this.unavailableReason = null;
             console.log('[WasmTensorEngine] Initialised — voxelDim:', this.voxelDim, 'from', url,
-                this.buildFeatures ?? '(pre-feature-flag build)');
+                this.buildFeatures ?? '(pre-feature-flag build)', 'threads:', this.threadCount);
             return true;
         } catch (err) {
             this.unavailableReason = /** @type {Error} */ (err).message;
@@ -304,88 +399,75 @@ export class WasmTensorEngine {
      * Write a full `TensorParams` block into the engine.
      *
      * Field names and offsets come from the shared layout, so this is the same
-     * byte image the WebGPU compute shader receives. A parameter the renderer
-     * sets but this method does not name is a bug in *this* list — the spec's
-     * §6.14 is the place that records a field as deliberately unread.
+     * byte image the WebGPU compute shader receives (see writeTensorParams).
      *
      * @param {number} time
      * @param {Object<string, any>} params  the renderer's params object
-     * @param {{pos: number[], active: number, radius: number, erase: boolean,
-     *          electricalActive: number, mercuryActive: number} | null} [stimulus]
+     * @param {TensorStimulus | null} [stimulus]
      */
     setParams(time, params, stimulus = null) {
         if (!this.available) return;
-        const { view } = this._heap();
-        const base = this._paramsPtr;
-        const f = (name, value) => view.setFloat32(base + cOff(name), Number.isFinite(value) ? value : 0, true);
-
-        // Zero first: an unwritten field must read as 0, not as whatever the
-        // previous frame or another allocation left in the heap.
-        new Uint8Array(this._module.HEAPF32.buffer, base, COMPUTE_UNIFORM_BYTE_SIZE).fill(0);
-
-        view.setFloat32(base + cOff('time'), time, true);
-        view.setUint32(base + cOff('voxelDim'), this.voxelDim, true);
-        f('frequency', params.frequency ?? 2.0);
-        f('amplitude', params.amplitude ?? 0.5);
-        f('spikeThreshold', params.spikeThreshold ?? 0.6);
-        f('smoothing', params.smoothing ?? 0.9);
-        f('style', params.style ?? 0.0);
-
-        const pos = stimulus?.pos ?? [0, 0, 0];
-        view.setFloat32(base + cOff('stimulusPos') + 0, pos[0] ?? 0, true);
-        view.setFloat32(base + cOff('stimulusPos') + 4, pos[1] ?? 0, true);
-        view.setFloat32(base + cOff('stimulusPos') + 8, pos[2] ?? 0, true);
-        f('stimulusActive', stimulus?.active ?? 0.0);
-        f('stimulusRadius', stimulus?.radius ?? 0.0);
-        f('stimulusErase', stimulus?.erase ? 1.0 : 0.0);
-
-        f('hypoxiaStress', params.hypoxiaStress ?? 0.0);
-        f('metabolicRate', params.metabolicRate ?? 1.0);
-        f('mitochondrialFunction', params.mitochondrialFunction ?? 1.0);
-        f('fluidActive', params.fluidActive ?? 0.0);
-        f('electricalActive', stimulus?.electricalActive ?? 0.0);
-        f('mercuryActive', stimulus?.mercuryActive ?? 0.0);
-        f('cognitiveLoad', params.cognitiveLoad ?? 0.0);
-        f('stress', params.stress ?? 0.0);
-        f('heavyMetal', params.heavyMetal ?? 0.0);
-
-        // SynaptiX coupling is visual-only on the WebGPU path too — see the
-        // matching note in brain-renderer/uniforms.js.
-        f('aiInfluence', 0.0);
-        f('resonanceThreshold', params.resonanceThreshold ?? 0.2);
-        f('synaptiXActive', 0.0);
-        f('fiberCoupling', params.fiberCoupling ?? 0.5);
-
-        // §3.4 neuromodulation — read by the engine since the spec gave it a meaning.
-        f('decayRate', params.decayRate ?? 0.96);
-        f('diffusionRate', params.diffusionRate ?? 0.1);
-        f('pulseSaturation', params.pulseSaturation ?? 1.0);
-        f('trailLength', params.trailLength ?? 1.0);
-        view.setFloat32(base + cOff('retentionBias') + 0, params.retentionBiasX ?? 0.5, true);
-        view.setFloat32(base + cOff('retentionBias') + 4, params.retentionBiasY ?? 0.0, true);
-        view.setFloat32(base + cOff('retentionBias') + 8, params.retentionBiasZ ?? 0.2, true);
-        view.setFloat32(base + cOff('retentionBias') + 12, params.retentionBiasW ?? 0.2, true);
-
-        view.setFloat32(base + cOff('lesionCenter') + 0, params.lesionCenterX ?? 0, true);
-        view.setFloat32(base + cOff('lesionCenter') + 4, params.lesionCenterY ?? 0, true);
-        view.setFloat32(base + cOff('lesionCenter') + 8, params.lesionCenterZ ?? 0, true);
-        f('lesionActive', params.lesionActive ?? 0.0);
-        f('lesionRadius', params.lesionRadius ?? 0.0);
-        f('decimation', params.decimation ?? 0.0);
-
+        writeTensorParams(new DataView(this._module.HEAPF32.buffer, this._paramsPtr, COMPUTE_UNIFORM_BYTE_SIZE),
+            this.voxelDim, time, params, stimulus);
         this._bte.setParams(this._handle, this._paramsPtr);
+    }
+
+    /**
+     * Load a `TensorParams` byte image built by writeTensorParams() — the
+     * worker path, where the image is built on the main thread at update()
+     * time and posted across.
+     * @param {Uint8Array} image  COMPUTE_UNIFORM_BYTE_SIZE bytes
+     */
+    setParamsImage(image) {
+        if (!this.available) return;
+        if (image.byteLength !== COMPUTE_UNIFORM_BYTE_SIZE) {
+            throw new Error(`TensorParams image is ${image.byteLength} bytes, expected ${COMPUTE_UNIFORM_BYTE_SIZE}`);
+        }
+        new Uint8Array(this._module.HEAPF32.buffer, this._paramsPtr, COMPUTE_UNIFORM_BYTE_SIZE).set(image);
+        // voxelDim is the engine's, whatever the image says (bte_set_params enforces it too).
+        this._bte.setParams(this._handle, this._paramsPtr);
+    }
+
+    /** Advance one step with the parameters already set. */
+    step() {
+        if (!this.available) return;
+        this._bte.update(this._handle);
+    }
+
+    /**
+     * Copy the current field into `out` (at least voxelCount floats) — the
+     * worker's handoff, which must not hand out a view of the WASM heap.
+     * @param {Float32Array} out
+     */
+    copyTensorInto(out) {
+        if (!this.available) return;
+        this._bte.getTensorData(this._handle, this._outPtr, this.voxelCount);
+        out.set(new Float32Array(this._module.HEAPF32.buffer, this._outPtr, this.voxelCount));
+    }
+
+    /**
+     * Threads bte_update() steps with: 0 = auto (min(hardwareConcurrency − 1,
+     * 4)), else clamped to [1, 4]; always 1 on a build without pthreads.
+     * The field is bit-identical at every count (wasm/src/thread_pool.h).
+     * @param {number} threads
+     * @returns {number} the count in effect
+     */
+    setThreadCount(threads) {
+        if (!this.available || !this._bte.setThreadCount) return this.threadCount;
+        this.threadCount = this._bte.setThreadCount(this._handle, Math.max(0, threads | 0)) >>> 0;
+        return this.threadCount;
     }
 
     /**
      * Advance the simulation by one step.
      * @param {number} time
      * @param {Object<string, any>} params
-     * @param {Object} [stimulus] the renderer's stimulus block
+     * @param {TensorStimulus | null} [stimulus] the renderer's stimulus block
      */
     update(time, params, stimulus = null) {
         if (!this.available) return;
         this.setParams(time, params, stimulus);
-        this._bte.update(this._handle);
+        this.step();
     }
 
     /**

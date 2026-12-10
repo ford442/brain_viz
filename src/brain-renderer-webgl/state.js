@@ -160,7 +160,7 @@ export function applyStateMethods(Klass) {
         },
 
         // No WASM engine on this backend; the benchmark button reports nothing.
-        runWasmBenchmark() {
+        async runWasmBenchmark() {
             return null;
         },
     }));

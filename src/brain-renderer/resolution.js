@@ -23,7 +23,7 @@ import {
     resampleField,
     voxelCountFor,
 } from '../voxel-dim.js';
-import { WasmTensorEngine } from '../wasm-engine.js';
+import { WasmEngineProxy } from '../wasm-engine-proxy.js';
 
 /**
  * Throws if `dim` needs more than the device was provisioned for. This should
@@ -124,14 +124,15 @@ export function applyResolutionMethods(Target) {
         this.device.queue.writeBuffer(this.aiTensorBuffer, 0, this._lastAITensor);
 
         // The WASM engine allocates its grid in bte_create(dim), so it has to be
-        // replaced rather than reconfigured. Re-init is async; the renderer
+        // replaced rather than reconfigured (dispose() terminates the old
+        // engine's worker). Re-init is async; the renderer
         // stays on the WebGPU compute path until it completes, which is the
         // same fallback enableWasmMode() already uses.
         if (this.wasmEngine) {
             const wantWasm = this.wasmMode;
             this.wasmMode = false;
             this.wasmEngine.dispose?.();
-            this.wasmEngine = new WasmTensorEngine(dim);
+            this.wasmEngine = new WasmEngineProxy(dim);
             if (wantWasm) {
                 this.enableWasmMode().catch((err) => {
                     console.warn('[Field Resolution] WASM re-init after setVoxelDim failed:', err);

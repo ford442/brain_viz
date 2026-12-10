@@ -143,10 +143,14 @@ fallback no longer has physics of its own — it calls the reference stepper.
    and all flags (host golden, em++, clangd) live once in
    `scripts/wasm_flags.sh`. `-msimd128` is already on and the §6.2 stencil
    (`wasm/src/stencil.cpp`) is explicit SIMD, bit-identical to its scalar
-   fallback — keep it that way (no `-mrelaxed-simd`, `pmax` not `max`). 64³ is
-   still ~85–98 ms/step; the levers are threads and SIMD gathers
-   (`docs/wasm-engine.md` → *Performance*). Pthreads stay off until production
-   is cross-origin isolated; the loader refuses a pthreads build otherwise.
+   fallback — keep it that way (no `-mrelaxed-simd`, `pmax` not `max`); so are
+   the §6.3/§6.4 fiber gathers (`wasm/src/gather.cpp`). The engine runs in a
+   Worker behind `WasmEngineProxy` (one frame behind; `docs/wasm-engine.md`),
+   and `step()` tiles z-slabs over a fixed thread pool: bit-identical at every
+   thread count, which `npm run test:golden` checks by hash at 1–4 threads. A
+   new cross-voxel statistic must reduce per-slab partials in slab order.
+   Pthreads stay off until `npm run verify:isolation` passes on production
+   (`deploy/nginx-isolation.conf`); the loader refuses a pthreads build otherwise.
 
 ### 3b. One Renderer Facade, Two Backends
 **The Issue:** `BrainRenderer` (WebGPU) and `BrainRendererWebGL` each assemble

@@ -26,6 +26,13 @@ export default defineConfig(({ command }) => ({
   // [Phase 1 WASM] Ensure the Emscripten-generated WASM glue JS in public/wasm/
   // is served as-is and not processed by Vite's optimizer.
   assetsInclude: ['**/*.wasm'],
+  // [Phase D] The WASM engine runs in a module worker
+  // (src/wasm-engine-worker.js) that import()s the Emscripten glue at runtime.
+  // Vite's default worker format is 'iife', a classic script, which cannot
+  // rely on dynamic import(); build workers as ES modules instead.
+  worker: {
+    format: 'es'
+  },
   build: {
     // Do not inline WASM binaries — they are loaded at runtime by the Emscripten glue.
     assetsInlineLimit: 0

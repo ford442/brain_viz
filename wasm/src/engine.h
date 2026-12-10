@@ -8,7 +8,9 @@
 //   field_math.h   §1 constants, §2 helpers, §4.1, §8.1 hash
 //   region.h       §3 region / hypoxia / criticality / neuromodulation
 //   stencil.cpp    §6.2 neighbourhood — the explicit-SIMD kernel
-//   step.cpp       §6 the step
+//   gather.cpp     §6.3/§6.4 fiber-tract samples — the explicit-SIMD gathers
+//   step.cpp       §6 the step, as z-slabs
+//   thread_pool.*  Phase D: the fixed pool the slabs run on
 //   stimulus.cpp   §6.9 one-shot stimulus (bte_inject_stimulus)
 //   affinity.cpp   §7 fiber affinities
 // The golden fixture (npm run test:golden) is the acceptance test for every
@@ -17,6 +19,7 @@
 
 #include "../brain_tensor_engine.h"
 #include "field_math.h"
+#include "thread_pool.h"
 
 #include <algorithm>
 #include <vector>
@@ -37,6 +40,30 @@ struct StencilRow {
 };
 constexpr uint32_t kStencilRowFields = 8u;
 
+// §6.3/§6.4 Per-row fiber-tract samples, one float per x. Filled by
+// gather_fiber_row(), consumed by the step. §6.4's up/down samples are §6.3's
+// backward/forward ones — the same §4.2 read at the same `w ∓ f·voxelStep` of
+// the same field — so they are taken once here and read by both stages, which
+// removes two of the five nearest-voxel reads per active slot without moving a
+// bit of the result.
+struct FiberRow {
+    float* center;              // §4.3 sample(tensor, w) — slot-independent
+    float* fwd[FIBER_SLOTS];    // sample(tensor, w + f·step): §6.3 forward, §6.4 downVal
+    float* bwd[FIBER_SLOTS];    // sample(tensor, w − f·step): §6.3 backward, §6.4 upVal
+    float* aiFwd[FIBER_SLOTS];  // the same two points on aiTensor (§6.4 SynaptiX)
+    float* aiBwd[FIBER_SLOTS];
+};
+constexpr uint32_t kFiberRowFields = 1u + 4u * FIBER_SLOTS;
+
+// Everything one slab writes besides its slice of the output: each thread owns
+// one, so slabs share no scratch. (The old single `row` was shared, which is
+// why a threaded step could not simply call the serial one on a z-range.)
+struct SlabScratch {
+    StencilRow row;
+    FiberRow fiber;
+};
+constexpr uint32_t kSlabScratchFields = kStencilRowFields + kFiberRowFields;
+
 // Per-step tables of terms that depend on one axis only, filled once per step
 // by step.cpp instead of once per voxel. Each entry is the exact expression the
 // per-voxel code evaluated, on the exact same inputs, so hoisting it changes no
@@ -50,8 +77,9 @@ struct AxisTables {
     float* fluidCosX3;   //      cos(wx * 3 - ts)
     float* fluidSinX2;   //      sin(wx * 2 + ts)
     float* waveY;        // §6.6 the no-tract traveling wave, a function of y alone
+    float* world;        // §4.1 voxel_to_world(i, dim) — fixed per engine, filled at create
 };
-constexpr uint32_t kAxisTableFields = 7u;
+constexpr uint32_t kAxisTableFields = 8u;
 
 struct BrainTensorEngine {
     uint32_t voxelDim;
@@ -62,10 +90,13 @@ struct BrainTensorEngine {
     std::vector<float> scratch;   // destination (never aliases `tensor`)
     std::vector<float> fibers;    // voxelCount * FIBER_STRIDE, empty = isotropic
     std::vector<float> aiTensor;  // voxelCount, empty = no SynaptiX partner
-    std::vector<float> rowStorage; // kStencilRowFields * voxelDim, backs `row`
-    StencilRow row;
+    // kSlabScratchFields * voxelDim per slab thread, backs `slab`. Sized for
+    // kMaxSlabThreads at create and never resized: `slab` points into it.
+    std::vector<float> slabStorage;
+    SlabScratch slab[kMaxSlabThreads];
     std::vector<float> axisStorage; // kAxisTableFields * voxelDim, backs `axis`
     AxisTables axis;
+    uint32_t threads;  // threads a step uses (resolve_thread_count; bte_set_thread_count)
 
     explicit BrainTensorEngine(uint32_t dim);
 
@@ -74,17 +105,26 @@ struct BrainTensorEngine {
         return z * voxelDim * voxelDim + y * voxelDim + x;
     }
 
-    // §4.2 Nearest-voxel world-space sample; outside the cube reads as 0.
-    inline float sample(const std::vector<float>& f, float wx, float wy, float wz) const
+    // §4.2 The voxel a world-space point reads, or kOutside beyond the cube.
+    // gather.cpp's SIMD quad is this function, lane for lane.
+    static constexpr uint32_t kOutside = 0xffffffffu;
+    inline uint32_t sample_index(float wx, float wy, float wz) const
     {
         const float nx = (wx / BRAIN_RANGE) * 0.5f + 0.5f;
         const float ny = (wy / BRAIN_RANGE) * 0.5f + 0.5f;
         const float nz = (wz / BRAIN_RANGE) * 0.5f + 0.5f;
-        if (nx < 0.0f || ny < 0.0f || nz < 0.0f || nx > 1.0f || ny > 1.0f || nz > 1.0f) return 0.0f;
+        if (nx < 0.0f || ny < 0.0f || nz < 0.0f || nx > 1.0f || ny > 1.0f || nz > 1.0f) return kOutside;
         const uint32_t x = std::min(voxelDim - 1u, static_cast<uint32_t>(nx * static_cast<float>(voxelDim)));
         const uint32_t y = std::min(voxelDim - 1u, static_cast<uint32_t>(ny * static_cast<float>(voxelDim)));
         const uint32_t z = std::min(voxelDim - 1u, static_cast<uint32_t>(nz * static_cast<float>(voxelDim)));
-        return f[idx(x, y, z)];
+        return idx(x, y, z);
+    }
+
+    // §4.2 Nearest-voxel world-space sample; outside the cube reads as 0.
+    inline float sample(const std::vector<float>& f, float wx, float wy, float wz) const
+    {
+        const uint32_t i = sample_index(wx, wy, wz);
+        return i == kOutside ? 0.0f : f[i];
     }
 
     // §4.4 Trilinear world-space sample — fluid advection only. See spec §8.3:
@@ -109,16 +149,6 @@ struct BrainTensorEngine {
         const float x11 = mixf(f[idx(x0, y1, z1)], f[idx(x1, y1, z1)], tx);
         return mixf(mixf(x00, x10, ty), mixf(x01, x11, ty), tz);
     }
-
-    // §4.3 sampleDirectionalActivity() — biased 3-tap read along a unit `axis`.
-    inline float sample_directional(float wx, float wy, float wz,
-                                    float nx, float ny, float nz, float step) const
-    {
-        const float center = sample(tensor, wx, wy, wz);
-        const float forward = sample(tensor, wx + nx * step, wy + ny * step, wz + nz * step);
-        const float backward = sample(tensor, wx - nx * step, wy - ny * step, wz - nz * step);
-        return center * 0.34f + std::max(forward, backward) * 0.46f + std::min(forward, backward) * 0.20f;
-    }
 };
 
 // §6.2 Fill `out` for the row (y, z) of `data` (dim³ floats). SIMD under
@@ -127,7 +157,26 @@ struct BrainTensorEngine {
 // the SIMD build.
 void stencil_row(const float* data, uint32_t dim, uint32_t y, uint32_t z, const StencilRow& out);
 
-// §6 Advance the field one step.
+// §4.3 sampleDirectionalActivity() — the biased 3-tap read along a fiber, from
+// samples already taken (gather_fiber_row): `center` at w, `forward` at
+// w + f·step and `backward` at w − f·step. The tap order and weights are the
+// spec's; the samples' provenance does not change a bit of the result.
+inline float directional_mix(float center, float forward, float backward)
+{
+    return center * 0.34f + std::max(forward, backward) * 0.46f + std::min(forward, backward) * 0.20f;
+}
+
+// §6.3/§6.4 Fill `out` with the fiber-tract samples of row (y, z) of
+// eng.tensor (and of eng.aiTensor when `withAi`). Explicit SIMD under
+// __wasm_simd128__, scalar otherwise, bit-identical (see gather.cpp). Requires
+// fibers (eng.fibers sized voxelCount * FIBER_STRIDE). Entries for a slot whose
+// weight is < 0.01 may be left unwritten: the step never reads them.
+void gather_fiber_row(const BrainTensorEngine& eng, uint32_t y, uint32_t z,
+                      float voxelStep, bool withAi, const FiberRow& out);
+
+// §6 Advance the field one step: the per-step prologue, then the voxels as
+// min(eng.threads, voxelDim) z-slabs on the slab pool, then the serial
+// epilogue (swap, frame += 1). Bit-identical at every thread count.
 void step(BrainTensorEngine& eng);
 
 // §6.9 One-shot Gaussian stimulus applied to the current field.

@@ -63,15 +63,23 @@ export function applyRenderLoopMethods(Target) {
         if (!this.tensorPlaybackMode) {
     if (this.wasmMode && this.wasmEngine.available) {
         // [Phase 1 WASM] Hybrid path: C++ engine runs simulation on CPU,
-        // result is uploaded to the WebGPU storage buffer each frame.
+        // result is uploaded to the WebGPU storage buffer.
         // The stimulus block travels separately because it is renderer state,
         // not a slider value; the bridge writes both into one TensorParams
         // image laid out by COMPUTE_UNIFORM_OFFSETS.
+        // [Phase D] The engine steps in a Worker: update() only requests a
+        // step, and getTensorData() returns a step that completed since the
+        // last frame, or null (the buffer keeps the previous field). So the
+        // field is one frame behind the params, and a 64³ step that takes
+        // longer than a frame costs field updates, not render frames
+        // (docs/wasm-engine.md → Off the main thread).
         this.wasmEngine.update(this.time, this.params, this.stimulus);
         const tensorData = this.wasmEngine.getTensorData();
         if (tensorData) {
             this._lastHumanTensor.set(tensorData);
-            this.device.queue.writeBuffer(this.tensorBuffer, 0, tensorData);
+            // Upload the renderer's own copy: on an isolated page tensorData
+            // is a view of the engine's SharedArrayBuffer, valid only now.
+            this.device.queue.writeBuffer(this.tensorBuffer, 0, this._lastHumanTensor);
         }
     } else {
         // Default path: WebGPU compute shader handles tensor physics on GPU.
