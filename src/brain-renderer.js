@@ -15,6 +15,7 @@ import { applyClipmapMethods } from './brain-renderer/clipmap.js';
 import { applyCameraFramingMethods } from './camera-framing.js';
 import { DEFAULT_VOXEL_DIM, voxelCountFor } from './voxel-dim.js';
 import { createDefaultRendererParams } from './renderer-params.js';
+import { pendingCapabilities } from './renderer-capabilities.js';
 
 /**
  * WebGPU renderer. Implements the shared `BrainRendererFacade` documented in
@@ -45,6 +46,19 @@ export class BrainRenderer {
         // renderer has released its GPU objects (see main-routine-engine.js).
         this.onDeviceLost = null;
         this.lastGPUError = null;
+        // [Capabilities] What this device can run (src/renderer-capabilities.js).
+        // Conservative until initialize() negotiates the device; frozen, and
+        // replaced rather than mutated.
+        this.capabilities = pendingCapabilities('webgpu');
+        // [Async Pipelines] Formats the scene and the swap chain render to
+        // (equal; rgba16float while HDR output is on — setHdrOutput()).
+        /** @type {GPUTextureFormat|null} */
+        this.sceneFormat = null;
+        /** @type {GPUTextureFormat|null} */
+        this.canvasFormat = null;
+        this.hdrOutput = false;
+        /** @type {import('./brain-renderer/shader-diagnostics.js').ShaderDiagnostic[]} */
+        this.shaderDiagnostics = [];
 
         // Pipelines
         this.pipeline = null;      // Solid Mesh

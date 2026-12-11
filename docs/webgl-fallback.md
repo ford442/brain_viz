@@ -103,16 +103,73 @@ only one backend, and say why the other doesn't need it.
 | 5 visualization styles (Organic/Cyber/Connectome/Heatmap/SynaptiX) | Full WGSL pipelines | Supported, simplified shading | — |
 | Post-processing (aberration, grain, DoF, fog) | Dedicated post pipeline | Not implemented | — |
 | Camera controls, TMS/lesion/stimulus injection, pathways, immune particles | Full | Full (same facade methods, see above) | — |
-| Device-loss recovery (`dispose()`, `reinitialize()`, `handleDeviceLost()`, `reconfigure()`) | Yes (GPU device loss is a real WebGPU event) | Not applicable — no equivalent context-loss model | — |
+| Capabilities (`renderer.capabilities`, shared facade; `src/renderer-capabilities.js`) | Negotiated at `initialize()`: requested limits are clamped to the adapter, every clamp is a recorded `shortfall`, and `supportedVoxelDims` / `clipmapSupported` are derived from the granted limits. `tier`: `full` or `reduced`. Initialization refuses (before touching the canvas) an adapter that cannot hold the default 32³ field | Collected from the GL context (`MAX_TEXTURE_SIZE`, extensions, unmasked renderer). `tier: 'debug'`, every `SUPPORTED_VOXEL_DIMS` entry (the field is CPU-stepped, so GPU limits don't bound it), `clipmapSupported: false` | — |
+| Device / context-loss recovery | `dispose()`, `reinitialize()`, `handleDeviceLost()`, `reconfigure()` — GPU device loss is a real WebGPU event | **Yes.** `webglcontextlost` is `preventDefault`ed, the loop stops and every GL handle in `GL_RESOURCE_KEYS` (`src/brain-renderer-webgl/context.js`) is dropped; `webglcontextrestored` rebuilds programs, geometry, the tensor grid and immune buffers, re-reads capabilities and restarts the loop if it was running. The CPU field is never lost. `onContextLost` / `onContextRestored` hooks, `isContextLost` flag | — |
+| Context attributes | `GPUCanvasConfiguration`: `alphaMode: 'opaque'`, `toneMapping` per HDR state | `alpha: false`, `powerPreference: 'high-performance'`, `antialias`, `xrCompatible`. `desynchronized` is opt-in (`?webglDesync`): it can tear, and the fallback's job is screenshots and capture | — |
+| Pipeline compilation | Async (`create*PipelineAsync`), in named groups. Only `core` (mesh, post, field compute) is awaited by `initialize()`; `connectome`, `synaptix`, `clipmap` and `patch` compile on first use and are skipped (not drawn) until ready. A "Compiling shaders…" pill shows meanwhile. `getPipelineStatus()` / `neuroweaver:pipelines` event | Synchronous `linkProgram` of two small programs at init and on context restore | — |
+| Shader diagnostics | `createCheckedShaderModule()` awaits `getCompilationInfo()` in dev builds (or `?gpuDebug`) and reports `[shader <file>:<export>] line:col message` with the source line; pipeline creation runs inside a `validation` error scope (`[pipeline <label>] …`). Kept in `renderer.shaderDiagnostics`, shown in the GPU Diagnostics panel. A failing optional group leaves the rest of the renderer running | GLSL compile/link errors throw from `createProgram()` | — |
+| HDR output (`setHdrOutput()`, extension) | Opt-in, offered when `matchMedia('(dynamic-range: high)')` matches and the browser honours canvas `toneMapping`. See [HDR output](#hdr-output) | No | — |
+| GPU Diagnostics panel (Activity tab) | Adapter, tier, shortfalls, voxel dims, clipmap, features, pipeline groups with compile times, shader messages; HDR toggle; "Copy diagnostics" | Same panel: adapter, tier, limits, extensions, context-loss state | — |
 | Debug visualization (`setDebugOptions()`/`getDebugOptions()`: wireframe, tensor-point visibility, layer isolation) | Not implemented | Yes | — |
 | WebXR (`beginXRFrame()`, `drawXRView()`) | Not implemented | Yes — `webxr-manager.js` requires the WebGL2 backend and throws if WebGPU is active | — |
-| Field resolution (`setVoxelDim()`, `docs/field-resolution.md`) | 32³/48³/64³. Device limits are provisioned for 64³ up front; the compute shader reads `params.voxelDim`, so the cost is GPU-side and scales with dim³ | Same API and same supported dims, but the field is stepped on the **CPU** every frame — 64³ is 8× the per-frame work of 32³. Treat above-32³ as a debug/verification capability, not a shipping mode | `bte_create(dim)` has always taken a dim. Steps in a Worker (never blocks the main thread; one frame behind), SIMD stencil and fiber gathers: ~7 ms at 32³, ~50 ms at 64³ single-threaded, 14–21 ms at 64³ on 4 threads with the opt-in pthreads build, which needs a cross-origin-isolated host (`npm run bench:wasm`, `docs/wasm-engine.md`) |
+| Field resolution (`setVoxelDim()`, `docs/field-resolution.md`) | 32³/48³/64³. Device limits are requested for 64³ up front (clamped to the adapter; a dim it cannot hold is left out of `capabilities.supportedVoxelDims`); the compute shader reads `params.voxelDim`, so the cost is GPU-side and scales with dim³ | Same API and same supported dims, but the field is stepped on the **CPU** every frame — 64³ is 8× the per-frame work of 32³. Treat above-32³ as a debug/verification capability, not a shipping mode | `bte_create(dim)` has always taken a dim. Steps in a Worker (never blocks the main thread; one frame behind), SIMD stencil and fiber gathers: ~7 ms at 32³, ~50 ms at 64³ single-threaded, 14–21 ms at 64³ on 4 threads with the opt-in pthreads build, which needs a cross-origin-isolated host (`npm run bench:wasm`, `docs/wasm-engine.md`) |
 | SynaptiX performance stats (`getSynaptiXPerformanceStats()`) | Frame-time based | Work-unit based (different stat shape — see `synaptixPerformance` on each class) | — |
 | Clipmap fine brick (`setClipmapOptions()`, `getClipmapState()`; `docs/field-resolution.md` §7) | **Yes.** A 64³ brick of a 256³ fine lattice, stepped on the GPU by the same §6 body as the coarse field, nested one-way, zoom- and budget-gated | **No.** Both methods exist; `setClipmapOptions()` returns `false` and `getClipmapState()` reports `supported: false`. Coarse `setVoxelDim()` is unchanged. A fine brick would be another 262k voxels of scalar JS per frame on top of the CPU coarse step | Never runs the brick. Hybrid mode steps the *coarse* field; the brick still steps on the GPU around it |
 | Recursive-zoom cortical patch (Phase C) | Yes — mesh + laminar somas, point impostors at the reduced tier | No | — |
 | GPU frame timing (`getFrameTimings()`) | `GPUTimer` per pass (coarse field, brick, scene, post) when the adapter has `timestamp-query`; budget governor + Activity HUD | No GPU timing: rAF interval and the CPU field-step time | — |
 | Brick snapshot readback (`readBrickSnapshot()`, extension) | Yes (verification/debug) | No | — |
+| UI treatment of capability-gated controls | Field Resolution options outside `capabilities.supportedVoxelDims` are disabled with the shortfall as their tooltip (`applyVoxelDimCapabilities()`), and `setVoxelDim()` refuses them. Clipmap controls follow `capabilities.clipmapSupported` / `clipmapReason` | Every dim enabled | — |
 | UI treatment of WebGPU-only controls | Live | Disabled, badged "WebGPU only" with an explanatory tooltip (`src/ui-backend-capabilities.js`: fog/aberration/grain/focus/aperture sliders, clipmap controls; the WASM toggle in `main-synaptix-integration.js`). The `active: … \| fallback: …` status line stays visible. Add a new WebGPU-only control's id to `WEBGPU_ONLY_CONTROL_IDS` | — |
+
+## HDR output
+
+`renderer.setHdrOutput(true)` (WebGPU only; the "HDR output" checkbox in GPU
+Diagnostics) reconfigures the canvas as `rgba16float` with
+`toneMapping: { mode: 'extended' }`, so values above 1.0 reach an HDR display
+instead of being clipped. It is offered only when `capabilities.hdrOutput` is
+true — `matchMedia('(dynamic-range: high)')` matches **and**
+`context.getConfiguration().toneMapping` echoes back, so a browser that ignores
+the member is not offered it. SDR stays the default.
+
+- The post pass is the only shader that changes: `post-fx.js` has a WGSL
+  `override HDR_OUTPUT: bool`. SDR clamps to `[0, 1]` as before; HDR only clamps
+  below 0. The value is a pipeline constant, so there is no per-frame branch.
+- The scene render target follows the canvas format, so the pipelines drawing
+  into it (mesh, post, and the lazily built `connectome` / `synaptix` / `patch`
+  groups) are rebuilt for the new format. The new mesh and post pipelines are
+  built *before* the canvas is reconfigured, so a failure leaves SDR running;
+  the lazy groups simply recompile on next use.
+- `COPY_SRC` stays on the swap chain usage: session capture, `toDataURL` and
+  `copyTextureToBuffer` work in both modes (`verification/verify_gpu_context.mjs`
+  checks it). An HDR capture is tone-mapped by the browser like any other
+  `rgba16float` canvas read.
+
+## Compatibility mode (`featureLevel: 'compatibility'`) — investigation
+
+Not implemented. `requestAdapter({ featureLevel: 'compatibility' })` would
+reach GPUs that only have OpenGL ES 3.1 / D3D11-class drivers. This is what
+would have to change first, so a compatibility tier can be judged before
+anyone commits to it. Checked against the gpuweb compatibility-mode proposal
+and the shaders as of this change:
+
+| Restriction in compat | What hits it here | Change needed |
+|---|---|---|
+| `maxStorageBuffersInVertexStage` defaults to **0** | The shared `scene` bind group layout (`core-methods.js`) exposes `activityTensor`, `aiTensor` and `fiberDirections` as read-only storage to `VERTEX`. Every render vertex shader reads the field: `mesh.js` (displacement), `fiber.js`, `soma-render.js`, `spark-render.js`, `pointcloud-render.js`, `immune.js`, `cortical-patch.js` | The big one. Either ask for the limit when the adapter offers it (many compat adapters do), or copy the field into an `r32float` 3D texture after the compute pass (`copyBufferToTexture`) and `textureLoad` it in the vertex stage — sampled textures are allowed there. Fragment-stage reads can stay storage |
+| `textureLoad` on `texture_depth_*` is disallowed | `post-fx.js` loads `tDepth` for depth of field and fog | Sample it with a non-filtering sampler (`textureSampleLevel`), or write linear depth to a colour attachment in the scene pass |
+| `rg32float` / `rg32uint` / `rg32sint` storage textures are disallowed | `brick-compute.js` — the clipmap state and means textures | Clipmap off in the compat tier (it is an optional, zoom-gated detail), or split each into two `r32float` textures |
+| `maxStorageBuffersPerShaderStage` default 4 | `volumetric-compute.js` binds exactly 4 storage buffers | Fits, with no headroom: a new field input would have to share a buffer |
+| `maxInterStageShaderVariables` default 15 | Highest `@location` is 10 (`mesh.js`, `fiber.js`) | Fits |
+| No `linear` / `sample` interpolation; `depthBiasClamp` must be 0; one view dimension per texture | None used | — |
+
+A compat tier would therefore be: 32³ (and 48³, limits allowing), no clipmap or
+cortical patch, a tensor texture mirror for the vertex stage, and a sampled depth
+read in post. That is two shader-binding changes across seven render shaders,
+not a rewrite. `capabilities.tier` already has room for a `compat` value.
+
+On conforming *core* adapters the limits this engine asks for are below the
+spec defaults (64³ needs a 12 MiB storage binding; the default is 128 MiB), so
+`shortfalls` is empty in practice. Negotiation earns its keep on adapters that
+report less than the defaults, in compat mode, and for any future dim above 64³.
 
 ## Differences
 

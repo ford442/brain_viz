@@ -29,6 +29,12 @@ ${UNIFORMS_STRUCT_WGSL}
 
 const LUMA = vec3<f32>(0.299, 0.587, 0.114);
 
+// [HDR] Pipeline-overridable (src/brain-renderer/pipelines.js buildPostPipeline):
+// false — SDR swap chain: clamp to [0, 1], exactly what an 8-bit target did
+// implicitly; true — rgba16float + extended tone mapping: keep values above
+// 1.0 (bloom, sparks, hot heatmap) for the display's headroom.
+override HDR_OUTPUT: bool = false;
+
 // Rotate a colour's hue by angle radians around the grey axis.
 fn hueRotate(c: vec3<f32>, angle: f32) -> vec3<f32> {
     let k = vec3<f32>(0.57735027);
@@ -152,6 +158,12 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     if (uniforms.grain > 0.0) {
         let noise = fract(sin(dot(uv + uniforms.time * 0.1, vec2<f32>(12.9898, 78.233))) * 43758.5453);
         color += (noise - 0.5) * uniforms.grain;
+    }
+
+    if (HDR_OUTPUT) {
+        color = max(color, vec3<f32>(0.0));
+    } else {
+        color = clamp(color, vec3<f32>(0.0), vec3<f32>(1.0));
     }
 
     return vec4<f32>(color, 1.0);

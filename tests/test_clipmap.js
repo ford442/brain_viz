@@ -544,7 +544,8 @@ assert.deepEqual(REQUIRED_GPU_FEATURES, [],
     'the brick must not require optional features (rgba16float render copy is filterable in core)');
 {
     const adapter = { limits: new Proxy({}, { get: () => 1 << 30 }) };
-    const limits = deriveRequiredLimits(/** @type {any} */ (adapter));
+    const { limits, shortfalls } = deriveRequiredLimits(/** @type {any} */ (adapter));
+    assert.deepEqual(shortfalls, [], 'an adapter above every request has no shortfalls');
     assert.ok(limits.maxTextureDimension3D >= MAX_BRICK_DIM * AFFINITY_SLOTS, 'the affinity atlas must fit the 3D limit');
     assert.ok(limits.maxStorageTexturesPerShaderStage >= 2);
 }

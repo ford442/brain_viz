@@ -70,6 +70,9 @@ async function renderStyle({ style, frames }) {
     r.setPartnerTensorData(new Float32Array(r.voxelCount));
     r.time = 0;
     r.injectStimulus(0.0, 0.3, 0.6, 1.0);
+    // [Async Pipelines] Connectome and SynaptiX-bridge pipelines compile on
+    // first use, off the main thread; a pinned render must not race them.
+    await Promise.all(['connectome', 'synaptix'].map((group) => r.loadPipelineGroup?.(group)));
     r.isRunning = true;
     for (let i = 0; i < frames; i++) r.render();
     await r.device.queue.onSubmittedWorkDone();

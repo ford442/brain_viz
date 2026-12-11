@@ -121,7 +121,10 @@ export function applyRenderLoopMethods(Target) {
         const pointCloudDrawCount = Math.floor(this.pointCloudInstanceCount * Math.min(1.0, pointDensity));
         const somaDrawCount = Math.floor(this.somaInstanceCount * Math.min(1.0, 0.35 + pointDensity * 0.65));
 
-        if (isConnectome) {
+        // [Async Pipelines] The connectome pipelines compile on the first
+        // Connectome frame; until they land the scene pass is cleared only and
+        // the UI shows "Compiling shaders…" (getPipelineStatus()).
+        if (isConnectome && this.ensurePipelineGroup('connectome')) {
     // --- CONNECTOME / SYNAPTIX MODE ---
 
     // 1. Draw Fibers
@@ -182,10 +185,13 @@ export function applyRenderLoopMethods(Target) {
     renderPass.setBindGroup(0, this.partnerBindGroup);
     renderPass.drawIndexed(this.indexCount);
 
-    renderPass.setPipeline(this.synaptixBridgePipeline);
-    renderPass.setBindGroup(0, this.synaptixBridgeBindGroup);
-    renderPass.setVertexBuffer(0, this.synaptixBridgeBuffer);
-    renderPass.draw(this.synaptixBridgeVertexCount);
+    // Bridges compile on the first multi-brain frame; the two cortices draw meanwhile.
+    if (this.ensurePipelineGroup('synaptix')) {
+        renderPass.setPipeline(this.synaptixBridgePipeline);
+        renderPass.setBindGroup(0, this.synaptixBridgeBindGroup);
+        renderPass.setVertexBuffer(0, this.synaptixBridgeBuffer);
+        renderPass.draw(this.synaptixBridgeVertexCount);
+    }
 
     const singleWorkUnits = this.indexCount + this.fiberVertexCount + this.somaIndexCount * somaDrawCount + pointCloudDrawCount * 6 + this.sparkInstanceCount * 6;
     const dualWorkUnits = this.indexCount * 2 + this.synaptixBridgeVertexCount;

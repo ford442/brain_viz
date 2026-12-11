@@ -1,9 +1,24 @@
 // @ts-check
-import { computeShader, somaVertexShader, somaFragmentShader, sparkVertexShader, sparkFragmentShader, postVertexShader, postFragmentShader, pointCloudVertexShader, pointCloudFragmentShader } from '../shaders.js';
+import { vertexShader, fragmentShader, computeShader, somaVertexShader, somaFragmentShader, sparkVertexShader, sparkFragmentShader, postVertexShader, postFragmentShader, pointCloudVertexShader, pointCloudFragmentShader } from '../shaders.js';
+import { fiberVertexShader, fiberFragmentShader } from '../shaders/fiber.js';
 import { RENDER_UNIFORM_BUFFER_SIZE, COMPUTE_UNIFORM_BUFFER_SIZE } from './constants.js';
 import { immuneVertexShader, immuneFragmentShader } from '../shaders/immune.js';
+import { createCheckedPipeline, createCheckedShaderModule } from './shader-diagnostics.js';
+import { HDR_CANVAS_FORMAT, configureCanvas, detectHdrOutput } from './gpu-context.js';
 import { createImmunePool, IMMUNE_STRIDE } from '../immune-particles.js';
 import { fiberAffinityByteLengthFor, tensorByteLengthFor } from '../voxel-dim.js';
+
+/** Additive blending: sparks, somas, fibers, particles. */
+const ADDITIVE_BLEND = {
+    color: { srcFactor: 'src-alpha', dstFactor: 'one', operation: 'add' },
+    alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' }
+};
+
+/** Straight alpha blending: the translucent cortex mesh. */
+const ALPHA_BLEND = {
+    color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+    alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' }
+};
 
 export function applyPipelineMethods(Target) {
     /**
@@ -181,146 +196,330 @@ export function applyPipelineMethods(Target) {
         this.immunePool.dirty = false;
     };
 
-    Target.prototype.initImmunePipeline = function(renderBindGroupLayout, format) {
-        this.immunePipeline = this.device.createRenderPipeline({
-    layout: this.device.createPipelineLayout({ bindGroupLayouts: [renderBindGroupLayout] }),
-    vertex: {
-        module: this.device.createShaderModule({ code: immuneVertexShader }),
-        entryPoint: 'main',
-        buffers: [
-            { arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }] },
-            {
-                arrayStride: IMMUNE_STRIDE * 4,
-                stepMode: 'instance',
-                attributes: [
-                    { shaderLocation: 1, offset: 0, format: 'float32x4' },  // origin + stagger
-                    { shaderLocation: 2, offset: 16, format: 'float32x4' }, // target + spawnTime
-                    { shaderLocation: 3, offset: 32, format: 'float32x4' }, // control + seed
-                    { shaderLocation: 4, offset: 48, format: 'float32x4' }  // speed, intensity, pad
-                ]
-            }
-        ]
-    },
-    fragment: {
-        module: this.device.createShaderModule({ code: immuneFragmentShader }),
-        entryPoint: 'main',
-        targets: [{
-            format: format,
-            blend: {
-                color: { srcFactor: 'src-alpha', dstFactor: 'one', operation: 'add' },
-                alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' }
-            }
-        }]
-    },
-    primitive: { topology: 'triangle-list', cullMode: 'none' },
-    depthStencil: { depthWriteEnabled: false, depthCompare: 'less', format: 'depth32float' }
+    // --- Pipelines ----------------------------------------------------------
+    //
+    // [Async Pipelines] Every pipeline is compiled with create*PipelineAsync()
+    // inside a validation error scope (shader-diagnostics.js), in groups:
+    //
+    //   core        mesh, coarse-field compute, post — awaited by initialize(),
+    //               since frame 1 draws all three
+    //   connectome  fibers, point cloud, somas, sparks, immune streams —
+    //               compiled on the first Connectome frame
+    //   synaptix    the two-cortex bridges — on the first multi-brain frame
+    //   clipmap     brick step/restrict/correct — started by initClipmap() and
+    //               left to finish in the background; the brick stays off until
+    //               it does
+    //   patch       the cortical patch — on the first frame that wants it
+    //
+    // A group's pipelines are assigned to the renderer together, only once all
+    // of them exist, so a draw never sees half a group. While a lazily-built
+    // group compiles, its draws are skipped and getPipelineStatus() / the
+    // 'neuroweaver:pipelines' canvas event report it (the UI shows
+    // "Compiling shaders…"). Nothing here blocks the main thread on a driver
+    // compile, which the synchronous create*Pipeline() calls used to do on
+    // the first frame and on every first style switch.
+    //
+    // Device-loss recovery needs no synchronous path: reinitialize() is
+    // already async and simply re-runs initialize(), which resets the groups.
+
+    /** @type {Record<string, string>} group → builder method. */
+    const PIPELINE_GROUP_BUILDERS = {
+        core: 'buildCorePipelines',
+        connectome: 'buildConnectomePipelines',
+        synaptix: 'buildSynaptiXPipelines',
+        clipmap: 'buildClipmapPipelines',
+        patch: 'buildPatchPipelines',
+    };
+
+    /** Groups whose pipelines render into the scene target (rebuilt when its format changes). */
+    const SCENE_FORMAT_GROUPS = ['connectome', 'synaptix', 'patch'];
+
+    /**
+     * A labelled shader module; compilation messages are checked in dev builds
+     * and with `?gpuDebug` (shader-diagnostics.js), and reported to
+     * recordShaderDiagnostics().
+     * @param {string} label - '<file>.js:<export>'
+     * @param {string} code
+     */
+    Target.prototype.shaderModule = function(label, code) {
+        return createCheckedShaderModule(this.device, label, code, {
+            onDiagnostics: (diagnostics) => this.recordShaderDiagnostics(diagnostics),
         });
     };
 
-    Target.prototype.initSomaPipeline = function(renderBindGroupLayout, format) {
-        // --- PIPELINE 3: INSTANCED SPHERES (V3.1) ---
-        const somaModule = this.device.createShaderModule({ code: somaVertexShader });
-        const somaFragModule = this.device.createShaderModule({ code: somaFragmentShader });
-
-        this.somaPipeline = this.device.createRenderPipeline({
-    layout: this.device.createPipelineLayout({ bindGroupLayouts: [renderBindGroupLayout] }),
-    vertex: {
-        module: somaModule,
-        entryPoint: 'main_soma',
-        buffers: [
-            // 1. Mesh Geometry (Icosahedron)
-            { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] },
-            // 2. Instance Data: [pos(3), meta(4), shape(2)] padded to 32 bytes
-            { arrayStride: 36, stepMode: 'instance', attributes: [
-                { shaderLocation: 1, offset: 0, format: 'float32x3' },
-                { shaderLocation: 2, offset: 12, format: 'float32x4' },
-                { shaderLocation: 3, offset: 28, format: 'float32x2' }
-            ]}
-        ]
-    },
-    fragment: {
-        module: somaFragModule,
-        entryPoint: 'main',
-        targets: [{ format: format, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' } } }]
-    },
-    primitive: { topology: 'triangle-list', cullMode: 'back' },
-    depthStencil: { depthWriteEnabled: true, depthCompare: 'less', format: 'depth32float' }
-        });
+    /**
+     * Keep the latest shader messages for the diagnostics panel and announce
+     * them on the canvas ('neuroweaver:shader-diagnostics').
+     * @param {import('./shader-diagnostics.js').ShaderDiagnostic[]} diagnostics
+     */
+    Target.prototype.recordShaderDiagnostics = function(diagnostics) {
+        this.shaderDiagnostics = [...(this.shaderDiagnostics || []), ...diagnostics].slice(-50);
+        this.canvas?.dispatchEvent?.(new CustomEvent('neuroweaver:shader-diagnostics', { detail: diagnostics }));
     };
 
-    Target.prototype.initSparkPipeline = function(renderBindGroupLayout, format) {
-        const sparkModule = this.device.createShaderModule({ code: sparkVertexShader });
-        const sparkFragModule = this.device.createShaderModule({ code: sparkFragmentShader });
-
-        this.sparkPipeline = this.device.createRenderPipeline({
-    layout: this.device.createPipelineLayout({ bindGroupLayouts: [renderBindGroupLayout] }),
-    vertex: {
-        module: sparkModule,
-        entryPoint: 'main',
-        buffers: [
-            { arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }] },
-            {
-                arrayStride: 48,
-                stepMode: 'instance',
-                attributes: [
-                    { shaderLocation: 1, offset: 0, format: 'float32x4' },
-                    { shaderLocation: 2, offset: 16, format: 'float32x4' },
-                    { shaderLocation: 3, offset: 32, format: 'float32x4' }
-                ]
-            }
-        ]
-    },
-    fragment: {
-        module: sparkFragModule,
-        entryPoint: 'main',
-        targets: [{
-            format: format,
-            blend: {
-                color: { srcFactor: 'src-alpha', dstFactor: 'one', operation: 'add' },
-                alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' }
-            }
-        }]
-    },
-    primitive: { topology: 'triangle-list', cullMode: 'none' },
-    depthStencil: { depthWriteEnabled: false, depthCompare: 'less', format: 'depth32float' }
-        });
+    /** Forget every pipeline group (new device, or dispose()). */
+    Target.prototype.resetPipelineGroups = function() {
+        /** @type {Map<string, {name: string, state: 'pending'|'ready'|'failed', error: string|null, ms: number, promise: Promise<boolean>}>} */
+        this._pipelineGroups = new Map();
     };
 
-    Target.prototype.initPointCloudPipeline = function(renderBindGroupLayout, format) {
-        const pcModule = this.device.createShaderModule({ code: pointCloudVertexShader });
-        const pcFragModule = this.device.createShaderModule({ code: pointCloudFragmentShader });
+    /**
+     * Start compiling a group (idempotent) and resolve to whether it is ready.
+     * Results that arrive after the device or the group was replaced (device
+     * loss, an HDR format switch) are dropped.
+     * @param {string} name
+     * @returns {Promise<boolean>}
+     */
+    Target.prototype.loadPipelineGroup = function(name) {
+        if (!this._pipelineGroups) this.resetPipelineGroups();
+        const existing = this._pipelineGroups.get(name);
+        if (existing) return existing.promise;
+        const builder = PIPELINE_GROUP_BUILDERS[name];
+        if (!builder) return Promise.reject(new Error(`Unknown pipeline group '${name}'`));
+        const device = this.device;
+        const started = performance.now();
+        const group = { name, state: /** @type {'pending'|'ready'|'failed'} */ ('pending'), error: /** @type {string|null} */ (null), ms: 0, promise: Promise.resolve(false) };
+        this._pipelineGroups.set(name, group);
+        const current = () => this.device === device && this._pipelineGroups?.get(name) === group;
+        group.promise = Promise.resolve()
+            .then(() => this[builder]())
+            .then((pipelines) => {
+                if (!current()) return false;
+                Object.assign(this, pipelines);
+                group.state = 'ready';
+                group.ms = performance.now() - started;
+                this.onPipelineGroupSettled(name, null);
+                this.emitPipelineStatus();
+                return true;
+            }, (err) => {
+                if (!current()) return false;
+                group.state = 'failed';
+                group.error = err?.message ?? String(err);
+                group.ms = performance.now() - started;
+                console.error(`[WebGPU] Pipeline group '${name}' failed:`, err);
+                this.lastGPUError = err;
+                this.onPipelineGroupSettled(name, err);
+                this.emitPipelineStatus();
+                return false;
+            });
+        this.emitPipelineStatus();
+        return group.promise;
+    };
 
-        this.pointCloudPipeline = this.device.createRenderPipeline({
-    layout: this.device.createPipelineLayout({ bindGroupLayouts: [renderBindGroupLayout] }),
-    vertex: {
-        module: pcModule,
-        entryPoint: 'main',
-        buffers: [
-            { arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }] },
-            {
-                arrayStride: 32,
-                stepMode: 'instance',
-                attributes: [
-                    { shaderLocation: 1, offset: 0, format: 'float32x3' },
-                    { shaderLocation: 2, offset: 12, format: 'float32x4' }
-                ]
-            }
-        ]
-    },
-    fragment: {
-        module: pcFragModule,
-        entryPoint: 'main',
-        targets: [{
-            format: format,
-            blend: {
-                color: { srcFactor: 'src-alpha', dstFactor: 'one', operation: 'add' },
-                alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' }
-            }
-        }]
-    },
-    primitive: { topology: 'triangle-list', cullMode: 'none' },
-    depthStencil: { depthWriteEnabled: false, depthCompare: 'less', format: 'depth32float' }
-        });
+    /**
+     * True if `name` is ready; otherwise starts it (once) and returns false so
+     * the caller skips this frame's draws for it.
+     * @param {string} name
+     */
+    Target.prototype.ensurePipelineGroup = function(name) {
+        const group = this._pipelineGroups?.get(name);
+        if (group) return group.state === 'ready';
+        if (this.device) this.loadPipelineGroup(name);
+        return false;
+    };
+
+    /**
+     * Per-group hook once a group is ready (err null) or has failed.
+     * @param {string} name
+     * @param {unknown} err
+     */
+    Target.prototype.onPipelineGroupSettled = function(name, err) {
+        if (name === 'clipmap' && this.clipmap) {
+            if (err) this.clipmap.setSupported(false, `brick pipelines failed: ${/** @type {any} */ (err)?.message ?? err}`);
+            else this.clipmap.setSupported(true);
+        }
+    };
+
+    /** WebGPU extension: pipeline-compilation status for the UI and diagnostics. */
+    Target.prototype.getPipelineStatus = function() {
+        const groups = [...(this._pipelineGroups?.values() ?? [])];
+        return {
+            compiling: groups.filter((g) => g.state === 'pending').map((g) => g.name),
+            ready: groups.filter((g) => g.state === 'ready').map((g) => ({ name: g.name, ms: Math.round(g.ms) })),
+            failed: groups.filter((g) => g.state === 'failed').map((g) => ({ name: g.name, error: g.error })),
+            sceneFormat: this.sceneFormat ?? null,
+            canvasFormat: this.canvasFormat ?? null,
+            hdrOutput: Boolean(this.hdrOutput),
+        };
+    };
+
+    Target.prototype.emitPipelineStatus = function() {
+        this.canvas?.dispatchEvent?.(new CustomEvent('neuroweaver:pipelines', { detail: this.getPipelineStatus() }));
+    };
+
+    /**
+     * Drop groups whose pipelines target the scene format; they rebuild on
+     * next use. Their old pipelines stay assigned but are never drawn, because
+     * ensurePipelineGroup() reports them not ready.
+     */
+    Target.prototype.invalidateSceneFormatGroups = function() {
+        for (const name of SCENE_FORMAT_GROUPS) this._pipelineGroups?.delete(name);
+        this.emitPipelineStatus();
+    };
+
+    /**
+     * Additive-blend render pipeline over the shared render bind group layout:
+     * the common shape of every instanced scene draw.
+     * @param {string} label
+     * @param {{vs: [string, string], fs: [string, string], vsEntry?: string, buffers: any[], cullMode?: GPUCullMode, depthWrite?: boolean, blend?: any, topology?: GPUPrimitiveTopology}} spec
+     * @param {GPUTextureFormat} format
+     */
+    Target.prototype.buildScenePipeline = async function(label, spec, format) {
+        const [vsModule, fsModule] = await Promise.all([this.shaderModule(...spec.vs), this.shaderModule(...spec.fs)]);
+        return createCheckedPipeline(this.device, 'render', label, () => ({
+            layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.renderBindGroupLayout] }),
+            vertex: { module: vsModule, entryPoint: spec.vsEntry ?? 'main', buffers: spec.buffers },
+            fragment: { module: fsModule, entryPoint: 'main', targets: [{ format, blend: spec.blend ?? ADDITIVE_BLEND }] },
+            primitive: { topology: spec.topology ?? 'triangle-list', cullMode: spec.cullMode ?? 'none' },
+            depthStencil: { depthWriteEnabled: spec.depthWrite ?? false, depthCompare: 'less', format: 'depth32float' }
+        }));
+    };
+
+    /** Solid cortex mesh (Organic / Cyber / Heatmap / SynaptiX). */
+    Target.prototype.buildMeshPipeline = function(format) {
+        return this.buildScenePipeline('mesh', {
+            vs: ['mesh.js:vertexShader', vertexShader],
+            fs: ['mesh.js:fragmentShader', fragmentShader],
+            buffers: [
+                { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }, // Pos
+                { arrayStride: 16, attributes: [{ shaderLocation: 1, offset: 0, format: 'float32x4' }] }  // Normal (padded to match shared shader)
+            ],
+            blend: ALPHA_BLEND,
+        }, format);
+    };
+
+    /**
+     * Post-processing to the swap chain. `HDR_OUTPUT` is a WGSL override: off,
+     * the shader clamps to [0, 1] (what an 8-bit swap chain did implicitly);
+     * on, values above 1.0 pass through to an extended-range canvas.
+     * @param {GPUTextureFormat} format - The canvas format.
+     * @param {boolean} hdr
+     */
+    Target.prototype.buildPostPipeline = async function(format, hdr) {
+        const [vsModule, fsModule] = await Promise.all([
+            this.shaderModule('post-fx.js:postVertexShader', postVertexShader),
+            this.shaderModule('post-fx.js:postFragmentShader', postFragmentShader),
+        ]);
+        return createCheckedPipeline(this.device, 'render', hdr ? 'post-hdr' : 'post', () => ({
+            layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.postBindGroupLayout] }),
+            vertex: { module: vsModule, entryPoint: 'main' },
+            fragment: { module: fsModule, entryPoint: 'main', targets: [{ format }], constants: { HDR_OUTPUT: hdr ? 1 : 0 } },
+            primitive: { topology: 'triangle-list' }
+        }));
+    };
+
+    /** Coarse-field compute pipeline (docs/tensor-physics.md §6). */
+    Target.prototype.buildComputePipeline = async function() {
+        const module = await this.shaderModule('volumetric-compute.js:computeShader', computeShader);
+        return createCheckedPipeline(this.device, 'compute', 'field-step', () => ({
+            layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.computeBindGroupLayout] }),
+            compute: { module, entryPoint: 'main' }
+        }));
+    };
+
+    /** Group 'core': everything frame 1 draws. */
+    Target.prototype.buildCorePipelines = async function() {
+        const [pipeline, computePipeline, postPipeline] = await Promise.all([
+            this.buildMeshPipeline(this.sceneFormat),
+            this.buildComputePipeline(),
+            this.buildPostPipeline(this.canvasFormat, Boolean(this.hdrOutput)),
+        ]);
+        return { pipeline, computePipeline, postPipeline };
+    };
+
+    /** Group 'connectome': the Connectome style's instanced draws. */
+    Target.prototype.buildConnectomePipelines = async function() {
+        const format = this.sceneFormat;
+        const [fiberPipeline, pointCloudPipeline, somaPipeline, sparkPipeline, immunePipeline] = await Promise.all([
+            this.buildScenePipeline('fibers', {
+                vs: ['fiber.js:fiberVertexShader', fiberVertexShader],
+                fs: ['fiber.js:fiberFragmentShader', fiberFragmentShader],
+                buffers: [
+                    { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] },
+                    { arrayStride: 16, attributes: [{ shaderLocation: 1, offset: 0, format: 'float32x4' }] },
+                    { arrayStride: 16, attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x4' }] },
+                    {
+                        arrayStride: 24,
+                        attributes: [
+                            { shaderLocation: 3, offset: 0, format: 'float32x3' },
+                            { shaderLocation: 4, offset: 12, format: 'float32x3' }
+                        ]
+                    },
+                    { arrayStride: 16, attributes: [{ shaderLocation: 5, offset: 0, format: 'float32x4' }] }
+                ],
+                depthWrite: true,
+            }, format),
+            // [V3.1] Dense point-cloud instances.
+            this.buildScenePipeline('point-cloud', {
+                vs: ['pointcloud-render.js:pointCloudVertexShader', pointCloudVertexShader],
+                fs: ['pointcloud-render.js:pointCloudFragmentShader', pointCloudFragmentShader],
+                buffers: [
+                    { arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }] },
+                    {
+                        arrayStride: 32,
+                        stepMode: 'instance',
+                        attributes: [
+                            { shaderLocation: 1, offset: 0, format: 'float32x3' },
+                            { shaderLocation: 2, offset: 12, format: 'float32x4' }
+                        ]
+                    }
+                ],
+            }, format),
+            // [V3.1] Instanced icosahedron somas.
+            this.buildScenePipeline('somas', {
+                vs: ['soma-render.js:somaVertexShader', somaVertexShader],
+                fs: ['soma-render.js:somaFragmentShader', somaFragmentShader],
+                vsEntry: 'main_soma',
+                buffers: [
+                    // 1. Mesh Geometry (Icosahedron)
+                    { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] },
+                    // 2. Instance Data: [pos(3), meta(4), shape(2)]
+                    { arrayStride: 36, stepMode: 'instance', attributes: [
+                        { shaderLocation: 1, offset: 0, format: 'float32x3' },
+                        { shaderLocation: 2, offset: 12, format: 'float32x4' },
+                        { shaderLocation: 3, offset: 28, format: 'float32x2' }
+                    ]}
+                ],
+                cullMode: 'back',
+                depthWrite: true,
+            }, format),
+            // Emissive sparks / vesicles.
+            this.buildScenePipeline('sparks', {
+                vs: ['spark-render.js:sparkVertexShader', sparkVertexShader],
+                fs: ['spark-render.js:sparkFragmentShader', sparkFragmentShader],
+                buffers: [
+                    { arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }] },
+                    {
+                        arrayStride: 48,
+                        stepMode: 'instance',
+                        attributes: [
+                            { shaderLocation: 1, offset: 0, format: 'float32x4' },
+                            { shaderLocation: 2, offset: 16, format: 'float32x4' },
+                            { shaderLocation: 3, offset: 32, format: 'float32x4' }
+                        ]
+                    }
+                ],
+            }, format),
+            // [Phase 6] Immune cell migration particles.
+            this.buildScenePipeline('immune', {
+                vs: ['immune.js:immuneVertexShader', immuneVertexShader],
+                fs: ['immune.js:immuneFragmentShader', immuneFragmentShader],
+                buffers: [
+                    { arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }] },
+                    {
+                        arrayStride: IMMUNE_STRIDE * 4,
+                        stepMode: 'instance',
+                        attributes: [
+                            { shaderLocation: 1, offset: 0, format: 'float32x4' },  // origin + stagger
+                            { shaderLocation: 2, offset: 16, format: 'float32x4' }, // target + spawnTime
+                            { shaderLocation: 3, offset: 32, format: 'float32x4' }, // control + seed
+                            { shaderLocation: 4, offset: 48, format: 'float32x4' }  // speed, intensity, pad
+                        ]
+                    }
+                ],
+            }, format),
+        ]);
+        return { fiberPipeline, pointCloudPipeline, somaPipeline, sparkPipeline, immunePipeline };
     };
 
     /** [Field Resolution] (Re)creates the compute bind group; see createRenderBindGroups(). */
@@ -335,11 +534,15 @@ export function applyPipelineMethods(Target) {
         });
     };
 
-    Target.prototype.initComputePipeline = function() {
-        // Compute Pipeline with Fiber Direction Buffer for Anisotropic Diffusion
-        // [Field Resolution] Layout kept on `this` so setVoxelDim() can rebuild
-        // the bind group against resized buffers without rebuilding the pipeline.
-        const computeLayout = this.computeBindGroupLayout = this.device.createBindGroupLayout({
+    /**
+     * Compute bind group layout + bind group for anisotropic diffusion. The
+     * pipeline itself is in the 'core' group (buildComputePipeline()).
+     * [Field Resolution] Layout kept on `this` so setVoxelDim() can rebuild
+     * the bind group against resized buffers without rebuilding the pipeline.
+     */
+    Target.prototype.initComputeResources = function() {
+        this.computeBindGroupLayout = this.device.createBindGroupLayout({
+     label: 'field-step',
      entries: [{ binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
                { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
                { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
@@ -347,32 +550,23 @@ export function applyPipelineMethods(Target) {
                { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } }]
         });
         this.createComputeBindGroup();
-        this.computePipeline = this.device.createComputePipeline({
-    layout: this.device.createPipelineLayout({ bindGroupLayouts: [computeLayout] }),
-    compute: { module: this.device.createShaderModule({ code: computeShader }), entryPoint: 'main' }
-        });
     };
 
-    Target.prototype.initPostProcessing = function(format) {
-        const postModule = this.device.createShaderModule({ code: postVertexShader });
-        const postFragModule = this.device.createShaderModule({ code: postFragmentShader });
-
-        this.postPipeline = this.device.createRenderPipeline({
-    layout: 'auto',
-    vertex: {
-        module: postModule,
-        entryPoint: 'main'
-    },
-    fragment: {
-        module: postFragModule,
-        entryPoint: 'main',
-        targets: [{ format: format }] // Render to screen
-    },
-    primitive: {
-        topology: 'triangle-list'
-    }
+    /**
+     * [Phase 7] Post-processing bind group layout + sampler. Explicit rather
+     * than 'auto' so the bind group outlives a post pipeline rebuild (an
+     * 'auto' layout belongs to one pipeline, and the HDR toggle swaps it).
+     */
+    Target.prototype.initPostResources = function() {
+        this.postBindGroupLayout = this.device.createBindGroupLayout({
+    label: 'post',
+    entries: [
+        { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+        { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+        { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+        { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } }
+    ]
         });
-
         this.sampler = this.device.createSampler({
     magFilter: 'linear',
     minFilter: 'linear',
@@ -382,17 +576,19 @@ export function applyPipelineMethods(Target) {
     Target.prototype.createRenderTarget = function(width, height) {
         if (this.renderTarget) this.renderTarget.destroy();
 
-        // Must match canvas format for compatibility if copying, but here we render to it then sample from it.
-        // It's used as a color attachment and a texture binding.
+        // The scene renders here at sceneFormat (the canvas format in SDR,
+        // rgba16float with HDR output so bright additive passes are not
+        // clipped before post), then post samples it into the swap chain.
         this.renderTarget = this.device.createTexture({
+    label: 'scene-target',
     size: [width, height],
-    format: navigator.gpu.getPreferredCanvasFormat(),
+    format: this.sceneFormat,
     usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING
         });
 
         // Recreate Bind Group
         this.postBindGroup = this.device.createBindGroup({
-    layout: this.postPipeline.getBindGroupLayout(0),
+    layout: this.postBindGroupLayout,
     entries: [
         { binding: 0, resource: { buffer: this.uniformBuffer } },
         { binding: 1, resource: this.renderTarget.createView() },
@@ -400,6 +596,45 @@ export function applyPipelineMethods(Target) {
         { binding: 3, resource: this.depthTexture.createView() }
     ]
         });
+    };
+
+    /**
+     * WebGPU extension: switch the canvas between SDR (default) and
+     * extended-range HDR output (docs/webgl-fallback.md → HDR output).
+     *
+     * The new format's always-on pipelines (mesh, post) are compiled *before*
+     * anything is switched, so the frame keeps rendering in the old format
+     * until the new one is whole. Format-dependent lazy groups are dropped
+     * and recompile on next use. Resolves false when HDR is unavailable (API
+     * or display), or the device went away mid-switch.
+     * @param {boolean} enabled
+     * @returns {Promise<boolean>}
+     */
+    Target.prototype.setHdrOutput = async function(enabled) {
+        const hdr = Boolean(enabled);
+        if (!this.device || !this.context) return false;
+        if (hdr === Boolean(this.hdrOutput)) return true;
+        if (hdr) {
+            const live = detectHdrOutput(this.context);
+            if (!live.api || !live.display) return false;
+        }
+        const device = this.device;
+        const format = hdr ? HDR_CANVAS_FORMAT : navigator.gpu.getPreferredCanvasFormat();
+        const [pipeline, postPipeline] = await Promise.all([
+            this.buildMeshPipeline(format),
+            this.buildPostPipeline(format, hdr),
+        ]);
+        if (device !== this.device || !this.context) return false;
+        configureCanvas(this.context, device, { hdr });
+        this.hdrOutput = hdr;
+        this.sceneFormat = format;
+        this.canvasFormat = format;
+        this.pipeline = pipeline;
+        this.postPipeline = postPipeline;
+        this.invalidateSceneFormatGroups();
+        this.createRenderTarget(Math.max(1, this.canvas.width), Math.max(1, this.canvas.height));
+        this.emitPipelineStatus();
+        return true;
     };
 
     Target.prototype.createBuffer = function(data, usage) {

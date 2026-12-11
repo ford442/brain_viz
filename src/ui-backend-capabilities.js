@@ -63,3 +63,29 @@ export function annotateWebGPUOnlyControls(rendererInfo, doc = document) {
     }
     return done;
 }
+
+/**
+ * [Capabilities] Disable the Field Resolution options this device cannot run
+ * (`capabilities.supportedVoxelDims`), with a tooltip that names the limit.
+ * Before the renderer has negotiated its device (`initialized: false`) nothing
+ * is touched — the list is not known yet.
+ * @param {{ options: ArrayLike<{ value: string, disabled: boolean, title: string, textContent: string|null }> }|null} select
+ * @param {Readonly<import('./renderer-capabilities.js').RendererCapabilities>|undefined} caps
+ * @returns {number[]} the dims that were disabled
+ */
+export function applyVoxelDimCapabilities(select, caps) {
+    if (!select || !caps?.initialized) return [];
+    const disabled = [];
+    for (const option of Array.from(select.options)) {
+        const dim = Number(option.value);
+        const ok = caps.supportedVoxelDims.includes(dim);
+        option.disabled = !ok;
+        if (!ok) {
+            disabled.push(dim);
+            const note = caps.notes.find((n) => n.startsWith(`${dim}³`));
+            option.title = note || `${dim}³ exceeds this device's limits.`;
+            if (option.textContent && !option.textContent.includes('unavailable')) option.textContent += ' — unavailable on this GPU';
+        }
+    }
+    return disabled;
+}

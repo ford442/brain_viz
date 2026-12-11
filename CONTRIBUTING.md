@@ -60,6 +60,7 @@ Run these before opening a PR; CI (`.github/workflows/ci.yml`) runs all of them.
 | `npm run check:bundle` | After `npm run build`: every `dist/assets/*.js` chunk and the total within 10% of `scripts/bundle-budget.json` (`--update` to accept) |
 | `npm run verify:webgpu-routine` | WebGPU on SwiftShader: a routine keeps playing and its clock advances (reported in CI, not gating) |
 | `npm run verify:webgpu-styles` | WebGPU on SwiftShader: each style vs `verification/goldens/` with pixelmatch; `-- --update` rewrites goldens (reported in CI, not gating) |
+| `npm run verify:gpu-context` | WebGPU on SwiftShader + WebGL2: `renderer.capabilities`, a reduced-limits adapter (64³ disabled and refused), lazy pipeline groups, a broken WGSL edit naming itself, HDR output, WebGL context loss → restore |
 | `python3 verification/verify_suite.py` | Playwright visual suite against the WebGL2 fallback |
 
 Rendering changes still need a manual look in a WebGPU browser (`npm run dev`) — nothing above can tell you a frame looks right. See `AGENTS.md` §7.

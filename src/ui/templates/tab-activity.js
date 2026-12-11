@@ -187,5 +187,22 @@ export function renderActivityTab() {
                         <pre id="gpu-hud" class="gpu-hud" aria-live="off">GPU timing: waiting for the first frame…</pre>
                     </div>
                 </div>
+
+                <!-- [Diagnostics] Adapter, limits, shortfalls, pipelines, shader messages (src/ui-gpu-diagnostics.js) -->
+                <div class="section-header" data-section="activity-gpu-diagnostics">GPU Diagnostics</div>
+                <div class="section-content">
+                    <div class="control-group gpu-diagnostics">
+                        <label data-tooltip="What this GPU can run: the adapter, the limits granted, any the adapter fell short of, pipeline compilation and shader messages. Paste the copied report into bug reports.">
+                            Device &amp; Capabilities
+                        </label>
+                        <label class="session-check" data-tooltip="Extended-range output: an rgba16float canvas with extended tone mapping, so bloom and hot spots use the display's HDR headroom. Needs an HDR display and a browser with WebGPU canvas tone mapping. WebGPU only.">
+                            <input id="gpu-hdr-output" type="checkbox"> HDR output (extended range)
+                        </label>
+                        <pre id="gpu-diagnostics" class="gpu-hud gpu-diagnostics-text" aria-live="off">Waiting for the renderer…</pre>
+                        <div id="gpu-shader-messages" class="gpu-shader-messages" role="status" aria-live="polite"></div>
+                        <button id="btn-copy-gpu-diagnostics" type="button" class="gpu-diagnostics-copy">Copy diagnostics</button>
+                        <span id="gpu-diagnostics-copy-status" class="gpu-diagnostics-copy-status" aria-live="polite"></span>
+                    </div>
+                </div>
             </div>`;
 }

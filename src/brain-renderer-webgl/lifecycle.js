@@ -24,6 +24,7 @@ export function applyLifecycleMethods(Klass) {
         },
 
         beginXRFrame(timestamp) {
+            if (this.isContextLost) return;
             if (this.geometryDirty && (!this.lastGeometryRebuildTime || timestamp - this.lastGeometryRebuildTime >= this.geometryRebuildIntervalMs)) {
                 this.buildAndUploadGeometry();
             }
@@ -36,13 +37,14 @@ export function applyLifecycleMethods(Klass) {
         },
 
         drawXRView(mvp, viewport) {
+            if (this.isContextLost) return;
             const gl = this.gl;
             gl.viewport(viewport.x, viewport.y, viewport.width, viewport.height);
             this.drawScene(mvp);
         },
 
         render() {
-            if (!this.isRunning) return;
+            if (!this.isRunning || this.isContextLost) return;
             // [Clipmap] Frame interval for getFrameTimings() (no GPU timestamps on WebGL2).
             const frameAt = performance.now();
             this._lastIntervalMs = this._lastRenderAt ? frameAt - this._lastRenderAt : null;
@@ -101,6 +103,8 @@ export function applyLifecycleMethods(Klass) {
 
         start() {
             this.isRunning = true;
+            // While the context is lost, remember the request; restore resumes.
+            if (this.isContextLost) { this._resumeAfterRestore = true; return; }
             this.render();
         },
 

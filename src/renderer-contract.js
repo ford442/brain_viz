@@ -41,6 +41,7 @@
  * @property {number} targetFov
  * @property {{x: number, y: number}} rotation
  * @property {{x: number, y: number}} targetRotation
+ * @property {Readonly<import('./renderer-capabilities.js').RendererCapabilities>} capabilities - [Capabilities] What this device can run, frozen: `supportedVoxelDims` (the Field Resolution selector disables the rest), `clipmapSupported`/`clipmapReason`, `timestampQuery`, `hdrOutput`, `asyncPipelines`, `contextLossRecovery`, the active `limits`, the `shortfalls` the adapter could not grant, and `adapter` vendor/architecture for bug reports. Conservative (`initialized: false`) until `initialize()` resolves; replaced — never mutated — by a reinitialize or a WebGL2 context restore, so read it fresh rather than caching it. Built by src/renderer-capabilities.js on both backends.
  *
  * @property {() => Promise<void>} initialize - Acquire the backend context (GPU device / WebGL2 context) and build initial GPU-side resources.
  * @property {() => void} start - Begin the render loop (sets `isRunning = true`).
@@ -99,13 +100,22 @@
  * reconfigure(), getSynaptiXPerformanceStats() (WebGL implements this one too,
  * but with a different stat shape — see docs/webgl-fallback.md),
  * readBrickSnapshot() ([Clipmap] reads the fine brick's render copy back for
- * verification — resolves null while the brick is off), and every
- * `init*`/pipeline-internal method (initComputePipeline, initSomaPipeline,
- * initClipmap, …).
+ * verification — resolves null while the brick is off), setHdrOutput(enabled)
+ * ([HDR] async; resolves false unless `capabilities.hdrOutput` and the display
+ * still reports HDR), getPipelineStatus() ([Async Pipelines] which pipeline
+ * groups are compiling / ready / failed — also dispatched as the
+ * 'neuroweaver:pipelines' canvas event), loadPipelineGroup() /
+ * ensurePipelineGroup(), `shaderDiagnostics` (latest `[shader <label>] line:col`
+ * messages — also the 'neuroweaver:shader-diagnostics' canvas event), and every
+ * `init*`/`build*`/pipeline-internal method (initComputeResources,
+ * buildCorePipelines, buildConnectomePipelines, initClipmap, …).
  *
  * WebGL2-only (`BrainRendererWebGL`): setDebugOptions(), getDebugOptions(),
  * resize(), beginXRFrame(), drawXRView() (WebXR requires the WebGL2 backend —
- * see webxr-manager.js), and the draw-/build-/update-prefixed rendering internals.
+ * see webxr-manager.js), onContextLost / onContextRestored (optional app hooks
+ * around a WebGL context loss; the backend recovers by itself —
+ * brain-renderer-webgl/context.js), and the draw-/build-/update-prefixed
+ * rendering internals.
  *
  * See docs/webgl-fallback.md for the full feature by backend capability matrix.
  * @typedef {never} BrainRendererBackendExtensions
@@ -121,7 +131,7 @@
  * @typedef {Object} BrainRendererRuntimeState
  * @property {'webgpu'|'webgl'} [backendType] - Which backend this is.
  * @property {GPUDevice|null} [device] - WebGPU only; null after dispose().
- * @property {boolean} [isContextLost] - WebGPU only: true once the device was lost, until reinitialize().
+ * @property {boolean} [isContextLost] - True while the GPU context is gone. WebGPU: once the device was lost, until reinitialize(). WebGL2: between 'webglcontextlost' and the automatic rebuild on 'webglcontextrestored'.
  * @property {boolean} [isDestroyed] - Set once destroy() has run.
  * @property {Object|null} [xrSession] - WebGL2 only (WebXR).
  * @property {boolean} [xrPresenting] - WebGL2 only (WebXR).

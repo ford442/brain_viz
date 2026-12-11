@@ -2,7 +2,7 @@
 // Extracted from main.js
 import { SynaptiXEngine } from './synaptix-engine.js';
 import { TensorPlayer } from './tensor-player.js';
-import { WEBGPU_ONLY_NOTE } from './ui-backend-capabilities.js';
+import { WEBGPU_ONLY_NOTE, applyVoxelDimCapabilities } from './ui-backend-capabilities.js';
 
 export function setupSynaptiXIntegration(renderer, player, controls, inputs, labels, inferenceEngine, aiPromptRef, rendererInfo) {
     const styleSynaptix = document.getElementById('style-mode-synaptix');
@@ -185,6 +185,12 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
     const voxelDimSelect = document.getElementById('select-voxel-dim');
     const voxelDimStatus = document.getElementById('voxel-dim-status');
     if (voxelDimSelect) {
+        // [Capabilities] Grey out what this GPU cannot hold rather than let
+        // setVoxelDim() fail with a device-limit error.
+        const unavailableDims = applyVoxelDimCapabilities(voxelDimSelect, renderer.capabilities);
+        if (unavailableDims.length && voxelDimStatus) {
+            voxelDimStatus.textContent = `${unavailableDims.map((d) => `${d}³`).join(', ')} unavailable: this GPU's limits are too small (Activity → GPU Diagnostics).`;
+        }
         voxelDimSelect.value = String(renderer.voxelDim);
         voxelDimSelect.addEventListener('change', () => {
             const dim = Number(voxelDimSelect.value);

@@ -1,7 +1,6 @@
 // @ts-check
-import { vertexShader, fragmentShader } from '../shaders.js';
-import { fiberVertexShader, fiberFragmentShader } from '../shaders/fiber.js';
 import { createGPUContext, configureCanvas, destroyGPUResources, GPUTimer } from './gpu-context.js';
+import { pendingCapabilities } from '../renderer-capabilities.js';
 
 export function applyCoreMethods(Target) {
     /**
@@ -70,7 +69,6 @@ export function applyCoreMethods(Target) {
         // All adapter/device/canvas options live in ./gpu-context.js.
         const gpu = await createGPUContext({
             canvas: this.canvas,
-            voxelCount: this.voxelCount,
             onDeviceLost: (info) => this.handleDeviceLost(info),
             onUncapturedError: (error) => {
                 this.lastGPUError = error;
@@ -81,9 +79,15 @@ export function applyCoreMethods(Target) {
         this.context = gpu.context;
         this.gpuFeatures = gpu.features;
         this.isContextLost = false;
+        // [Capabilities] Frozen; replaced (never mutated) on reinitialize().
+        this.capabilities = gpu.capabilities;
+        // SDR on every (re)init: HDR output is opt-in (setHdrOutput()).
+        this.hdrOutput = false;
+        this.sceneFormat = gpu.format;
+        this.canvasFormat = gpu.format;
+        this.resetPipelineGroups();
         // GPU-time budget probe; a no-op when the adapter lacks 'timestamp-query'.
         this.gpuTimer = new GPUTimer(this.device, gpu.hasTimestampQuery);
-        const format = gpu.format;
         
         // Geometry
         const geometry = this.buildGeometry();
@@ -118,7 +122,8 @@ export function applyCoreMethods(Target) {
         // [Field Resolution] Kept on `this` so setVoxelDim() can rebuild the
         // bind groups against freshly-sized storage buffers without rebuilding
         // every pipeline (the layout itself is dim-independent).
-        const renderBindGroupLayout = this.renderBindGroupLayout = this.device.createBindGroupLayout({
+        this.renderBindGroupLayout = this.device.createBindGroupLayout({
+    label: 'scene',
     entries: [
         { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
         { binding: 1, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
@@ -131,73 +136,30 @@ export function applyCoreMethods(Target) {
     ]
         });
 
-        // [Clipmap] Brick textures, step pipeline and cortical-patch pipelines.
-        // Before the render bind groups: they bind the brick render texture.
-        this.initClipmap(format);
+        // [Clipmap] Brick textures and layouts; starts its pipelines compiling
+        // in the background. Before the render bind groups: they bind the
+        // brick render texture.
+        this.initClipmap();
         
         // Create Bind Group for Rendering
         // Binding 0: Uniforms (MVP, Time, Style, etc.)
         // Binding 1: Volumetric Data (Read-Only Storage)
         this.createRenderBindGroups();
-        
-        // --- PIPELINE 1: SOLID MESH ---
-        this.pipeline = this.device.createRenderPipeline({
-    layout: this.device.createPipelineLayout({ bindGroupLayouts: [renderBindGroupLayout] }),
-    vertex: {
-        module: this.device.createShaderModule({ code: vertexShader }),
-        entryPoint: 'main',
-        buffers: [
-            { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }, // Pos
-            { arrayStride: 16, attributes: [{ shaderLocation: 1, offset: 0, format: 'float32x4' }] }  // Normal (padded to match shared shader)
-        ]
-    },
-    fragment: {
-        module: this.device.createShaderModule({ code: fragmentShader }),
-        entryPoint: 'main',
-        targets: [{ format: format, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } } }] 
-    },
-    primitive: { topology: 'triangle-list', cullMode: 'none' },
-    depthStencil: { depthWriteEnabled: false, depthCompare: 'less', format: 'depth32float' }
-        });
+        this.initSynaptiXBridges();
+        this.initComputeResources();
+        // [Phase 7] Post-Processing layout + sampler.
+        this.initPostResources();
 
-        // --- PIPELINE 2: FIBERS ---
-        this.fiberPipeline = this.device.createRenderPipeline({
-    layout: this.device.createPipelineLayout({ bindGroupLayouts: [renderBindGroupLayout] }),
-    vertex: {
-        module: this.device.createShaderModule({ code: fiberVertexShader }),
-        entryPoint: 'main', 
-        buffers: [
-            { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] },
-            { arrayStride: 16, attributes: [{ shaderLocation: 1, offset: 0, format: 'float32x4' }] },
-            { arrayStride: 16, attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x4' }] },
-            {
-                arrayStride: 24,
-                attributes: [
-                    { shaderLocation: 3, offset: 0, format: 'float32x3' },
-                    { shaderLocation: 4, offset: 12, format: 'float32x3' }
-                ]
-            },
-            { arrayStride: 16, attributes: [{ shaderLocation: 5, offset: 0, format: 'float32x4' }] }
-        ]
-    },
-    fragment: {
-        module: this.device.createShaderModule({ code: fiberFragmentShader }),
-        entryPoint: 'main',
-        targets: [{ format: format, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' } } }] 
-    },
-    primitive: { topology: 'triangle-list' }, 
-    depthStencil: { depthWriteEnabled: true, depthCompare: 'less', format: 'depth32float' }
-        });
-
-        this.initSomaPipeline(renderBindGroupLayout, format);
-        this.initSparkPipeline(renderBindGroupLayout, format);
-        this.initImmunePipeline(renderBindGroupLayout, format);
-        this.initPointCloudPipeline(renderBindGroupLayout, format);
-        this.initSynaptiXBridges(format);
-        this.initComputePipeline();
-
-        // [Phase 7] Post-Processing Init
-        this.initPostProcessing(format);
+        // [Async Pipelines] Frame 1 needs the mesh, field-step and post
+        // pipelines; they compile off the main thread, together. Connectome,
+        // SynaptiX-bridge and cortical-patch pipelines compile on first use
+        // (pipelines.js). A shader or descriptor error rejects here with the
+        // pipeline's label, and the factory falls back to WebGL2 with it.
+        const coreReady = await this.loadPipelineGroup('core');
+        if (!coreReady) {
+            const failed = this._pipelineGroups?.get('core');
+            throw new Error(failed?.error || 'WebGPU core pipelines were not created (device lost during startup?)');
+        }
 
         // Ensure canvas dimensions are valid before creating depth texture
         const width = Math.max(1, this.canvas.width);
@@ -217,6 +179,9 @@ export function applyCoreMethods(Target) {
     Target.prototype.dispose = function() {
         this.isRunning = false;
         if (this.gpuTimer) { this.gpuTimer.destroy(); this.gpuTimer = null; }
+        // In-flight pipeline compiles resolve against a dead device; dropping
+        // the groups makes their results stale (loadPipelineGroup()).
+        this.resetPipelineGroups();
         destroyGPUResources(this);
         if (this.context && typeof this.context.unconfigure === 'function') {
             try { this.context.unconfigure(); } catch (e) { /* context already gone */ }
@@ -227,6 +192,7 @@ export function applyCoreMethods(Target) {
         this.device = null;
         this.context = null;
         this.adapter = null;
+        this.capabilities = pendingCapabilities('webgpu');
     };
 
     /**
@@ -253,6 +219,7 @@ export function applyCoreMethods(Target) {
         this.isRunning = false;
         if (this.gpuTimer) { this.gpuTimer.enabled = false; this.gpuTimer = null; }
         console.warn(`[BrainRenderer] WebGPU device lost (${info?.reason || 'unknown'}): ${info?.message || ''}`);
+        this.resetPipelineGroups();
         destroyGPUResources(this);
         if (typeof this.onDeviceLost === 'function') {
             try {
@@ -266,7 +233,7 @@ export function applyCoreMethods(Target) {
     /** Re-apply the canvas configuration (e.g. after an external unconfigure). */
     Target.prototype.reconfigure = function() {
         if (!this.device || !this.context) return;
-        configureCanvas(this.context, this.device);
+        configureCanvas(this.context, this.device, { hdr: Boolean(this.hdrOutput) });
     };
 
     Target.prototype.setParams = function(newParams) {

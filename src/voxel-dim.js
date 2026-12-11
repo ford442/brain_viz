@@ -25,8 +25,10 @@ export const DEFAULT_VOXEL_DIM = 32;
  * The list is deliberately short and power-of-two-ish rather than "any integer":
  *   - the compute pass dispatches ceil(dim³ / 64) workgroups, so dim³ should be
  *     a multiple of the 64-invocation workgroup size (32³, 48³ and 64³ all are);
- *   - `deriveRequiredLimits()` sizes the WebGPU device for `MAX_VOXEL_DIM` up
- *     front, so a runtime switch never needs a new device;
+ *   - `deriveRequiredLimits()` asks the WebGPU device for `MAX_VOXEL_DIM` up
+ *     front, so a runtime switch never needs a new device; on an adapter that
+ *     cannot grant that, the dims it can hold are `capabilities.supportedVoxelDims`
+ *     (`src/renderer-capabilities.js`);
  *   - every dim here is exercised by tests/test_voxel_dim.js.
  */
 export const SUPPORTED_VOXEL_DIMS = Object.freeze([32, 48, 64]);

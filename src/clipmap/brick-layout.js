@@ -40,7 +40,8 @@ export const AFFINITY_STRIDE = AFFINITY_SLOTS * 4;
 
 /**
  * The largest brick the WebGPU device is provisioned for. `deriveRequiredLimits()`
- * sizes the 3D-texture limit from this, the way it sizes storage limits from
+ * asks for the 3D-texture limit from this (clamped to the adapter, see
+ * `clipmapLimitRequirements()`), the way it sizes storage limits from
  * MAX_VOXEL_DIM, so a later 128³ brick does not need a new device.
  */
 export const MAX_BRICK_DIM = 128;
