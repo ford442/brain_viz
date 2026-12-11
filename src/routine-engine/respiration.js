@@ -16,7 +16,7 @@ export function updateRespiration(player, deltaTime) {
     if (player.respirationActive) {
         // Read target energy from the AudioReactor if available.
         let targetRate = 1.0;
-        const audioReactor = /** @type {*} */ (window).audioReactor;
+        const audioReactor = /** @type {*} */ (globalThis).audioReactor;
         if (audioReactor && audioReactor.isActive) {
             const features = audioReactor.getFeatures();
             targetRate = 1.0 + (features.energy * 2.5); // Higher energy -> faster breathing

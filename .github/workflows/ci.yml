@@ -15,12 +15,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
-          node-version: '20'
+          node-version-file: '.nvmrc'
           cache: 'npm'
 
       - name: Install Node dependencies
@@ -35,7 +35,7 @@ jobs:
       # source is the slow part, and only happens on a cache miss.
       - name: Cache naga
         id: naga-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.cargo/bin/naga
           key: naga-cli-29.0.3-${{ runner.os }}
@@ -77,11 +77,11 @@ jobs:
       - name: Bundle-size budget
         run: npm run check:bundle
 
-      - name: Python smoke test
+      - name: Production-build smoke test (vite preview under /brain-viz/)
         run: python3 scripts/test_run.py
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
@@ -94,7 +94,7 @@ jobs:
 
       - name: Cache Playwright browsers
         id: playwright-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
@@ -138,7 +138,7 @@ jobs:
 
       - name: Upload style diffs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: style-diffs
           path: verification/diffs/
@@ -153,7 +153,7 @@ jobs:
 
       - name: Upload verification screenshots
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: verification-screenshots
           path: verification/**/*.png

@@ -70,8 +70,11 @@ export function registerEffectsAudioHandlers(handlers, player) {
 
     // [Phase 2] Haptic Feedback API
     handlers.set('haptic', (evt) => {
-        if (navigator.vibrate && evt.duration) {
-            navigator.vibrate(evt.duration);
+        // `navigator` does not exist in Node < 21 (the headless test runner) and
+        // `vibrate` is missing on desktop Safari/Firefox: guard both.
+        const nav = typeof navigator === 'undefined' ? null : navigator;
+        if (nav && typeof nav.vibrate === 'function' && evt.duration) {
+            nav.vibrate(evt.duration);
         }
     });
 

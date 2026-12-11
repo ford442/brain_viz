@@ -63,7 +63,16 @@ def verify() -> None:
                 "if (!btn) return false; btn.click(); return true; }"
             )
             assert opened, "Could not find 'Open Timeline Editor' button"
-            page.wait_for_timeout(500)
+            # The editor is a lazily imported chunk: wait for its toolbar rather
+            # than sleeping a fixed 500 ms (flaky on a cold dev server).
+            try:
+                page.wait_for_function(
+                    "() => Array.from(document.querySelectorAll('button'))"
+                    ".some(b => b.textContent === '+ Add Event')",
+                    timeout=10000,
+                )
+            except Exception:
+                pass  # fall through to the explicit assertion below
 
             added = page.evaluate(
                 "() => { const btn = Array.from(document.querySelectorAll('button'))"

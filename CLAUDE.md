@@ -24,7 +24,7 @@ npm run check:facade           # Both renderer backends implement src/renderer-c
 npm run dev                    # Start dev server (http://localhost:5173)
 npm run build                  # Build production bundle to dist/
 npm run preview                # Preview production build locally
-python3 scripts/test_run.py    # Smoke test (checks if server responds)
+npm run build && python3 scripts/test_run.py  # Production-build smoke test (vite preview under /brain-viz/)
 python3 verification/verify_suite.py  # Full visual verification suite (WebGL fallback)
 python3 verification/verify_clipmap_webgpu.py  # Optional WebGPU-only clipmap check (SwiftShader is fine)
 ```
