@@ -1,7 +1,7 @@
 // src/shaders/volumetric-compute.js
 // [Neuro-Weaver] Compute shader updating the volumetric tensor buffer (signal propagation/diffusion).
 // Split out of the former monolithic shaders.js.
-import { CONSTANTS, HELPERS, VOXEL_DIM_FROM_PARAMS } from './render-shared.js';
+import { CONSTANTS, HELPERS, REGION_ATLAS_HELPERS, VOXEL_DIM_FROM_PARAMS, regionAtlasBindingsWGSL } from './render-shared.js';
 import { TENSOR_PARAMS_STRUCT_WGSL } from './uniform-layout.js';
 import { fieldStepWGSL, COARSE_FIELD_STEP, FIELD_STEP_HELPERS } from './field-step.js';
 
@@ -10,6 +10,7 @@ export const computeShader = `
 ${CONSTANTS}
 ${VOXEL_DIM_FROM_PARAMS}
 ${HELPERS}
+${REGION_ATLAS_HELPERS}
 ${FIELD_STEP_HELPERS}
 
 ${TENSOR_PARAMS_STRUCT_WGSL}
@@ -21,6 +22,8 @@ ${TENSOR_PARAMS_STRUCT_WGSL}
 @group(0) @binding(2) var<storage, read> fiberDirections: array<vec4<f32>>;
 @group(0) @binding(3) var<storage, read> aiTensor: array<f32>;
 @group(0) @binding(4) var<storage, read_write> nextTensor: array<f32>;
+// [Anatomy] §3.1 region atlas: labels at the field's resolution + the table.
+${regionAtlasBindingsWGSL(5, 6)}
 
 fn getIndex(x: u32, y: u32, z: u32) -> u32 {
     return z * params.voxelDim * params.voxelDim + y * params.voxelDim + x;

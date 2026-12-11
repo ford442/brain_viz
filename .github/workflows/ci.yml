@@ -128,6 +128,14 @@ jobs:
         continue-on-error: true
         run: npm run verify:webgpu-styles
 
+      # The region atlas (docs/tensor-physics.md §3.1) in the app: the label
+      # texture read back after setVoxelDim(48|64) and setRegionAtlas(), every
+      # bind group rebuilt, the fine brick stepping with it, and the same
+      # state machine on the WebGL2 fallback. Reported like the checks above.
+      - name: Region atlas in the app (WebGPU SwiftShader + WebGL2)
+        continue-on-error: true
+        run: npm run verify:region-atlas
+
       - name: Upload style diffs
         if: always()
         uses: actions/upload-artifact@v4

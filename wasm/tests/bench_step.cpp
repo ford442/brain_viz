@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -54,11 +55,34 @@ void apply_bench_scenario(BrainTensorParams& p, uint32_t dim)
     p.retentionBias[3] = 0.2f;
 }
 
+// §3.1 The app always runs with an atlas (the procedural one by default), and
+// the engine cannot build that one: its rules live only in
+// src/anatomy/procedural-atlas.js. Hashed labels over the procedural table keep
+// the per-voxel row lookup and the §6.7 flow-bias branch in the timing.
+void upload_bench_atlas(void* engine, uint32_t dim)
+{
+    const float table[] = {
+        0.96f, 0.10f, 0.0f, 0.0f,    // default
+        0.998f, 0.15f, -1.0f, 1.0f,  // frontal
+        0.92f, 0.04f, 0.0f, 2.0f,    // occipital
+        0.95f, 0.10f, 0.0f, 3.0f,    // temporal
+        0.94f, 0.12f, 0.0f, 4.0f,    // parietal
+    };
+    const uint32_t count = dim * dim * dim;
+    std::vector<uint8_t> labels(count);
+    for (uint32_t i = 0; i < count; ++i) labels[i] = static_cast<uint8_t>(((i * 2246822519u) >> 13) % 5u);
+    if (!bte_set_region_atlas(engine, labels.data(), count, table, 5u)) {
+        std::fprintf(stderr, "[bench] bte_set_region_atlas rejected the bench atlas\n");
+        std::exit(1);
+    }
+}
+
 double bench(uint32_t dim, bool fibers, uint32_t steps, uint32_t threads)
 {
     void* engine = bte_create(dim);
     if (threads > 0u) bte_set_thread_count(engine, threads);
     if (fibers) bte_fill_reference_fiber_affinities(engine);
+    upload_bench_atlas(engine, dim);
     BrainTensorParams params{};
     apply_bench_scenario(params, dim);
 

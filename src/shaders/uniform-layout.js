@@ -19,6 +19,8 @@
 // re-introduce a handwritten struct — tests/test_uniform_layout.js fails the
 // build if one appears.
 
+import { REGION_ROW_FLOATS, REGION_TABLE_ROWS, REGION_ZONE_COUNT } from '../anatomy/region-table.js';
+
 /** @typedef {import('../types.js').UniformLayoutField} UniformLayoutField */
 /** @typedef {import('../types.js').UniformLayout} UniformLayout */
 
@@ -516,6 +518,14 @@ ${TENSOR_PARAMS_STRUCT_C}
 // (COMPUTE_UNIFORM_LAYOUT_HASH). bte_params_layout_hash() returns it, because
 // a layout change can keep the size: see docs/tensor-physics.md §5.
 #define BTE_PARAMS_LAYOUT_HASH 0x${COMPUTE_UNIFORM_LAYOUT_HASH.toString(16).padStart(8, '0')}u
+
+// §3.1 region atlas ABI (bte_set_region_atlas), from src/anatomy/region-table.js:
+// labels are one byte per voxel, so at most BTE_REGION_TABLE_ROWS rows; each
+// row is BTE_REGION_ROW_FLOATS floats (decay, diffusion, flowBias, zone), and
+// a row's zone is below BTE_REGION_ZONE_COUNT.
+#define BTE_REGION_TABLE_ROWS ${REGION_TABLE_ROWS}u
+#define BTE_REGION_ROW_FLOATS ${REGION_ROW_FLOATS}u
+#define BTE_REGION_ZONE_COUNT ${REGION_ZONE_COUNT}u
 
 #ifdef __cplusplus
 } // extern "C"

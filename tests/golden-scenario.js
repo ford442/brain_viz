@@ -9,7 +9,14 @@
 // of hiding behind a zero parameter. The neuromod scenario adds §3.4 off its
 // defaults for the same reason: at the defaults every neuromodulator scale is
 // exactly 1, so the baseline scenario cannot see a broken §3.4.
+//
+// A scenario may name a region atlas (`atlas`, an id in GOLDEN_ATLASES). The two
+// that predate the atlas do not, and step with the procedural one: their
+// fixtures were made when the procedural rules were the field's code, and they
+// still reproduce bit for bit — the proof that §3.1's lookup changed nothing.
 import { makeReferenceFiberAffinities, resolveFieldParams, stepTensorField } from '../src/physics/tensor-field.js';
+import { PROCEDURAL_ATLAS_ID } from '../src/anatomy/procedural-atlas.js';
+import { GOLDEN_ATLASES, SHELL_ATLAS_ID } from './golden-atlases.js';
 
 export const GOLDEN_SCENARIO = Object.freeze({
     name: 'baseline-v1',
@@ -66,14 +73,42 @@ export const NEUROMOD_SCENARIO = Object.freeze({
 });
 
 /**
+ * §3.1 the region atlas as data: the neuromod run over a non-box atlas
+ * (tests/golden-atlases.js) whose rows differ from the procedural table and
+ * share zones, so a stepper that ignores the labels, misreads the table, or
+ * maps a row to the wrong §3.4 lobe lands somewhere else.
+ */
+export const ATLAS_SCENARIO = Object.freeze({
+    name: 'atlas-v1',
+    atlas: SHELL_ATLAS_ID,
+    voxelDim: GOLDEN_SCENARIO.voxelDim,
+    steps: GOLDEN_SCENARIO.steps,
+    dt: GOLDEN_SCENARIO.dt,
+    params: NEUROMOD_SCENARIO.params,
+});
+
+/**
  * Every fixture, by file stem under tests/fixtures/. `baseline-v1` predates
  * §3.4 and was deliberately not regenerated when it landed — it is the proof
- * that the neuromodulator defaults are an exact identity.
+ * that the neuromodulator defaults are an exact identity. Neither it nor
+ * `neuromod-v1` was regenerated for the region atlas (§3.1) either.
  */
 export const GOLDEN_FIXTURES = Object.freeze([
     Object.freeze({ stem: 'tensor-field-golden', scenario: GOLDEN_SCENARIO }),
     Object.freeze({ stem: 'tensor-field-golden-neuromod', scenario: NEUROMOD_SCENARIO }),
+    Object.freeze({ stem: 'tensor-field-golden-atlas', scenario: ATLAS_SCENARIO }),
 ]);
+
+/**
+ * The region atlas a scenario steps with: the one it names, else the procedural one.
+ * @param {{voxelDim: number, atlas?: string}} scenario
+ */
+export function scenarioAtlas(scenario) {
+    const id = scenario.atlas ?? PROCEDURAL_ATLAS_ID;
+    const make = GOLDEN_ATLASES[id];
+    if (!make) throw new Error(`golden scenario: unknown region atlas '${id}'`);
+    return make(scenario.voxelDim);
+}
 
 /**
  * Maximum absolute per-voxel difference tolerated between the JavaScript
@@ -106,10 +141,11 @@ export function runGoldenScenario(scenario = GOLDEN_SCENARIO, steps = scenario.s
     const field = new Float32Array(count);
     const next = new Float32Array(count);
     const fiberAffinity = makeReferenceFiberAffinities(voxelDim);
+    const regionAtlas = scenarioAtlas(scenario);
 
     for (let step = 0; step < steps; step++) {
         const p = resolveFieldParams({ ...params, voxelDim, time: step * dt });
-        stepTensorField(field, next, { params: p, fiberAffinity, frame: step });
+        stepTensorField(field, next, { params: p, fiberAffinity, frame: step, regionAtlas });
         field.set(next);
     }
     return field;

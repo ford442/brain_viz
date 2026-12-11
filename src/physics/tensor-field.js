@@ -113,62 +113,55 @@ export const ZONE_TEMPORAL = 3;
 export const ZONE_PARIETAL = 4;
 
 /**
- * §3.1 `regionZone(worldPosition)` — which anatomical zone a voxel is in, the
- * one place the zone tests are written. regionPhysics() reads it, and so does
- * the §3.4 regional retention.
+ * §3.1 One row of the region table: what a label means to the field.
  *
- * The boundaries are compared against the *float32* value of each literal.
- * A voxel centre often lands exactly on a boundary (wy = 0.6 for y = 22 at
- * dim 32), and float32 0.6 is 0.6000000238…, so `wy > 0.6` is true in double
- * and false in float. Comparing in float32 is what puts that voxel in the same
- * lobe in JS as it is in C++/WGSL. See docs/tensor-physics.md §8.3.
+ * Anatomy is data. The field no longer decides which lobe a voxel is in from
+ * its coordinates; it reads the voxel's label from a region atlas
+ * (src/anatomy/region-atlas.js) and the label's row from that atlas's table.
+ * The stylised lobes the field has always had are one atlas among several —
+ * the built-in procedural one (src/anatomy/procedural-atlas.js), the only
+ * place their boundaries are written.
  *
- * @returns {number} ZONE_DEFAULT … ZONE_PARIETAL
+ * @typedef {Object} RegionRow
+ * @property {number} zone - §3.4 lobe whose `retentionBias` modulates this row (ZONE_*); 0 for none.
+ * @property {number} decay - Per-step retention, in [0.5, 1].
+ * @property {number} diffusion - Neighbourhood coupling, in [0, 0.25].
+ * @property {number} flowBias - Below −0.1 the voxel draws from +z (§6.7), in [−1, 1].
+ * @property {string} [name] - Display name (the field ignores it).
  */
-export function regionZone(wx, wy, wz) {
-    if (wz > fr(0.5)) return ZONE_FRONTAL;
-    if (wz < fr(-0.5)) return ZONE_OCCIPITAL;
-    if (Math.abs(wx) > fr(0.8)) return ZONE_TEMPORAL;
-    if (wy > fr(0.6)) return ZONE_PARIETAL;
-    return ZONE_DEFAULT;
-}
 
 /**
- * §3.1 `getRegionPhysics(worldPosition, style)` — the anatomical zone model.
- * Ported verbatim from render-shared.js (the 2-argument signature; the former
- * 4-argument neuromodulator fork in src/shaders/shared.js no longer exists —
- * neuromodulation is §3.4, applied on top of this table). Zone tests live in
- * regionZone().
+ * §3.1 What the field reads of a region atlas: one label per voxel (`dim³`,
+ * `z·dim² + y·dim + x`) and the table the labels index. createRegionAtlas()
+ * builds and validates one.
  *
- * @returns {{decay: number, diffusion: number, flowBias: number}}
+ * @typedef {Object} RegionAtlasInput
+ * @property {number} dim
+ * @property {Uint8Array} labels
+ * @property {ReadonlyArray<Readonly<RegionRow>>} regions
  */
-export function regionPhysics(wx, wy, wz, style) {
-    let decay = 0.96;
-    let diffusion = 0.1;
-    let flowBias = 0.0;
 
-    const zone = regionZone(wx, wy, wz);
-    if (zone === ZONE_FRONTAL) {           // Frontal: hyper-retention
-        decay = 0.998;
-        diffusion = 0.15;
-        flowBias = -1.0;
-    } else if (zone === ZONE_OCCIPITAL) {  // Occipital: fast visual processing
-        decay = 0.92;
-        diffusion = 0.04;
-    } else if (zone === ZONE_TEMPORAL) {   // Temporal: auditory / memory
-        decay = 0.95;
-    } else if (zone === ZONE_PARIETAL) {   // Parietal: sensory integration
-        decay = 0.94;
-        diffusion = 0.12;
-    }
+/**
+ * §3.1 The cyber-style row. Overrides every row's physics, but not its zone:
+ * §3.4 still modulates a cyber voxel by its anatomical lobe.
+ * @type {Readonly<{decay: number, diffusion: number, flowBias: number}>}
+ */
+const CYBER_REGION = Object.freeze({ decay: 0.92, diffusion: 0.05, flowBias: 0.0 });
 
-    if (Math.abs(style - 1.0) < fr(0.1)) { // Cyber mode: digital signal logic
-        diffusion = 0.05;
-        decay = 0.92;
-        flowBias = 0.0;
-    }
-
-    return { decay, diffusion, flowBias };
+/**
+ * §3.1 `regionPhysics(row, style)` — the physics of one region-table row,
+ * after the cyber-style override. Returns the row itself (or the shared cyber
+ * row), so the per-voxel call allocates nothing.
+ *
+ * There is one signature and no zone tests here: which row a voxel has is
+ * the atlas's business (§3.1), and neuromodulation is §3.4, applied on top.
+ *
+ * @param {Readonly<{decay: number, diffusion: number, flowBias: number}>} region
+ * @param {number} style
+ * @returns {Readonly<{decay: number, diffusion: number, flowBias: number}>}
+ */
+export function regionPhysics(region, style) {
+    return Math.abs(style - 1.0) < fr(0.1) ? CYBER_REGION : region;
 }
 
 /** §3.2 `getHypoxiaPhysics()` — (decayMod, diffusionMod, freqBoost). */
@@ -190,6 +183,24 @@ export const DECAY_RATE_BASELINE = 0.96;
 export const DIFFUSION_RATE_BASELINE = 0.1;
 /** §3.4 `retentionBias` at which every lobe's `regionalLoss` is exactly 1: frontal, occipital, temporal, parietal. */
 export const RETENTION_BASELINE = Object.freeze([0.5, 0.0, 0.2, 0.2]);
+
+/**
+ * §3.1 The Default row: no lobe, and the §3.4 baselines as its physics. It is
+ * row 0 of the procedural atlas, and the whole table of a field stepped with
+ * no atlas at all — every voxel label 0 — which is what the C++ engine does
+ * until an atlas is uploaded (bte_set_region_atlas).
+ * @type {Readonly<RegionRow>}
+ */
+export const DEFAULT_REGION = Object.freeze({
+    name: 'default',
+    zone: ZONE_DEFAULT,
+    decay: DECAY_RATE_BASELINE,
+    diffusion: DIFFUSION_RATE_BASELINE,
+    flowBias: 0.0,
+});
+
+/** The table of a field with no atlas. */
+const NO_ATLAS_REGIONS = Object.freeze([DEFAULT_REGION]);
 
 /**
  * §3.4 The global neuromodulator scales — everything but the per-lobe term,
@@ -243,6 +254,21 @@ export function indexToWorld(index, dim, out) {
     out[1] = ((y / dim) * 2.0 - 1.0) * BRAIN_RANGE;
     out[2] = ((z / dim) * 2.0 - 1.0) * BRAIN_RANGE;
     return out;
+}
+
+/**
+ * §4.1 One axis of a voxel's world position, in float32 — exactly the value the
+ * step, the C++ engine (`voxel_to_world`) and WGSL (`indexToWorld`) compute.
+ * Region atlases generated from world-space rules (the procedural atlas) must
+ * use this, not indexToWorld() above, which is double: a voxel centre often
+ * lands exactly on a rule's boundary (§8.3), and the two disagree there.
+ *
+ * @param {number} i - integer voxel coordinate on one axis
+ * @param {number} dim
+ * @returns {number}
+ */
+export function voxelToWorld(i, dim) {
+    return fr(fr(fr(i / dim) * 2.0 - 1.0) * BRAIN_RANGE);
 }
 
 /**
@@ -467,12 +493,22 @@ export function makeReferenceFiberAffinities(dim) {
  *        already unit-normalised by normalizeFiberAffinities()
  * @param {Float32Array|null} [opts.aiField]        dim³ SynaptiX AI tensor
  * @param {number} [opts.frame]  integer step counter, seeds the voxel hash
+ * @param {RegionAtlasInput|null} [opts.regionAtlas]  the region labels and
+ *        table (§3.1) at this `dim`. Null steps every voxel with DEFAULT_REGION — the
+ *        same as the C++ engine before an atlas is uploaded. The renderers and
+ *        the golden scenarios always pass one (the procedural atlas by default).
  */
-export function stepTensorField(field, next, { params, fiberAffinity = null, aiField = null, frame = 0 }) {
+export function stepTensorField(field, next, { params, fiberAffinity = null, aiField = null, frame = 0, regionAtlas = null }) {
     const p = params;
     const dim = p.voxelDim | 0;
     const total = dim * dim * dim;
     const dim2 = dim * dim;
+    if (regionAtlas && (regionAtlas.dim !== dim || regionAtlas.labels.length !== total)) {
+        throw new Error(`[Tensor Physics] stepTensorField: a ${regionAtlas.dim}³ region atlas cannot label a ${dim}³ field — resample it first (resampleRegionAtlas).`);
+    }
+    // §3.1 Region atlas: one label per voxel, read by index (never by position).
+    const labels = regionAtlas ? regionAtlas.labels : null;
+    const regions = regionAtlas ? regionAtlas.regions : NO_ATLAS_REGIONS;
     const voxelStep = fr(fr(BRAIN_RANGE / dim) * VOXEL_STEP_SCALE);
     const hasFibers = fiberAffinity != null && fiberAffinity.length >= total * FIBER_STRIDE;
     const synaptiX = p.synaptiXActive > 0.5 && aiField != null;
@@ -487,6 +523,10 @@ export function stepTensorField(field, next, { params, fiberAffinity = null, aiF
     // §3.4 Neuromodulation: global scales here, the per-lobe term per voxel.
     const nm = neuromodulation(p.decayRate, p.diffusionRate);
     const retentionBias = [p.retentionBiasX, p.retentionBiasY, p.retentionBiasZ, p.retentionBiasW];
+    // §3.4 The regional retention term depends on the zone alone, so it is
+    // computed once per zone per step rather than once per voxel.
+    const retentionScale = [ZONE_DEFAULT, ZONE_FRONTAL, ZONE_OCCIPITAL, ZONE_TEMPORAL, ZONE_PARIETAL]
+        .map((zone) => retentionLossScale(zone, retentionBias));
     const isotropicMix = spread(0.7, nm.diffusionScale);
     const couplingMix = Math.min(spread(clamp(0.45 + p.fiberCoupling * 0.35, 0.0, 0.92), nm.diffusionScale), 0.92);
     const criticality = avalancheCriticality(p.cognitiveLoad, p.stress, p.fluidActive);
@@ -500,18 +540,20 @@ export function stepTensorField(field, next, { params, fiberAffinity = null, aiF
         const y = (rem / dim) | 0;
         const x = rem % dim;
 
-        const wx = fr(fr(fr(x / dim) * 2.0 - 1.0) * BRAIN_RANGE);
-        const wy = fr(fr(fr(y / dim) * 2.0 - 1.0) * BRAIN_RANGE);
-        const wz = fr(fr(fr(z / dim) * 2.0 - 1.0) * BRAIN_RANGE);
+        const wx = voxelToWorld(x, dim);
+        const wy = voxelToWorld(y, dim);
+        const wz = voxelToWorld(z, dim);
         const npx = clamp01((wx / BRAIN_RANGE) * 0.5 + 0.5);
         const npy = clamp01((wy / BRAIN_RANGE) * 0.5 + 0.5);
         const npz = clamp01((wz / BRAIN_RANGE) * 0.5 + 0.5);
 
         let val = field[index];
 
-        // §6.1 Region physics, neuromodulated (§3.4), then modulated by hypoxia.
-        const region = regionPhysics(wx, wy, wz, p.style);
-        const lossScale = nm.lossScale * retentionLossScale(regionZone(wx, wy, wz), retentionBias);
+        // §6.1 Region physics (§3.1: this voxel's row of the atlas),
+        // neuromodulated (§3.4), then modulated by hypoxia.
+        const row = regions[labels ? labels[index] : 0];
+        const region = regionPhysics(row, p.style);
+        const lossScale = nm.lossScale * retentionScale[row.zone];
         let decay = clamp01(1.0 - (1.0 - region.decay) * lossScale) * hyp.decayMod;
         let diffusion = region.diffusion * nm.diffusionScale * hyp.diffusionMod;
         const flowBias = region.flowBias;
@@ -715,7 +757,7 @@ export function stepTensorField(field, next, { params, fiberAffinity = null, aiF
         if (synaptiX) {
             const aiVal = sampleVoxel(aiField, dim, wx, wy, wz);
             if (aiVal * p.aiInfluence > 0.0005 || val > 0.0005) {
-                const aiRegion = regionPhysics(wx, wy, wz, 1.0);
+                const aiRegion = regionPhysics(row, 1.0);
                 const aiDiffusionBias = clamp01(aiRegion.diffusion / 0.15);
                 const aiGeometricDecay = mix(1.18, 0.86, aiDiffusionBias);
                 const aiSparsity = smoothstep(0.14, 0.82, aiVal);

@@ -12,6 +12,8 @@ import { applySynaptiXBridgeMethods } from './brain-renderer/synaptix-bridges.js
 import { applyPathwayMethods, createPathwayState } from './pathway-renderer.js';
 import { applyResolutionMethods } from './brain-renderer/resolution.js';
 import { applyClipmapMethods } from './brain-renderer/clipmap.js';
+import { applyRegionAtlasMethods } from './brain-renderer/region-atlas.js';
+import { defaultRegionAtlas } from './anatomy/atlas-state.js';
 import { applyCameraFramingMethods } from './camera-framing.js';
 import { DEFAULT_VOXEL_DIM, voxelCountFor } from './voxel-dim.js';
 import { createDefaultRendererParams } from './renderer-params.js';
@@ -109,6 +111,9 @@ export class BrainRenderer {
         this.voxelCount = voxelCountFor(this.voxelDim);
         this._lastHumanTensor = new Float32Array(this.voxelCount);
         this._lastAITensor = new Float32Array(this.voxelCount);
+        // [Anatomy] §3.1 The region atlas the field's regional physics comes
+        // from — the procedural lobes until setRegionAtlas() replaces them.
+        this.regionAtlas = defaultRegionAtlas(this.voxelDim);
         this.synaptixCouplingState = null;
 
         // Stimulus State (V2.2 Initialized)
@@ -161,4 +166,5 @@ applySynaptiXBridgeMethods(BrainRenderer);
 applyPathwayMethods(BrainRenderer);
 applyResolutionMethods(BrainRenderer);
 applyClipmapMethods(BrainRenderer);
+applyRegionAtlasMethods(BrainRenderer);
 applyCameraFramingMethods(BrainRenderer);

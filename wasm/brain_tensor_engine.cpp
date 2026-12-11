@@ -59,6 +59,9 @@ bte::BrainTensorEngine::BrainTensorEngine(uint32_t dim)
                       a + 4u * dim, a + 5u * dim, a + 6u * dim, a + 7u * dim};
     for (uint32_t i = 0u; i < dim; ++i) axis.world[i] = bte::voxel_to_world(i, dim);
 
+    // §3.1 No atlas yet: one Default row, every voxel label 0.
+    regionTable.assign(1u, bte::default_region_row());
+
     // Defaults mirror DEFAULT_FIELD_PARAMS in src/physics/tensor-field.js;
     // a zeroed struct would give a zero mitochondrialFunction and kill every
     // stimulus before the renderer's first upload.
@@ -155,6 +158,13 @@ void bte_set_fiber_affinities(void* engine_ptr, const float* data, uint32_t len)
 void bte_fill_reference_fiber_affinities(void* engine_ptr)
 {
     bte::fill_reference_fiber_affinities(*static_cast<BrainTensorEngine*>(engine_ptr));
+}
+
+uint32_t bte_set_region_atlas(void* engine_ptr, const uint8_t* labels, uint32_t labelCount,
+                              const float* table, uint32_t rows)
+{
+    if (!engine_ptr) return 0u;
+    return bte::set_region_atlas(*static_cast<BrainTensorEngine*>(engine_ptr), labels, labelCount, table, rows) ? 1u : 0u;
 }
 
 void bte_set_ai_tensor(void* engine_ptr, const float* data, uint32_t len)

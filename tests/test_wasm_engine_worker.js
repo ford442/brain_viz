@@ -73,6 +73,7 @@ class FakeEngine {
     copyTensorInto(out) { out.set(this.field); }
     setFiberAffinities(data) { this.log.push(`fibers:${data ? data.length : 'null'}`); return true; }
     setAiTensor(data) { this.log.push(`ai:${data ? data.length : 'null'}`); return true; }
+    setRegionAtlas(atlas) { this.log.push(`atlas:${atlas ? `${atlas.labels.length}/${atlas.table.length}` : 'null'}`); return true; }
     setTensorData(data) { this.field.set(data.subarray(0, this.voxelCount)); this.log.push('tensor'); return true; }
     injectStimulus(x, y, z, intensity) { this.field[1] += intensity; this.log.push(`inject:${intensity}`); }
     reset() { this.field.fill(0); this.log.push('reset'); }
@@ -209,9 +210,13 @@ for (const handoff of /** @type {const} */ (['transfer', 'shared'])) {
         assert.equal(proxy.setFiberAffinities(new Float32Array(proxy.voxelCount * 12)), true);
         assert.equal(proxy.setFiberAffinities(new Float32Array(7)), false, `${label} wrong-sized affinities are refused`);
         proxy.setAiTensor(new Float32Array(proxy.voxelCount));
+        assert.equal(proxy.setRegionAtlas({ labels: new Uint8Array(proxy.voxelCount), table: new Float32Array(8) }), true);
+        assert.equal(proxy.setRegionAtlas({ labels: new Uint8Array(7), table: new Float32Array(4) }), false,
+            `${label} a wrong-sized label volume is refused`);
         await flush();
-        assert.deepEqual(engine.log.slice(0, 5),
-            ['step@1', 'inject:0.5', `fibers:${proxy.voxelCount * 12}`, `ai:${proxy.voxelCount}`, 'step@2'],
+        assert.deepEqual(engine.log.slice(0, 6),
+            ['step@1', 'inject:0.5', `fibers:${proxy.voxelCount * 12}`, `ai:${proxy.voxelCount}`,
+                `atlas:${proxy.voxelCount}/8`, 'step@2'],
             `${label} messages are applied in the order they were sent`);
         proxy.dispose();
     }

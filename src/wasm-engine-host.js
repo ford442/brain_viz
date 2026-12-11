@@ -83,6 +83,7 @@ export function sharedTensorViews(sab, voxelCount) {
  * @property {(out: Float32Array) => void} copyTensorInto
  * @property {(data: Float32Array|null) => boolean} setFiberAffinities
  * @property {(data: Float32Array|null) => boolean} setAiTensor
+ * @property {(atlas: {labels: Uint8Array, table: Float32Array}|null) => boolean} setRegionAtlas
  * @property {(data: Float32Array) => boolean} setTensorData
  * @property {(x: number, y: number, z: number, intensity: number,
  *             opts?: {radius?: number, erase?: boolean, mitochondrialFunction?: number}) => void} injectStimulus
@@ -196,6 +197,9 @@ export function createWasmEngineHost({ post, createEngine, now = () => performan
                     break;
                 case 'ai':
                     eng.setAiTensor(msg.data);
+                    break;
+                case 'atlas':
+                    eng.setRegionAtlas(msg.atlas);
                     break;
                 case 'tensor':
                     eng.setTensorData(msg.data);

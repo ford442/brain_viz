@@ -31,13 +31,12 @@ import { launchBrowser as launchChromium } from './lib/chromium.mjs';
 import { computeShader } from '../src/shaders/volumetric-compute.js';
 import { COMPUTE_UNIFORM_LAYOUT, COMPUTE_UNIFORM_OFFSETS, COMPUTE_UNIFORM_BYTE_SIZE } from '../src/shaders/uniform-layout.js';
 import {
-    BRAIN_RANGE,
     makeReferenceFiberAffinities,
-    regionZone,
     resolveFieldParams,
     stepTensorField,
 } from '../src/physics/tensor-field.js';
-import { GOLDEN_SCENARIO, NEUROMOD_SCENARIO } from '../tests/golden-scenario.js';
+import { packRegionTable } from '../src/anatomy/region-atlas.js';
+import { ATLAS_SCENARIO, GOLDEN_SCENARIO, NEUROMOD_SCENARIO, scenarioAtlas } from '../tests/golden-scenario.js';
 
 const REQUIRE = process.env.REQUIRE_WGSL_ORACLE === '1';
 
@@ -51,11 +50,17 @@ const INERT_DIVERGENCES = Object.freeze({
     electricalActive: 0.0, // no §6.10 hash-placed spikes (§8.1)
 });
 
+// §3.1 Each runs over its golden scenario's region atlas — the procedural one,
+// or (structured-atlas) the non-box shells atlas whose table differs from the
+// procedural one row by row — uploaded to the shader exactly as the renderer
+// uploads it (src/brain-renderer/region-atlas.js).
 const ORACLE_SCENARIOS = [
     { name: 'structured-baseline', from: GOLDEN_SCENARIO },
     { name: 'structured-neuromod', from: NEUROMOD_SCENARIO },
+    { name: 'structured-atlas', from: ATLAS_SCENARIO },
 ].map(({ name, from }) => ({
     name,
+    atlas: scenarioAtlas(from),
     voxelDim: from.voxelDim,
     // WGSL_ORACLE_STEPS=n runs a prefix — for bisecting a disagreement.
     steps: Number(process.env.WGSL_ORACLE_STEPS) || from.steps,
@@ -83,8 +88,6 @@ const MAX_REL_L2 = 3e-4;
 const MAX_MEAN_ABS_DIFF = 1e-5;
 const MAX_LOBE_MEAN_DIFF = 1e-5;
 const MAX_VOXEL_DIFF = 5e-3;
-
-const ZONE_NAMES = ['default', 'frontal', 'occipital', 'temporal', 'parietal'];
 
 function skip(reason) {
     console.warn(`\n!!! wgsl_oracle SKIPPED — ${reason}`);
@@ -119,7 +122,7 @@ function packTensorParams(p) {
 const launchBrowser = () => launchChromium(skip);
 
 /** Runs in the page. Steps the production shader `steps` times; returns the field. */
-async function gpuRun({ shader, voxelDim, steps, dt, paramImages, fibers }) {
+async function gpuRun({ shader, voxelDim, steps, dt, paramImages, fibers, labels, table }) {
     if (!navigator.gpu) return { skip: 'navigator.gpu is undefined (WebGPU disabled in this build).' };
     const adapter = await navigator.gpu.requestAdapter();
     if (!adapter) return { skip: 'no WebGPU adapter.' };
@@ -138,6 +141,15 @@ async function gpuRun({ shader, voxelDim, steps, dt, paramImages, fibers }) {
     device.queue.writeBuffer(field, 0, new Float32Array(count));
     device.queue.writeBuffer(ai, 0, new Float32Array(count));
     device.queue.writeBuffer(fiberBuf, 0, new Float32Array(fibers));
+    // §3.1 region atlas, as src/brain-renderer/region-atlas.js uploads it.
+    const labelTex = device.createTexture({
+        size: [voxelDim, voxelDim, voxelDim], dimension: '3d', format: 'r8uint',
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+    device.queue.writeTexture({ texture: labelTex }, new Uint8Array(labels),
+        { bytesPerRow: voxelDim, rowsPerImage: voxelDim }, [voxelDim, voxelDim, voxelDim]);
+    const tableBuf = device.createBuffer({ size: table.length * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    device.queue.writeBuffer(tableBuf, 0, new Float32Array(table));
 
     device.pushErrorScope('validation');
     const module = device.createShaderModule({ code: shader });
@@ -152,6 +164,8 @@ async function gpuRun({ shader, voxelDim, steps, dt, paramImages, fibers }) {
             { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
             { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
             { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+            { binding: 5, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'uint', viewDimension: '3d' } },
+            { binding: 6, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
         ],
     });
     const pipeline = device.createComputePipeline({
@@ -166,6 +180,8 @@ async function gpuRun({ shader, voxelDim, steps, dt, paramImages, fibers }) {
             { binding: 2, resource: { buffer: fiberBuf } },
             { binding: 3, resource: { buffer: ai } },
             { binding: 4, resource: { buffer: next } },
+            { binding: 5, resource: labelTex.createView() },
+            { binding: 6, resource: { buffer: tableBuf } },
         ],
     });
     const validation = await device.popErrorScope();
@@ -196,33 +212,28 @@ async function gpuRun({ shader, voxelDim, steps, dt, paramImages, fibers }) {
 }
 
 function cpuRun(scenario) {
-    const { voxelDim, steps, dt, params } = scenario;
+    const { voxelDim, steps, dt, params, atlas: regionAtlas } = scenario;
     const count = voxelDim ** 3;
     let field = new Float32Array(count);
     let next = new Float32Array(count);
     const fiberAffinity = makeReferenceFiberAffinities(voxelDim);
     for (let step = 0; step < steps; step++) {
-        stepTensorField(field, next, { params: resolveFieldParams({ ...params, voxelDim, time: step * dt }), fiberAffinity, frame: step });
+        stepTensorField(field, next, { params: resolveFieldParams({ ...params, voxelDim, time: step * dt }), fiberAffinity, frame: step, regionAtlas });
         [field, next] = [next, field];
     }
     return field;
 }
 
-function lobeMeans(field, dim) {
-    const sums = new Float64Array(5);
-    const counts = new Float64Array(5);
-    const fr = Math.fround;
+/** Mean activity per §3.1 region (atlas label) — the lobes, for the procedural atlas. */
+function regionMeans(field, atlas) {
+    const rows = atlas.regions.length;
+    const sums = new Float64Array(rows);
+    const counts = new Float64Array(rows);
     for (let i = 0; i < field.length; i++) {
-        const x = i % dim, y = ((i / dim) | 0) % dim, z = (i / (dim * dim)) | 0;
-        const zone = regionZone(
-            fr(fr(fr(x / dim) * 2 - 1) * BRAIN_RANGE),
-            fr(fr(fr(y / dim) * 2 - 1) * BRAIN_RANGE),
-            fr(fr(fr(z / dim) * 2 - 1) * BRAIN_RANGE),
-        );
-        sums[zone] += field[i];
-        counts[zone]++;
+        sums[atlas.labels[i]] += field[i];
+        counts[atlas.labels[i]]++;
     }
-    return Array.from(sums, (s, z) => s / counts[z]);
+    return Array.from(sums, (s, r) => (counts[r] ? s / counts[r] : 0));
 }
 
 const browser = await launchBrowser();
@@ -241,6 +252,8 @@ try {
             shader: computeShader,
             voxelDim, steps, dt, paramImages,
             fibers: Array.from(makeReferenceFiberAffinities(voxelDim)),
+            labels: Array.from(scenario.atlas.labels),
+            table: Array.from(packRegionTable(scenario.atlas.regions)),
         });
         if (gpu.skip) skip(gpu.skip);
         if (gpu.error) {
@@ -259,8 +272,8 @@ try {
             if (d > maxDiff) { maxDiff = d; worst = i; }
         }
         const relL2 = Math.sqrt(sqDiff / sqCpu);
-        const gpuLobes = lobeMeans(gpu.field, voxelDim);
-        const cpuLobes = lobeMeans(cpu, voxelDim);
+        const gpuLobes = regionMeans(gpu.field, scenario.atlas);
+        const cpuLobes = regionMeans(cpu, scenario.atlas);
         const lobeDiffs = gpuLobes.map((g, z) => Math.abs(g - cpuLobes[z]));
         const maxLobeDiff = Math.max(...lobeDiffs);
         const cpuMean = cpu.reduce((a, b) => a + b, 0) / cpu.length;
@@ -268,7 +281,7 @@ try {
         console.log(`[wgsl_oracle] ${scenario.name}: ${steps} steps at ${voxelDim}³ on ${gpu.adapter || 'unknown adapter'} (${gpu.ms.toFixed(0)} ms)`);
         console.log(`[wgsl_oracle]   field mean ${cpuMean.toFixed(6)}; per-voxel |GPU−CPU| mean ${(sumDiff / cpu.length).toExponential(2)}, max ${maxDiff.toExponential(2)} (voxel ${worst}: GPU ${gpu.field[worst].toFixed(7)} vs CPU ${cpu[worst].toFixed(7)})`);
         console.log(`[wgsl_oracle]   relative L2 ‖GPU−CPU‖/‖CPU‖ ${relL2.toExponential(2)}`);
-        console.log(`[wgsl_oracle]   lobe means |GPU−CPU|: ${ZONE_NAMES.map((n, z) => `${n} ${lobeDiffs[z].toExponential(1)}`).join(', ')}`);
+        console.log(`[wgsl_oracle]   region means |GPU−CPU| (${scenario.atlas.id} atlas): ${scenario.atlas.regions.map((r, z) => `${r.name} ${lobeDiffs[z].toExponential(1)}`).join(', ')}`);
 
         if (!(cpuMean > 0.01 && cpuMean < 0.99)) {
             console.error(`[wgsl_oracle] ${scenario.name}: the CPU field is dead or saturated (mean ${cpuMean}); the comparison would discriminate nothing.`);
@@ -277,7 +290,7 @@ try {
         const checks = [
             ['relative L2', relL2, MAX_REL_L2],
             ['mean per-voxel', sumDiff / cpu.length, MAX_MEAN_ABS_DIFF],
-            ['worst lobe mean', maxLobeDiff, MAX_LOBE_MEAN_DIFF],
+            ['worst region mean', maxLobeDiff, MAX_LOBE_MEAN_DIFF],
             ['worst voxel', maxDiff, MAX_VOXEL_DIFF],
         ];
         for (const [label, value, bound] of checks) {

@@ -39,7 +39,8 @@ wasm/
 ├── src/                       the engine, split by docs/tensor-physics.md section
 │   ├── engine.h               engine state, §4 samplers, internal entry points
 │   ├── field_math.h           §1 constants, §2 helpers, §4.1, §8.1 hash (inline)
-│   ├── region.h               §3 region / hypoxia / criticality / neuromodulation (inline)
+│   ├── region.h               §3 region rows / hypoxia / criticality / neuromodulation (inline)
+│   ├── atlas.cpp              §3.1 region atlas upload (bte_set_region_atlas validation)
 │   ├── stencil.cpp            §6.2 neighbourhood — explicit wasm SIMD + scalar fallback
 │   ├── gather.cpp             §6.3/§6.4 fiber taps per row — explicit wasm SIMD + scalar fallback
 │   ├── step.cpp               §6 the step: serial prologue, z-slabs, serial epilogue
@@ -74,9 +75,11 @@ public/wasm/                        Build output (generated — do not edit)
 └── brain_tensor_engine.build.json  Build manifest {simd128, pthreads, debug}
 ```
 
-`.h` files under `src/` are inline on purpose: `region_zone()`,
-`get_region_physics()`, `clampf()` and the hash run per voxel, and the host
-golden build has no LTO to inline them across translation units.
+`.h` files under `src/` are inline on purpose: `region_physics()`, `clampf()`
+and the hash run per voxel, and the host golden build has no LTO to inline them
+across translation units. The engine has no region *rules*: the per-voxel
+region is a lookup into the atlas the caller uploads (`docs/tensor-physics.md`
+§3.1), and the procedural lobes are generated in JavaScript only.
 
 ---
 
@@ -150,6 +153,11 @@ BrainTensorParams* bte_get_params(void* engine);
 void     bte_set_fiber_affinities(void* engine, const float* data, uint32_t len);
 void     bte_fill_reference_fiber_affinities(void* engine);
 void     bte_set_ai_tensor(void* engine, const float* data, uint32_t len);
+// §3.1 region atlas: labelCount = voxelDim³ labels, rows × 4 floats of
+// (decay, diffusion, flowBias, zone). Returns 1, or 0 and keeps the previous
+// atlas if any row is out of bounds or a label has no row. 0/0 clears it.
+uint32_t bte_set_region_atlas(void* engine, const uint8_t* labels, uint32_t labelCount,
+                              const float* table, uint32_t rows);
 
 // Simulation
 void     bte_update(void* engine);
@@ -243,6 +251,11 @@ const ok = await wasmEngine.init();   // → true if WASM available
 // Give the engine the same tract geometry the compute shader reads.
 // Without it the field diffuses isotropically — a different simulation.
 wasmEngine.setFiberAffinities(geometry.getFiberAffinityData());
+
+// …and the same region atlas (docs/tensor-physics.md §3.1). Without it every
+// voxel steps with the Default row. The renderer does this in enableWasmMode()
+// and on every setRegionAtlas(); a .wasm without bte_set_region_atlas is refused.
+wasmEngine.setRegionAtlas(regionAtlasPayload(renderer.getRegionAtlas()));
 
 // Advance simulation. The stimulus block travels separately from the sliders;
 // both are written into one TensorParams image laid out by the shared offsets.
@@ -410,7 +423,7 @@ are split by spec section, each step carries the section it implements, and
 Do not describe the physics here — it would become a third account of it, which
 is how this page came to claim something untrue. The short version:
 
-- §6.1–6.2 region physics, hypoxia modulation, clamped 6-neighbourhood
+- §6.1–6.2 region physics (the §3.1 atlas row), hypoxia modulation, clamped 6-neighbourhood
 - §6.3–6.4 fiber-coupled anisotropic diffusion and tract highway bias
 - §6.5 criticality cascades
 - §6.6–6.8 traveling phase wave, frontal flow bias, semi-Lagrangian fluid advection
@@ -434,6 +447,9 @@ only run the scalar path of `src/stencil.cpp`; that still pins the SIMD path
 because the two are **bit-identical** by construction (same operations in the
 same order per lane, correctly-rounded `f32x4` arithmetic, no FMA in baseline
 simd128, and `wasm_f32x4_pmax` — not `wasm_f32x4_max` — matching `std::max`).
+The golden test uploads each scenario's region atlas from
+`tests/fixtures/region-atlas-<id>-<dim>.nwra` (the engine cannot generate one),
+and checks `bte_set_region_atlas()` refuses invalid uploads.
 `GOLDEN_WASM=1` checks it directly against the fixtures; when this was written
 it measured `maxAbsDiff` 8.7e-05 / 5.1e-04 against the unchanged `GOLDEN_EPSILON`
 of 2e-3 (host: 7.7e-05 / 5.0e-04 — the gap is Emscripten's libm, spec §8.3).

@@ -4,7 +4,8 @@
 // itself runs in a dedicated module Worker (src/wasm-engine-worker.js); this
 // class has the API the renderer always used on WasmTensorEngine — init,
 // update, getTensorData, setFiberAffinities, setAiTensor, injectStimulus,
-// setTensorData, reset, benchmark, dispose — so its callers did not change.
+// setTensorData, reset, benchmark, dispose — so its callers did not change
+// (plus setRegionAtlas, §3.1).
 //
 // Before this, bte_update() ran on the main thread: 25–39 ms at 48³ and
 // 65–98 ms at 64³ of every frame belonged to the step (single-threaded,
@@ -254,6 +255,25 @@ export class WasmEngineProxy {
             return false;
         }
         this._post({ type: 'fibers', data });
+        return true;
+    }
+
+    /**
+     * [Anatomy] §3.1 Upload the region atlas (regionAtlasPayload()), or null
+     * for the all-Default table. Copied to the worker; applies from the next
+     * step. The worker's engine validates the table and keeps its previous
+     * atlas if it refuses one, so the caller validates first
+     * (createRegionAtlas()) — this only checks the label count.
+     * @param {{labels: Uint8Array, table: Float32Array}|null} atlas
+     * @returns {boolean}
+     */
+    setRegionAtlas(atlas) {
+        if (!this.available) return false;
+        if (atlas && atlas.labels.length !== this.voxelCount) {
+            console.warn(`[WasmEngineProxy] Region atlas has ${atlas.labels.length} labels, expected ${this.voxelCount} — ignoring.`);
+            return false;
+        }
+        this._post({ type: 'atlas', atlas: atlas ? { labels: atlas.labels, table: atlas.table } : null });
         return true;
     }
 

@@ -7,7 +7,9 @@
 // This is the ONLY shared WGSL helper module. The former ./shared.js twin —
 // which backed a parallel shader tree with a different 4-arg
 // getRegionPhysics signature — has been deleted; every pipeline, fiber
-// included, now uses the 2-arg getRegionPhysics below. Do not re-fork it.
+// included, now uses the region-atlas getRegionPhysics below. Do not re-fork it.
+
+import { REGION_TABLE_ROWS } from '../anatomy/region-table.js';
 
 // --- SHARED CONSTANTS ---
 // These are interpolated into the shader strings.
@@ -54,68 +56,6 @@ export const HELPERS = `
     fn gaussian_pulse(dist: f32, width: f32) -> f32 {
         let k = 4.0 / (width * width);
         return exp(-k * dist * dist);
-    }
-
-    // [Tensor Physics] §3.1 regionZone(): which anatomical zone a position is
-    // in — 0 default, 1 frontal, 2 occipital, 3 temporal, 4 parietal (1–4
-    // index TensorParams.retentionBias as zone - 1). The one place the zone
-    // tests are written; getRegionPhysics() and the §3.4 retention read it.
-    fn regionZone(worldPosition: vec3<f32>) -> u32 {
-        if (worldPosition.z > 0.5) { return 1u; }
-        if (worldPosition.z < -0.5) { return 2u; }
-        if (abs(worldPosition.x) > 0.8) { return 3u; }
-        if (worldPosition.y > 0.6) { return 4u; }
-        return 0u;
-    }
-
-    // [Neuro-Weaver] Refactored: Region Physics Logic (Renamed for V2.7)
-    // Returns vec3(decay, diffusion, flowBias)
-    // [Neuro-Weaver] Defines anatomical zones: Frontal, Occipital, Temporal, Parietal
-    // With regional sensitivity to hypoxia
-    fn getRegionPhysics(worldPosition: vec3<f32>, style: f32) -> vec3<f32> {
-        var decay = 0.96;
-        var diffusion = 0.1;
-        var flowBias = 0.0;
-        var oxygenSensitivity = 1.0; // Regional vulnerability to hypoxia
-        let zone = regionZone(worldPosition);
-
-        // Frontal Lobe: High retention for complex thought, MOST vulnerable to hypoxia
-        if (zone == 1u) {
-            decay = 0.998; // [Neuro-Weaver] V2.6: Hyper-retention for deep thought
-            diffusion = 0.15;
-            flowBias = -1.0;
-            oxygenSensitivity = 1.8; // Executive function degrades first
-        }
-        // Occipital Lobe: Fast processing, visual inputs
-        // [Scientific Fix] Occipital is NOT particularly resistant - it's at terminal
-        // PCA branches (watershed zone) and can be vulnerable to hypoxia
-        else if (zone == 2u) {
-            decay = 0.92;
-            diffusion = 0.04;
-            oxygenSensitivity = 1.0; // Neutral - not resistant, at watershed zone
-        }
-        // Temporal Lobe: Auditory/Memory, memory centers vulnerable
-        else if (zone == 3u) {
-            decay = 0.95;
-            oxygenSensitivity = 1.2; // Memory vulnerable to hypoxia
-        }
-        // Parietal Lobe: Sensory integration, baseline sensitivity
-        else if (zone == 4u) {
-            decay = 0.94;
-            diffusion = 0.12;
-            oxygenSensitivity = 1.0;
-        }
-
-        // Cyber Mode (Style 1): Digital signal logic
-        if (abs(style - 1.0) < 0.1) {
-            diffusion = 0.05;
-            decay = 0.92;
-            flowBias = 0.0;
-        }
-
-        // Store sensitivity multiplier in flowBias for later use
-        // (Will be applied when hypoxia physics is calculated)
-        return vec3<f32>(decay, diffusion, flowBias);
     }
 
     // [Neuro-Weaver] V2.6 Helper: Heatmap Color Ramp
@@ -196,6 +136,72 @@ export const HELPERS = `
         }
         let s = sqrt(h);
         return vec2<f32>(-b - s, -b + s);
+    }
+`;
+
+
+// --- REGION ATLAS ---
+// [Anatomy] docs/tensor-physics.md §3.1. A voxel's regional physics is a row
+// of the region table, picked by the voxel's label. Both are data uploaded by
+// the renderer (src/brain-renderer/region-atlas.js): the labels as an r8uint
+// 3D texture at the field's resolution, the table as a uniform array of
+// REGION_TABLE_ROWS vec4 rows (decay, diffusion, flowBias, zone). No
+// anatomy is written in WGSL — the rules that draw the default lobes live
+// only in src/anatomy/procedural-atlas.js.
+//
+// Why a texture and a uniform rather than two more storage buffers: the coarse
+// step already binds 4 storage buffers, the most compatibility mode allows
+// per stage, and the vertex stage cannot read storage at all there
+// (docs/webgl-fallback.md). Sampled textures and uniforms fit everywhere.
+//
+// Kept out of HELPERS for the reason BRICK_RENDER_HELPERS is: a helper that
+// names a binding forces every shader that interpolates it to declare that
+// binding. The shaders that read regions — the coarse step, the brick step,
+// and the mesh and fiber vertex shaders — interpolate this and declare the two
+// bindings with regionAtlasBindingsWGSL().
+
+/**
+ * The two region-atlas bindings at the given slots of group 0.
+ * @param {number} labelBinding - The r8uint label texture.
+ * @param {number} tableBinding - The region table uniform.
+ * @returns {string}
+ */
+export function regionAtlasBindingsWGSL(labelBinding, tableBinding) {
+    return `
+    @group(0) @binding(${labelBinding}) var regionLabels: texture_3d<u32>;
+    @group(0) @binding(${tableBinding}) var<uniform> regionTable: array<vec4<f32>, ${REGION_TABLE_ROWS}>;
+`;
+}
+
+export const REGION_ATLAS_HELPERS = `
+    // §3.1 The label of voxel v (r8uint, so always a valid table row).
+    fn regionLabelAtVoxel(v: vec3<u32>) -> u32 {
+        return textureLoad(regionLabels, v, 0).r;
+    }
+
+    // §3.1 The label at a field-space position: the label of the voxel a §4.2
+    // sample there reads, clamped to the grid (a position outside the field
+    // takes the nearest face voxel's label, not a sample's 0).
+    fn regionLabelAt(p: vec3<f32>) -> u32 {
+        let dims = textureDimensions(regionLabels);
+        let n = clamp((p / BRAIN_RANGE) * 0.5 + 0.5, vec3<f32>(0.0), vec3<f32>(1.0));
+        let v = min(vec3<u32>(n * vec3<f32>(dims)), dims - vec3<u32>(1u));
+        return regionLabelAtVoxel(v);
+    }
+
+    // §3.1 Which §3.4 zone a label belongs to: 0 none, 1 frontal, 2 occipital,
+    // 3 temporal, 4 parietal (1–4 index TensorParams.retentionBias as zone - 1).
+    fn regionZone(label: u32) -> u32 {
+        return u32(regionTable[label].w);
+    }
+
+    // §6.1 (decay, diffusion, flowBias) of a label. Cyber style (1) replaces
+    // every row with its own fixed physics.
+    fn getRegionPhysics(label: u32, style: f32) -> vec3<f32> {
+        if (abs(style - 1.0) < 0.1) {
+            return vec3<f32>(0.92, 0.05, 0.0);
+        }
+        return regionTable[label].xyz;
     }
 `;
 

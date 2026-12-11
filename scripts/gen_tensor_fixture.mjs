@@ -9,6 +9,10 @@
 // Outputs, per fixture stem:
 //   tests/fixtures/<stem>.bin   32³ float32, little-endian
 //   tests/fixtures/<stem>.json  scenario + summary statistics
+// and, per region atlas a scenario steps with (§3.1):
+//   tests/fixtures/region-atlas-<id>-<dim>.nwra  labels + table (tests/golden-atlases.js),
+//   which the C++ golden test uploads through bte_set_region_atlas() — the
+//   engine has no atlas generator of its own.
 //
 // tests/test_tensor_physics.js re-runs the stepper and requires a bit-exact
 // match; wasm/tests/golden_step_test.cpp runs the C++ engine over the same
@@ -19,9 +23,21 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
 
-import { GOLDEN_FIXTURES, GOLDEN_EPSILON, runGoldenScenario, summarizeField } from '../tests/golden-scenario.js';
+import { GOLDEN_FIXTURES, GOLDEN_EPSILON, runGoldenScenario, scenarioAtlas, summarizeField } from '../tests/golden-scenario.js';
+import { atlasFixtureStem, serializeRegionAtlas } from '../tests/golden-atlases.js';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+const atlasesWritten = new Set();
+for (const { scenario } of GOLDEN_FIXTURES) {
+    const atlas = scenarioAtlas(scenario);
+    const stem = atlasFixtureStem(atlas.id, atlas.dim);
+    if (atlasesWritten.has(stem)) continue;
+    atlasesWritten.add(stem);
+    const bytes = serializeRegionAtlas(atlas);
+    writeFileSync(join(repoRoot, 'tests', 'fixtures', `${stem}.nwra`), bytes);
+    console.log(`[gen_tensor_fixture] ${stem}.nwra: ${atlas.regions.length} regions, ${bytes.length} bytes`);
+}
 
 for (const { stem, scenario } of GOLDEN_FIXTURES) {
     const field = runGoldenScenario(scenario);

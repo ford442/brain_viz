@@ -149,6 +149,8 @@ export function applyTensorSimMethods(Klass) {
                 params: this.collectFieldParams(),
                 fiberAffinity: affinity,
                 frame: this._tensorFrame | 0,
+                // [Anatomy] §3.1 the renderer's region atlas, at voxelDim.
+                regionAtlas: this.regionAtlas,
             });
             this._lastHumanTensor.set(this._nextHumanTensor);
             this._tensorFrame = (this._tensorFrame | 0) + 1;

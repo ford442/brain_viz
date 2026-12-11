@@ -7,6 +7,7 @@
 // The engine is split along docs/tensor-physics.md:
 //   field_math.h   §1 constants, §2 helpers, §4.1, §8.1 hash
 //   region.h       §3 region / hypoxia / criticality / neuromodulation
+//   atlas.cpp      §3.1 the region atlas upload (bte_set_region_atlas)
 //   stencil.cpp    §6.2 neighbourhood — the explicit-SIMD kernel
 //   gather.cpp     §6.3/§6.4 fiber-tract samples — the explicit-SIMD gathers
 //   step.cpp       §6 the step, as z-slabs
@@ -19,6 +20,7 @@
 
 #include "../brain_tensor_engine.h"
 #include "field_math.h"
+#include "region.h"
 #include "thread_pool.h"
 
 #include <algorithm>
@@ -90,6 +92,12 @@ struct BrainTensorEngine {
     std::vector<float> scratch;   // destination (never aliases `tensor`)
     std::vector<float> fibers;    // voxelCount * FIBER_STRIDE, empty = isotropic
     std::vector<float> aiTensor;  // voxelCount, empty = no SynaptiX partner
+    // §3.1 The region atlas (set_region_atlas). `regionLabels` is empty — every
+    // voxel label 0 — or voxelCount bytes, each a valid index into
+    // `regionTable`, which always has at least one row: default_region_row()
+    // until an atlas is uploaded. Both are replaced together or not at all.
+    std::vector<uint8_t> regionLabels;
+    std::vector<RegionRow> regionTable;
     // kSlabScratchFields * voxelDim per slab thread, backs `slab`. Sized for
     // kMaxSlabThreads at create and never resized: `slab` points into it.
     std::vector<float> slabStorage;
@@ -182,6 +190,14 @@ void step(BrainTensorEngine& eng);
 // §6.9 One-shot Gaussian stimulus applied to the current field.
 void inject_stimulus(BrainTensorEngine& eng, float x, float y, float z,
                      float intensity, float radius, float erase, float mitochondrialFn);
+
+// §3.1 Replace the engine's region atlas with `labelCount` labels and `rows`
+// table rows of BTE_REGION_ROW_FLOATS floats. Validates everything first and
+// returns false — changing nothing — on a label count other than voxelCount,
+// a row count outside [1, BTE_REGION_TABLE_ROWS], a row outside the §3.1
+// bounds, or a label with no row. labelCount == 0 && rows == 0 clears it.
+bool set_region_atlas(BrainTensorEngine& eng, const uint8_t* labels, uint32_t labelCount,
+                      const float* table, uint32_t rows);
 
 // §7.1 Normalise affinity directions in place (once, at upload).
 void normalize_fiber_affinities(std::vector<float>& fibers);

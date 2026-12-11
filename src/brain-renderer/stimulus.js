@@ -1,5 +1,6 @@
 // @ts-check
 import { seedImmuneSurge, clearImmunePool } from '../immune-particles.js';
+import { regionAtlasPayload } from '../anatomy/region-atlas.js';
 
 export function applyStimulusMethods(Target) {
     // [Phase 6] Immune cell migration.
@@ -190,6 +191,9 @@ export function applyStimulusMethods(Target) {
     // the field the GPU has built up so far, so switching paths mid-session
     // continues the simulation instead of restarting it from zero.
     if (this._fiberAffinityData) this.wasmEngine.setFiberAffinities(this._fiberAffinityData);
+    // [Anatomy] §3.1 …and the same region atlas: the engine has no generator
+    // of its own and would otherwise step every voxel with the Default row.
+    if (this.regionAtlas) this.wasmEngine.setRegionAtlas(regionAtlasPayload(this.regionAtlas));
     if (this._lastHumanTensor) this.wasmEngine.setTensorData(this._lastHumanTensor);
     console.log('[BrainRenderer] WASM simulation mode ENABLED');
         } else {

@@ -25,6 +25,7 @@ import {
 } from '../voxel-dim.js';
 import { describeShortfalls, unmetLimits, voxelDimLimitRequirements } from '../renderer-capabilities.js';
 import { WasmEngineProxy } from '../wasm-engine-proxy.js';
+import { regionAtlasAt } from '../anatomy/atlas-state.js';
 
 /** How each per-dim limit reads in a refusal. */
 const LIMIT_WORDING = {
@@ -79,6 +80,7 @@ export function applyResolutionMethods(Target) {
         // Before the device exists this is just bookkeeping — initialize()
         // will size everything from the new value.
         if (!this.device) {
+            this.regionAtlas = regionAtlasAt(this.regionAtlas, dim);
             this.voxelDim = dim;
             this.voxelCount = voxelCountFor(dim);
             this._lastHumanTensor = new Float32Array(this.voxelCount);
@@ -100,8 +102,12 @@ export function applyResolutionMethods(Target) {
         // a failure here leaves the renderer at the old resolution intact.
         const human = resampleField(this._lastHumanTensor, previousDim, dim);
         const ai = resampleField(this._lastAITensor, previousDim, dim);
+        // [Anatomy] §3.1 The atlas follows the field: a rule-based one is
+        // regenerated at `dim`, a label volume mode-filtered.
+        const atlas = regionAtlasAt(this.regionAtlas, dim);
 
         this.voxelDim = dim;
+        this.regionAtlas = atlas;
         this.voxelCount = voxelCountFor(dim);
         this._lastHumanTensor = new Float32Array(human);
         this._lastAITensor = new Float32Array(ai);
@@ -110,6 +116,7 @@ export function applyResolutionMethods(Target) {
         this.tensorScratchBuffer?.destroy?.();
         this.aiTensorBuffer?.destroy?.();
         this.fiberDirectionBuffer?.destroy?.();
+        this.regionLabelTexture?.destroy?.();
         this.createTensorStorageBuffers();
 
         // Affinity data is baked per-dim, so the cached copy is stale now.

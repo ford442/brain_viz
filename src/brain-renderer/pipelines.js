@@ -60,6 +60,11 @@ export function applyPipelineMethods(Target) {
     size: fiberAffinityByteLengthFor(this.voxelDim),
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
         });
+
+        // [Anatomy] §3.1 One region label per voxel (r8uint 3D texture),
+        // uploaded from this.regionAtlas, which setVoxelDim() has already
+        // brought to the new dim. See brain-renderer/region-atlas.js.
+        this.createRegionLabelTexture();
     };
 
     Target.prototype.initVolumetricResources = function() {
@@ -94,6 +99,9 @@ export function applyPipelineMethods(Target) {
     size: COMPUTE_UNIFORM_BUFFER_SIZE,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
         });
+
+        // [Anatomy] §3.1 The region table (dim-independent).
+        this.createRegionTableBuffer();
     };
 
     Target.prototype.uploadFiberDirections = function(geometry) {
@@ -530,7 +538,10 @@ export function applyPipelineMethods(Target) {
               { binding: 1, resource: { buffer: this.computeUniformBuffer } },
               { binding: 2, resource: { buffer: this.fiberDirectionBuffer } },
               { binding: 3, resource: { buffer: this.aiTensorBuffer } },
-              { binding: 4, resource: { buffer: this.tensorScratchBuffer } }]
+              { binding: 4, resource: { buffer: this.tensorScratchBuffer } },
+              // [Anatomy] §3.1 region atlas
+              { binding: 5, resource: this.regionLabelTexture.createView() },
+              { binding: 6, resource: { buffer: this.regionTableBuffer } }]
         });
     };
 
@@ -547,7 +558,12 @@ export function applyPipelineMethods(Target) {
                { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
                { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
                { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
-               { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } }]
+               { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+               // [Anatomy] §3.1 region atlas: labels + table. A texture and a
+               // uniform, not storage — binding 4 is already the 4th storage
+               // buffer of the stage (the compatibility-mode maximum).
+               { binding: 5, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'uint', viewDimension: '3d' } },
+               { binding: 6, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } }]
         });
         this.createComputeBindGroup();
     };

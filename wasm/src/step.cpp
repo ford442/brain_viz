@@ -36,7 +36,9 @@ struct StepFrame {
     float ambientWave;
     float phaseSpeed;
     float waveFreq;
-    float retentionScale[5];
+    float retentionScale[BTE_REGION_ZONE_COUNT];
+    const uint8_t* labels;     // §3.1 eng.regionLabels, or null: every voxel label 0
+    const RegionRow* regions;  // §3.1 eng.regionTable (never empty)
     float voxelStep;
     bool hasFibers;
     bool synaptiX;
@@ -61,6 +63,8 @@ void step_slab(const BrainTensorEngine& eng, const StepFrame& f,
     const float phaseSpeed = f.phaseSpeed;
     const float waveFreq = f.waveFreq;
     const float* retentionScale = f.retentionScale;
+    const uint8_t* labels = f.labels;
+    const RegionRow* regions = f.regions;
     const bool hasFibers = f.hasFibers;
     const bool synaptiX = f.synaptiX;
     const int32_t frame = f.frame;
@@ -87,9 +91,11 @@ void step_slab(const BrainTensorEngine& eng, const StepFrame& f,
 
         float val = data[index];
 
-        // §6.1 Region physics, neuromodulated (§3.4), then modulated by hypoxia.
-        const RegionPhysics region = get_region_physics(wx, wy, wz, p.style);
-        const float lossScale = nm.lossScale * retentionScale[region_zone(wx, wy, wz)];
+        // §6.1 Region physics (§3.1: this voxel's row of the atlas),
+        // neuromodulated (§3.4), then modulated by hypoxia.
+        const RegionRow& regionRow = regions[labels ? labels[index] : 0u];
+        const RegionPhysics region = region_physics(regionRow, p.style);
+        const float lossScale = nm.lossScale * retentionScale[regionRow.zone];
         float decay = clamp01(1.0f - (1.0f - region.decay) * lossScale) * hyp.decayMod;
         float diffusion = region.diffusion * nm.diffusionScale * hyp.diffusionMod;
         const float flowBias = region.flowBias;
@@ -251,7 +257,7 @@ void step_slab(const BrainTensorEngine& eng, const StepFrame& f,
         if (synaptiX) {
             const float aiVal = eng.sample(eng.aiTensor, wx, wy, wz);
             if (aiVal * p.aiInfluence > 0.0005f || val > 0.0005f) {
-                const RegionPhysics aiRegion = get_region_physics(wx, wy, wz, 1.0f);
+                const RegionPhysics aiRegion = region_physics(regionRow, 1.0f);
                 const float aiDiffusionBias = clamp01(aiRegion.diffusion / 0.15f);
                 const float aiGeometricDecay = mixf(1.18f, 0.86f, aiDiffusionBias);
                 const float aiSparsity = smoothstepf(0.14f, 0.82f, aiVal);
@@ -334,7 +340,11 @@ void step(BrainTensorEngine& eng)
     // ── Per-step hoists (engine.h AxisTables). Same expressions, same inputs. ──
     // §3.4 The regional retention term depends on the zone alone: 5 exp2 calls
     // per step rather than one per voxel.
-    for (uint32_t zone = 0; zone < 5u; ++zone) f.retentionScale[zone] = retention_loss_scale(zone, p.retentionBias);
+    for (uint32_t zone = 0; zone < BTE_REGION_ZONE_COUNT; ++zone) f.retentionScale[zone] = retention_loss_scale(zone, p.retentionBias);
+    // §3.1 The atlas. set_region_atlas() validated every label against the
+    // table, so the step indexes it without a check.
+    f.labels = eng.regionLabels.empty() ? nullptr : eng.regionLabels.data();
+    f.regions = eng.regionTable.data();
 
     const AxisTables& axis = eng.axis;
     const float fluidTs = p.time * 2.0f;

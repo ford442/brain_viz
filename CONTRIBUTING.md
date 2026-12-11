@@ -22,6 +22,7 @@ This file is a map of "where to look" — the repo has grown a lot of documentat
 | WebGL2 fallback/debug renderer | [`docs/webgl-fallback.md`](docs/webgl-fallback.md) |
 | C++/WASM hybrid simulation engine | [`docs/wasm-engine.md`](docs/wasm-engine.md) |
 | Neural-field physics specification (normative) | [`docs/tensor-physics.md`](docs/tensor-physics.md) |
+| Anatomy as data: region atlas, procedural default, phase plan | [`docs/anatomy.md`](docs/anatomy.md) |
 | Double Mirror `.nwsession` capture/replay format and privacy boundary | [`docs/session-format.md`](docs/session-format.md) |
 | Double Mirror implemented V1 and longer-term vision | [`docs/DOUBLE_MIRROR_VISION.md`](docs/DOUBLE_MIRROR_VISION.md) |
 | Superseded/historical planning docs | [`docs/archive/`](docs/archive/) |
@@ -50,7 +51,7 @@ Run these before opening a PR; CI (`.github/workflows/ci.yml`) runs all of them.
 
 | Command | What it checks |
 |---|---|
-| `npm test` | Headless Node, no browser: uniform-layout drift, WGSL reserved words, naga validation of every WGSL source, the neural-field contract against committed fixtures (`tests/test_tensor_physics.js`), every supported `voxelDim`, the Live Input Bus, clipmap policy/lattice math, the WASM loader, and `npm run check:facade` |
+| `npm test` | Headless Node, no browser: uniform-layout drift, WGSL reserved words, naga validation of every WGSL source, the neural-field contract against committed fixtures (`tests/test_tensor_physics.js`), the region atlas and its one-generator threshold guard (`tests/test_region_atlas.js`), every supported `voxelDim`, the Live Input Bus, clipmap policy/lattice math, the WASM loader, and `npm run check:facade` |
 | `npm run check:facade` | Both renderer backends implement every method in `src/renderer-contract.js` (a cross-file grep — tsc cannot see mixin methods) |
 | `npm run lint` | ESLint (`eslint.config.js`): `eslint:recommended` + JSDoc tag validity, bare `32` grid sizes, and no `setTimeout` in `src/routine-handlers/` (use `player.after()`). No formatting rules. Part of `npm test` |
 | `npm run knip` | No orphan modules (`knip.json`). Part of `npm test` |
@@ -61,6 +62,7 @@ Run these before opening a PR; CI (`.github/workflows/ci.yml`) runs all of them.
 | `npm run verify:webgpu-routine` | WebGPU on SwiftShader: a routine keeps playing and its clock advances (reported in CI, not gating) |
 | `npm run verify:webgpu-styles` | WebGPU on SwiftShader: each style vs `verification/goldens/` with pixelmatch; `-- --update` rewrites goldens (reported in CI, not gating) |
 | `npm run verify:gpu-context` | WebGPU on SwiftShader + WebGL2: `renderer.capabilities`, a reduced-limits adapter (64³ disabled and refused), lazy pipeline groups, a broken WGSL edit naming itself, HDR output, WebGL context loss → restore |
+| `npm run verify:region-atlas` | WebGPU on SwiftShader + WebGL2: the region atlas in the running app — label texture contents read back, `setVoxelDim(48\|64)` resamples it and rebuilds the bind groups, the clipmap brick reads it (reported in CI, not gating) |
 | `python3 verification/verify_suite.py` | Playwright visual suite against the WebGL2 fallback |
 
 Rendering changes still need a manual look in a WebGPU browser (`npm run dev`) — nothing above can tell you a frame looks right. See `AGENTS.md` §7.
