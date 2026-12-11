@@ -17,8 +17,9 @@ const git = (...args) => {
 };
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 const SHA = git('rev-parse', 'HEAD') || process.env.GITHUB_SHA || 'unknown';
-// Ignore build output and the lockfile-neutral dirs; anything else modified counts.
-const DIRTY = git('status', '--porcelain', '--untracked-files=normal') !== '';
+// Vite writes vite.config.js.timestamp-*.mjs next to this file while loading it;
+// that transient file must not make every build look dirty.
+const DIRTY = git('status', '--porcelain', '--untracked-files=normal', '--', '.', ':!vite.config.js.timestamp-*') !== '';
 
 // WASM release policy: `npm run build` ships WITHOUT the C++ engine so the
 // artifact is identical on every machine (public/wasm/ is untracked and would
