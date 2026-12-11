@@ -23,6 +23,7 @@ import { setupSynaptiXIntegration } from './main-synaptix-integration.js';
 import { setupTrainingIntegration } from './main-training-integration.js';
 import { setupLiveInputIntegration } from './main-live-input-integration.js';
 import { startMainUpdateLoop } from './main-update-loop.js';
+import { announceBuild } from './build-info.js';
 
 let isInitialized = false;
 
@@ -159,4 +160,5 @@ async function init() {
     }
 }
 
+announceBuild();
 init();

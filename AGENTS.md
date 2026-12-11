@@ -90,7 +90,6 @@ brain_viz/
 │   ├── build_wasm.sh       # [Phase 1] Emscripten build script (npm run build:wasm)
 │   ├── build_wasm_colab.sh # Colab-flavored WASM build variant
 │   ├── check_wasm.sh       # Advisory prebuild check (npm run prebuild)
-│   ├── deploy.py           # Deprecated shim → root deploy.py (see §8)
 │   └── test_run.py         # Dev-server smoke test (see §4, §7)
 ├── tests/                  # Headless Node assertions run by `npm test` (see §7)
 │   ├── test_uniform_layout.js  # Uniform-struct alignment/drift against src/shaders/uniform-layout.js
@@ -602,7 +601,7 @@ python verification/verify_live_input_bus.py    # Live tab mapping matrix UI + o
    ```bash
    DEPLOY_TOKEN=... npm run deploy   # = python deploy.py
    ```
-   The root `deploy.py` zips `dist/` (skipping files whose remote size already matches) and uploads the bundle to the storage service's API, which publishes it under `TARGET_FOLDER` (default `brain-viz`). **No credentials are stored in the repo** — the upload token comes from the `DEPLOY_TOKEN` environment variable. `scripts/deploy.py` is a deprecated shim that runs the root script. The old SFTP path is gone; `docs/archive/deploy-contabo-template.py` is historical reference only.
+   The root `deploy.py` zips `dist/` (skipping files whose remote size already matches) and uploads the bundle to the storage service's API, which publishes it under `TARGET_FOLDER` (default `brain-viz`). **No credentials are stored in the repo** — the upload token comes from the `DEPLOY_TOKEN` environment variable. There is exactly one deploy script (the old `scripts/deploy.py` shim was removed). It refuses a dirty tree, a `dist/` not built from `HEAD` (checked via `dist/version.json`), or a non-UTF-8 / wrong-base `index.html`, and verifies the live `version.json` SHA afterwards. The old SFTP path is gone; `docs/archive/deploy-contabo-template.py` is historical reference only.
 3. Response headers (COOP/COEP) and redirects (`deploy/nginx-redirects.conf`) are serving-host configuration that the script cannot ship — see the docstring at the top of `deploy.py`.
 
 **Do not edit files in `dist/` directly.** Always edit source files and re-run `npm run build`.

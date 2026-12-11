@@ -5,10 +5,18 @@ deploy.py — brain_viz
 Deploy the Vite build to test.1ink.us/brain-viz via storage.noahcohn.com.
 No SFTP credentials are stored in this repo.
 
-Usage:
-  1. npm run build
-  2. python deploy.py
-     # or: DEPLOY_TOKEN=... python deploy.py
+Usage (the ONLY deploy command; there is no second script):
+  npm ci && npm run build
+  DEPLOY_TOKEN=... DEPLOY_TARGET=test npm run deploy     # test.1ink.us/brain-viz/
+  DEPLOY_TOKEN=... DEPLOY_TARGET=go   npm run deploy     # go.1ink.us/brain-viz/
+
+Refuses to upload unless (see preflight()):
+  * the git working tree is clean (no modified or untracked files),
+  * dist/version.json exists, was built from the current HEAD on a clean tree,
+  * dist/index.html is UTF-8 (no BOM / UTF-16) and every asset URL it
+    references is under /brain-viz/ and exists in dist/.
+After upload it fetches <site>/brain-viz/version.json and checks the SHA.
+`--skip-live-check` / DEPLOY_SKIP_LIVE_CHECK=1 turns off that last step only.
 
 Requirements:
   pip install requests
@@ -39,7 +47,10 @@ Redirects — also server config, not something this script can ship:
 """
 
 import io
+import json
 import os
+import re
+import subprocess
 import sys
 import time
 import zipfile
@@ -68,6 +79,87 @@ DEPLOY_MAX_RETRIES: int = int(os.getenv("DEPLOY_MAX_RETRIES", "3"))
 DEPLOY_TIMEOUT: int = int(os.getenv("DEPLOY_TIMEOUT", "600"))
 # ============================================================
 
+
+
+# Files that must always be re-uploaded: the size-skip below would otherwise
+# drop them whenever the new content happens to have the same byte length
+# (version.json differs only in the sha/timestamp digits).
+ALWAYS_UPLOAD = {"index.html", "version.json"}
+
+
+def _git(*args: str) -> str:
+    return subprocess.run(
+        ["git", *args], check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def preflight(build_path: Path) -> list:
+    """Return a list of reasons the deploy must be refused (empty = OK)."""
+    problems = []
+
+    try:
+        head = _git("rev-parse", "HEAD")
+        dirty = _git("status", "--porcelain", "--untracked-files=normal")
+    except Exception as exc:
+        return [f"cannot read git state ({exc}); deploy from a git checkout"]
+    if dirty:
+        lines = dirty.splitlines()
+        problems.append(
+            f"working tree is dirty ({len(lines)} change(s), e.g. {lines[0].strip()!r}); "
+            "commit or stash, then rebuild"
+        )
+
+    vfile = build_path / "version.json"
+    if not vfile.is_file():
+        problems.append("dist/version.json is missing - dist/ was not produced by `npm run build`")
+    else:
+        try:
+            info = json.loads(vfile.read_text(encoding="utf-8"))
+        except Exception as exc:
+            info = {}
+            problems.append(f"dist/version.json is unreadable: {exc}")
+        if info:
+            if info.get("sha") != head:
+                problems.append(
+                    f"dist/ was built from {str(info.get('sha'))[:9]}, but HEAD is {head[:9]}; run `npm run build`"
+                )
+            if info.get("dirty"):
+                problems.append("dist/ was built from a dirty tree; rebuild after committing")
+
+    index = build_path / "index.html"
+    if not index.is_file():
+        problems.append("dist/index.html is missing")
+    else:
+        raw = index.read_bytes()
+        if raw[:2] in (b"\xff\xfe", b"\xfe\xff") or raw[:3] == b"\xef\xbb\xbf" or b"\x00" in raw[:64]:
+            problems.append(
+                "dist/index.html has a BOM or is not UTF-8 (UTF-16 from a Windows shell redirect or editor "
+                "re-save?); never edit or re-encode dist/ by hand - rebuild"
+            )
+        else:
+            html = raw.decode("utf-8", errors="replace")
+            urls = re.findall(r'(?:src|href)="([^"]+)"', html)
+            local = [u for u in urls if u.startswith("/") or u.startswith("./")]
+            bad = [u for u in local if not u.startswith("/brain-viz/")]
+            if bad:
+                problems.append(f"index.html references paths outside /brain-viz/: {bad[:3]}")
+            for u in local:
+                if u.startswith("/brain-viz/") and not (build_path / u[len("/brain-viz/"):]).exists():
+                    problems.append(f"index.html references {u}, which is not in dist/")
+    return problems
+
+
+def live_check(target_host: str, remote_folder: str, expected_sha: str) -> bool:
+    url = f"https://{target_host}/{remote_folder}/version.json"
+    try:
+        r = requests.get(url, timeout=30, headers={"Cache-Control": "no-cache"})
+        got = r.json().get("sha")
+    except Exception as exc:
+        print(f"  ! live check failed: {url}: {exc}")
+        return False
+    ok = got == expected_sha
+    print(f"  {'OK' if ok else 'MISMATCH'}: {url} reports {str(got)[:9]} (expected {expected_sha[:9]})")
+    return ok
 
 
 def fetch_remote_sizes(target_folder, target_site="test"):
@@ -106,7 +198,7 @@ def build_zip(build_path: Path, skip_sizes=None) -> bytes:
                 continue
             rel_s = str(rel).replace("\\", "/")
             local_size = file.stat().st_size
-            if (skip_sizes or {}).get(rel_s) == local_size:
+            if rel_s not in ALWAYS_UPLOAD and (skip_sizes or {}).get(rel_s) == local_size:
                 print(f"  = {rel} ({local_size} bytes, unchanged)")
                 continue
             zf.write(file, rel_s)
@@ -228,8 +320,21 @@ def main():
     except Exception as exc:
         print(f"Warning: Could not contact deploy health endpoint ({exc}); continuing anyway.")
 
+    problems = preflight(build_path)
+    if problems:
+        print("ERROR: refusing to deploy:")
+        for p in problems:
+            print(f"  - {p}")
+        sys.exit(2)
+    print("Preflight OK: clean tree, dist/ built from HEAD, index.html is UTF-8 with /brain-viz/ assets.")
+
     print()
     success = deploy_bundle(build_path)
+    if success and not (
+        "--skip-live-check" in sys.argv or os.getenv("DEPLOY_SKIP_LIVE_CHECK") == "1"
+    ):
+        print("Verifying live version.json ...")
+        success = live_check(target_host, remote_folder, _git("rev-parse", "HEAD"))
 
     print(f"\n=== {'Deployment complete' if success else 'Deployment finished with errors'} ===")
     sys.exit(0 if success else 1)

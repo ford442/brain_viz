@@ -1,7 +1,10 @@
 {
   "name": "brain_viz",
-  "version": "0.1.0",
+  "version": "2.8.0",
   "private": true,
+  "engines": {
+    "node": ">=24"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -19,7 +22,7 @@
     "prebuild": "bash scripts/check_wasm.sh",
     "build": "npm run build:web",
     "build:web": "vite build",
-    "build:full": "npm run build:wasm && vite build",
+    "build:full": "npm run build:wasm && NW_WASM=1 vite build",
     "build_colab": "npm run build:wasm_colab && vite build",
     "preview": "vite preview",
     "build:wasm": "bash scripts/build_wasm.sh",
