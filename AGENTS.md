@@ -90,7 +90,7 @@ brain_viz/
 │   ├── build_wasm.sh       # [Phase 1] Emscripten build script (npm run build:wasm)
 │   ├── build_wasm_colab.sh # Colab-flavored WASM build variant
 │   ├── check_wasm.sh       # Advisory prebuild check (npm run prebuild)
-│   └── test_run.py         # Dev-server smoke test (see §4, §7)
+│   └── test_run.py         # Production-build smoke test (see §4, §7)
 ├── tests/                  # Headless Node assertions run by `npm test` (see §7)
 │   ├── test_uniform_layout.js  # Uniform-struct alignment/drift against src/shaders/uniform-layout.js
 │   ├── test_shader.js          # Shader/fiber-geometry contract checks
@@ -192,9 +192,9 @@ http://localhost:5173/?renderer=webgl
 
 **Smoke test:**
 ```bash
-python3 scripts/test_run.py
+npm run build && python3 scripts/test_run.py
 ```
-This starts `npm run dev` in a subprocess, waits 3 seconds, and checks that `http://localhost:5173` responds.
+This serves the production build with `vite preview` at `http://localhost:4173/brain-viz/` and checks the entry script, COOP/COEP headers and that `version.json` matches `HEAD`. It exits non-zero on failure.
 
 ---
 
@@ -581,7 +581,7 @@ python verification/verify_live_input_bus.py    # Live tab mapping matrix UI + o
 3. (inside `npm test`) `npm run lint` — ESLint (`eslint.config.js`), `npm run typecheck` — `tsc -p jsconfig.json --noEmit` with `checkJs` on for `src/`, minus files marked `// @ts-nocheck — checkJs backlog` — and `npm run knip` (no orphan modules)
 4. `npm run test:golden` — compiles the C++ engine (`BTE_SRCS` in `scripts/wasm_flags.sh`) with the runner's own C++17 compiler (no Emscripten) and checks it against the same fixtures
 5. `npm run build` — frontend-only vite build; the `prebuild` WASM check is advisory and never fails — then `npm run check:bundle` (JS bundle-size budget, gating)
-6. `python3 scripts/test_run.py` — dev server smoke test
+6. `python3 scripts/test_run.py` — production-build smoke test (needs `npm run build`)
 7. `pip install playwright && playwright install chromium`
 8. `npm run test:wgsl` — the WGSL oracle (`docs/tensor-physics.md` §9.2); **reported, not gating** (`continue-on-error`), because headless SwiftShader WebGPU is not reliable enough to block on
 9. `npm run verify:webgpu-routine` and `npm run verify:webgpu-styles` — routine playback and per-style pixel regression (pixelmatch vs `verification/goldens/`) on SwiftShader WebGPU; **reported, not gating**, like the oracle. Style diffs are uploaded as the `style-diffs` artifact, and `npm run verify:region-atlas` (the region atlas on both backends, §5.4b) is reported the same way

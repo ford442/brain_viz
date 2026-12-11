@@ -24,10 +24,19 @@ def get(path):
 
 
 def main() -> int:
+    try:  # refuse a server we did not start: it could be serving another checkout
+        get("")
+        print(f"FAIL: port {PORT} is already in use; stop that server first")
+        return 1
+    except Exception:
+        pass
     proc = subprocess.Popen(["npx", "vite", "preview", "--port", str(PORT), "--strictPort"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(40):
+            if proc.poll() is not None:
+                print(f"FAIL: vite preview exited early (code {proc.returncode}); did you run `npm run build`?")
+                return 1
             try:
                 get("")
                 break

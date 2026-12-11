@@ -23,7 +23,7 @@
     "build": "npm run build:web",
     "build:web": "vite build",
     "build:full": "npm run build:wasm && NW_WASM=1 vite build",
-    "build_colab": "npm run build:wasm_colab && vite build",
+    "build_colab": "npm run build:wasm_colab && NW_WASM=1 vite build",
     "preview": "vite preview",
     "build:wasm": "bash scripts/build_wasm.sh",
     "build:wasm_colab": "bash scripts/build_wasm_colab.sh",

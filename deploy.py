@@ -116,15 +116,19 @@ def preflight(build_path: Path) -> list:
         try:
             info = json.loads(vfile.read_text(encoding="utf-8"))
         except Exception as exc:
-            info = {}
+            info = None
             problems.append(f"dist/version.json is unreadable: {exc}")
-        if info:
+        if info is None:
+            pass
+        elif not isinstance(info, dict) or not info:
+            problems.append("dist/version.json must be a non-empty JSON object")
+        else:
             if info.get("sha") != head:
                 problems.append(
                     f"dist/ was built from {str(info.get('sha'))[:9]}, but HEAD is {head[:9]}; run `npm run build`"
                 )
-            if info.get("dirty"):
-                problems.append("dist/ was built from a dirty tree; rebuild after committing")
+            if info.get("dirty") is not False:
+                problems.append("dist/ was not marked as built from a clean tree (dirty != false); rebuild after committing")
 
     index = build_path / "index.html"
     if not index.is_file():
@@ -137,15 +141,21 @@ def preflight(build_path: Path) -> list:
                 "re-save?); never edit or re-encode dist/ by hand - rebuild"
             )
         else:
-            html = raw.decode("utf-8", errors="replace")
-            urls = re.findall(r'(?:src|href)="([^"]+)"', html)
-            local = [u for u in urls if u.startswith("/") or u.startswith("./")]
-            bad = [u for u in local if not u.startswith("/brain-viz/")]
-            if bad:
-                problems.append(f"index.html references paths outside /brain-viz/: {bad[:3]}")
-            for u in local:
-                if u.startswith("/brain-viz/") and not (build_path / u[len("/brain-viz/"):]).exists():
-                    problems.append(f"index.html references {u}, which is not in dist/")
+            try:
+                html = raw.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                problems.append(f"dist/index.html is not valid UTF-8 ({exc})")
+                html = None
+            if html is not None:
+                urls = re.findall(r'(?:src|href)="([^"]+)"', html)
+                # Only same-origin references matter: skip schemes (https:, data:, mailto:),
+                # protocol-relative URLs and fragments. Everything else (/x, ./x, x) is local.
+                local = [u for u in urls if not re.match(r"^([a-zA-Z][a-zA-Z0-9+.-]*:|//|#)", u)]
+                for u in local:
+                    if not u.startswith("/brain-viz/"):
+                        problems.append(f"index.html references {u!r}, outside /brain-viz/")
+                    elif not (build_path / u[len("/brain-viz/"):].split("?")[0].split("#")[0]).exists():
+                        problems.append(f"index.html references {u}, which is not in dist/")
     return problems
 
 

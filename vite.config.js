@@ -30,13 +30,21 @@ const INCLUDE_WASM = process.env.NW_WASM === '1';
 /** @returns {import('vite').Plugin} */
 function releasePlugin() {
   let outDir = 'dist';
+  // closeBundle also runs after a failed build; only finalize once writeBundle
+  // proved this build wrote its files, or a failure would stamp the previous
+  // build's dist/ with the new SHA.
+  let written = false;
   return {
     name: 'neuro-weaver-release',
     apply: 'build',
     configResolved(cfg) {
       outDir = cfg.build.outDir;
     },
+    writeBundle() {
+      written = true;
+    },
     closeBundle() {
+      if (!written) return;
       const dir = new URL(`./${outDir}/`, import.meta.url);
       const wasmDir = new URL('wasm/', dir);
       if (!INCLUDE_WASM && existsSync(wasmDir)) rmSync(wasmDir, { recursive: true, force: true });
