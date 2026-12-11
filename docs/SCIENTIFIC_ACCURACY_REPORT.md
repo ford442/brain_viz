@@ -5,6 +5,18 @@
 
 ---
 
+> **Scope — illustrative, not diagnostic.** Neuro-Weaver is a visualization
+> engine, not a medical device. Its regional physics comes from a *region
+> atlas* (`docs/anatomy.md`, `docs/tensor-physics.md` §3.1): by default four
+> stylised boxes, and in later phases possibly a published parcellation,
+> cortex mesh, tractography or recorded time series. Whatever the atlas, the
+> field is a stylised model, and **atlas-driven visuals are illustrative, not
+> diagnostic**: a region's colour, activity or "vulnerability" in this app says
+> nothing about any real brain, and nothing here may be used to inform a
+> clinical decision. Loading a real atlas makes the *geography* more
+> recognisable; it does not make the *dynamics* physiological. "Correct" below
+> means "points the right way at this level of stylisation", never "validated".
+
 ## Executive Summary
 
 The Neuro-Weaver brain visualization app demonstrates **generally good scientific foundation** with accurate barometric physics, correct anatomical mappings, and plausible neurophysiological modeling. However, several claims require correction or clarification, particularly regarding regional hypoxia vulnerability and some physiological parameters.
@@ -35,8 +47,15 @@ this.params.oxygenLevel = Math.max(0.3, 1.0 - (altFraction * 0.7));
 
 ## 2. Brain Anatomy Mapping ✅ CORRECT
 
-### Code Reference (shaders.js:29-58)
-```wgsl
+### Code Reference (src/anatomy/procedural-atlas.js — the procedural region atlas)
+
+Since the region atlas (`docs/tensor-physics.md` §3.1) these tests are no
+longer in the shaders: they are written once, in the procedural atlas
+generator, baked into per-voxel labels, and every stepper reads the labels.
+A loaded atlas (a later phase, `docs/anatomy.md`) replaces them without
+touching the physics.
+
+```js
 // Frontal Lobe: z > 0.5 (anterior)
 // Occipital Lobe: z < -0.5 (posterior)  
 // Temporal Lobe: |x| > 0.8 (lateral)
@@ -51,7 +70,7 @@ this.params.oxygenLevel = Math.max(0.3, 1.0 - (altFraction * 0.7));
 | Temporal | \|x\| > 0.8 | Lateral/inferior | ✅ |
 | Parietal | y > 0.6 | Superior | ✅ |
 
-**Conclusion:** All anatomical region mappings are spatially correct per standard neuroanatomy.
+**Conclusion:** The four default regions point the right way per standard neuroanatomy (anterior, posterior, lateral, superior). They are axis-aligned boxes in a cube, not anatomy: illustrative only, as is any atlas the app is given (see *Scope* above).
 
 ### 2.1 Mesocorticolimbic Dopamine Pathway — Schematic Visualization
 

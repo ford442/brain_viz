@@ -19,18 +19,26 @@
 // is off by an ulp; the hash can. An optional second argument sets the thread
 // count at runtime (bte_set_thread_count) — the wasm pthreads build uses it.
 //
-// apply_scenario() below mirrors GOLDEN_SCENARIO / NEUROMOD_SCENARIO in
-// tests/golden-scenario.js. The two
+// apply_scenario() below mirrors GOLDEN_SCENARIO / NEUROMOD_SCENARIO /
+// ATLAS_SCENARIO in tests/golden-scenario.js. They
 // are small and explicit on purpose: a scenario loaded from JSON would need a
 // JSON parser in the test binary, and a scenario baked into the fixture would
 // let a silent renaming pass.
+//
+// §3.1 Each scenario steps with a region atlas, which this test cannot build:
+// the engine has no atlas generator (the procedural rules live only in
+// src/anatomy/procedural-atlas.js). It uploads the labels and table from
+// tests/fixtures/region-atlas-<id>-<dim>.nwra (format: tests/golden-atlases.js)
+// through bte_set_region_atlas(), exactly as the JS bridge does at runtime.
 
 #include "../brain_tensor_engine.h"
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -43,11 +51,15 @@ constexpr float kEpsilon = 2e-3f;  // GOLDEN_EPSILON in tests/golden-scenario.js
 
 enum class Scenario { Baseline, Neuromod };
 
-struct Fixture { Scenario scenario; const char* name; const char* stem; };
+// `atlas` is the region-atlas fixture stem the scenario steps with (its
+// `atlas` id in golden-scenario.js; the procedural one when it names none).
+struct Fixture { Scenario scenario; const char* name; const char* stem; const char* atlas; };
 
 constexpr Fixture kFixtures[] = {
-    {Scenario::Baseline, "baseline-v1", "tensor-field-golden"},
-    {Scenario::Neuromod, "neuromod-v1", "tensor-field-golden-neuromod"},
+    {Scenario::Baseline, "baseline-v1", "tensor-field-golden", "region-atlas-procedural-32"},
+    {Scenario::Neuromod, "neuromod-v1", "tensor-field-golden-neuromod", "region-atlas-procedural-32"},
+    // ATLAS_SCENARIO: the neuromod parameters over the non-box shells atlas.
+    {Scenario::Neuromod, "atlas-v1", "tensor-field-golden-atlas", "region-atlas-shells-v1-32"},
 };
 
 void apply_scenario(BrainTensorParams& p, Scenario scenario)
@@ -113,6 +125,65 @@ std::vector<float> load_fixture(const std::string& path, uint32_t expectedCount)
     return data;
 }
 
+// §3.1 A region atlas as bte_set_region_atlas() takes it.
+struct Atlas {
+    uint32_t dim = 0u;
+    uint32_t rows = 0u;
+    std::vector<float> table;     // rows × BTE_REGION_ROW_FLOATS
+    std::vector<uint8_t> labels;  // dim³
+};
+
+uint32_t read_u32_le(const unsigned char* p)
+{
+    return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) |
+           (static_cast<uint32_t>(p[2]) << 16) | (static_cast<uint32_t>(p[3]) << 24);
+}
+
+// NWRA v1, little-endian: 'NWRA', u32 version, u32 dim, u32 rows,
+// f32[rows × 4] table, u8[dim³] labels (tests/golden-atlases.js).
+Atlas load_atlas(const std::string& path)
+{
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) {
+        std::fprintf(stderr, "[golden] cannot open region atlas '%s'\n", path.c_str());
+        std::fprintf(stderr, "[golden] regenerate it with: node scripts/gen_tensor_fixture.mjs\n");
+        std::exit(2);
+    }
+    std::vector<unsigned char> bytes;
+    unsigned char chunk[4096];
+    size_t n = 0;
+    while ((n = std::fread(chunk, 1, sizeof chunk, f)) > 0) bytes.insert(bytes.end(), chunk, chunk + n);
+    std::fclose(f);
+
+    Atlas atlas;
+    if (bytes.size() < 16 || std::memcmp(bytes.data(), "NWRA", 4) != 0 || read_u32_le(&bytes[4]) != 1u) {
+        std::fprintf(stderr, "[golden] '%s' is not an NWRA v1 region atlas\n", path.c_str());
+        std::exit(2);
+    }
+    atlas.dim = read_u32_le(&bytes[8]);
+    atlas.rows = read_u32_le(&bytes[12]);
+    const size_t tableFloats = static_cast<size_t>(atlas.rows) * BTE_REGION_ROW_FLOATS;
+    const size_t labelCount = static_cast<size_t>(atlas.dim) * atlas.dim * atlas.dim;
+    if (bytes.size() != 16 + tableFloats * 4 + labelCount) {
+        std::fprintf(stderr, "[golden] '%s' is %zu bytes, expected %zu\n", path.c_str(), bytes.size(),
+                     16 + tableFloats * 4 + labelCount);
+        std::exit(2);
+    }
+    atlas.table.resize(tableFloats);
+    std::memcpy(atlas.table.data(), &bytes[16], tableFloats * 4);  // little-endian host assumed, as for the .bin fixtures
+    atlas.labels.assign(bytes.begin() + static_cast<std::ptrdiff_t>(16 + tableFloats * 4), bytes.end());
+    return atlas;
+}
+
+void upload_atlas(void* engine, const Atlas& atlas, const char* what)
+{
+    if (!bte_set_region_atlas(engine, atlas.labels.data(), static_cast<uint32_t>(atlas.labels.size()),
+                              atlas.table.data(), atlas.rows)) {
+        std::fprintf(stderr, "[golden] bte_set_region_atlas rejected %s\n", what);
+        std::exit(1);
+    }
+}
+
 // 0 = keep the build's default (BTE_THREADS); else bte_set_thread_count().
 uint32_t gThreads = 0u;
 
@@ -140,6 +211,12 @@ int run_fixture(const Fixture& fixture, const std::string& fixtureDir)
 {
     void* engine = create_engine(kVoxelDim);
     bte_fill_reference_fiber_affinities(engine);
+    const Atlas atlas = load_atlas(fixtureDir + "/" + fixture.atlas + ".nwra");
+    if (atlas.dim != kVoxelDim) {
+        std::fprintf(stderr, "[golden] %s.nwra is %u³, the scenario is %u³\n", fixture.atlas, atlas.dim, kVoxelDim);
+        std::exit(2);
+    }
+    upload_atlas(engine, atlas, fixture.atlas);
 
     BrainTensorParams params{};
     apply_scenario(params, fixture.scenario);
@@ -191,12 +268,30 @@ int run_fixture(const Fixture& fixture, const std::string& fixtureDir)
 // stimulus mid-run. Only its hash is printed; test_golden.sh compares it across
 // thread counts and SIMD/scalar builds, which must agree bit for bit. 48 also
 // does not split evenly into 3 slabs, so the uneven partition is exercised.
+// §3.1: the labels are a libm-free hash over six rows, so every slab reads a
+// different mix of rows (and both flow-bias paths).
 void run_invariance()
 {
     constexpr uint32_t dim = 48u;
     void* engine = create_engine(dim);
     bte_fill_reference_fiber_affinities(engine);
     const uint32_t count = bte_get_voxel_count(engine);
+    {
+        Atlas atlas;
+        atlas.dim = dim;
+        atlas.rows = 6u;
+        atlas.table = {
+            0.96f, 0.10f, 0.0f, 0.0f,
+            0.998f, 0.15f, -1.0f, 1.0f,
+            0.92f, 0.04f, 0.0f, 2.0f,
+            0.95f, 0.10f, 0.0f, 3.0f,
+            0.94f, 0.12f, -0.6f, 4.0f,
+            0.975f, 0.20f, 0.5f, 1.0f,
+        };
+        atlas.labels.resize(count);
+        for (uint32_t i = 0; i < count; ++i) atlas.labels[i] = static_cast<uint8_t>(((i * 2246822519u) >> 13) % atlas.rows);
+        upload_atlas(engine, atlas, "the invariance atlas");
+    }
     std::vector<float> ai(count);
     for (uint32_t i = 0; i < count; ++i) {
         // Deterministic and libm-free, so host and wasm see the same input.
@@ -250,6 +345,27 @@ int main(int argc, char** argv)
     if (bte_params_layout_hash() != BTE_PARAMS_LAYOUT_HASH) {
         std::fprintf(stderr, "[golden] BrainTensorParams layout hash mismatch\n");
         return 1;
+    }
+
+    // §3.1 bte_set_region_atlas() validates an upload as a whole and changes
+    // nothing on a refusal — what lets the step index the table unchecked.
+    {
+        void* probe = create_engine(8u);
+        std::vector<uint8_t> labels(512u, 1u);
+        const float good[8] = {0.96f, 0.1f, 0.0f, 0.0f, 0.998f, 0.15f, -1.0f, 1.0f};
+        const float badZone[8] = {0.96f, 0.1f, 0.0f, 0.0f, 0.998f, 0.15f, -1.0f, 5.0f};
+        const float gain[8] = {0.96f, 0.1f, 0.0f, 0.0f, 1.01f, 0.15f, -1.0f, 1.0f};
+        const bool ok = bte_set_region_atlas(probe, labels.data(), 512u, good, 2u) == 1u
+            && bte_set_region_atlas(probe, labels.data(), 512u, good, 1u) == 0u      // label 1 has no row
+            && bte_set_region_atlas(probe, labels.data(), 511u, good, 2u) == 0u      // not voxelDim³ labels
+            && bte_set_region_atlas(probe, labels.data(), 512u, badZone, 2u) == 0u   // zone out of range
+            && bte_set_region_atlas(probe, labels.data(), 512u, gain, 2u) == 0u      // decay above 1
+            && bte_set_region_atlas(probe, nullptr, 0u, nullptr, 0u) == 1u;          // clear
+        bte_destroy(probe);
+        if (!ok) {
+            std::fprintf(stderr, "[golden] bte_set_region_atlas accepted an invalid atlas or refused a valid one\n");
+            return 1;
+        }
     }
 
     int failures = 0;

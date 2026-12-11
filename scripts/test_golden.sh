@@ -39,9 +39,10 @@ export REPO_ROOT
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/wasm_flags.sh"
 
-for stem in tensor-field-golden tensor-field-golden-neuromod; do
-    if [[ ! -f "${FIXTURE_DIR}/${stem}.bin" ]]; then
-        echo "[test_golden] Fixture ${stem}.bin missing. Run: node scripts/gen_tensor_fixture.mjs" >&2
+for fixture in tensor-field-golden.bin tensor-field-golden-neuromod.bin tensor-field-golden-atlas.bin \
+               region-atlas-procedural-32.nwra region-atlas-shells-v1-32.nwra; do
+    if [[ ! -f "${FIXTURE_DIR}/${fixture}" ]]; then
+        echo "[test_golden] Fixture ${fixture} missing. Run: node scripts/gen_tensor_fixture.mjs" >&2
         exit 2
     fi
 done

@@ -44,6 +44,9 @@ npm run verify:webgpu-styles
 # Context hardening: capabilities, reduced adapter, lazy pipelines, shader diagnostics, HDR, WebGL context loss
 npm run verify:gpu-context
 
+# Region atlas in the app (WebGPU SwiftShader + WebGL2): upload, setVoxelDim(48|64) resampling, bind-group rebuild, clipmap brick
+npm run verify:region-atlas
+
 # Standalone: both renderer backends implement src/renderer-contract.js
 npm run check:facade
 ```
@@ -106,6 +109,14 @@ The volumetric field exists as the WGSL compute shader, the CPU reference in `sr
 - The WebGL2 fallback has no physics of its own; it calls the reference stepper.
 - A parameter the field reads must be in `COMPUTE_UNIFORM_LAYOUT`. The C ABI struct is generated from it by `scripts/gen_wasm_params.mjs`, and `npm test` fails if the checked-in header is stale.
 - After a deliberate physics change: `node scripts/gen_tensor_fixture.mjs`, then `npm run test:all` and `npm run test:wgsl`.
+
+#### 3b. **Anatomy Is Data — the Region Atlas**
+
+Region physics is a region atlas, not lobe thresholds in code: a `voxelDim`³ label volume plus a ≤256-row table of `(decay, diffusion, flowBias, zone)` (`docs/tensor-physics.md` §3.1, `docs/anatomy.md`). All three steppers read the same atlas; `renderer.setRegionAtlas(atlas | null)` / `getRegionAtlas()` are on the shared facade.
+
+- The lobe rules live only in `src/anatomy/procedural-atlas.js` (the default atlas). `tests/test_region_atlas.js` fails the build on a threshold copy anywhere in `src/`, `wasm/` or `scripts/`.
+- On the GPU the labels are an `r8uint` 3D texture and the table a 4 KiB uniform array (not storage buffers: compatibility-mode limits). The label texture is `voxelDim`-sized, so `setVoxelDim()` resamples it and rebuilds every bind group holding it.
+- Atlas-driven visuals are **illustrative, not diagnostic** (`docs/SCIENTIFIC_ACCURACY_REPORT.md`).
 
 #### 3c. **One Field Resolution, Nine Consumers**
 

@@ -20,6 +20,8 @@ import {
     FIBER_STRIDE,
     hashVoxel,
     regionPhysics,
+    DEFAULT_REGION,
+    voxelToWorld,
     hypoxiaPhysics,
     makeReferenceFiberAffinities,
     normalizeFiberAffinities,
@@ -29,7 +31,6 @@ import {
     neuromodulation,
     retentionLossScale,
     spread,
-    regionZone,
     ZONE_DEFAULT,
     ZONE_FRONTAL,
     ZONE_OCCIPITAL,
@@ -38,6 +39,7 @@ import {
     RETENTION_BASELINE,
 } from '../src/physics/tensor-field.js';
 import { GOLDEN_FIXTURES, GOLDEN_EPSILON, runGoldenScenario, summarizeField } from './golden-scenario.js';
+import { PROCEDURAL_REGIONS, makeProceduralAtlas, proceduralRegionLabel } from '../src/anatomy/procedural-atlas.js';
 import { COMPUTE_UNIFORM_LAYOUT } from '../src/shaders/uniform-layout.js';
 
 const fixtureDir = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
@@ -108,33 +110,35 @@ for (const { stem, scenario } of GOLDEN_FIXTURES) {
     assert.equal(retentionLossScale(ZONE_FRONTAL, frontalUp), 0.5, '+1 retention must halve the lobe loss');
     assert.equal(retentionLossScale(ZONE_OCCIPITAL, frontalUp), 1, 'frontal retention leaked into occipital');
     assert.equal(retentionLossScale(ZONE_DEFAULT, [9, 9, 9, 9]), 1, 'the Default zone has no lobe to modulate');
-    // Zone order is the §3.1 order: frontal wins over temporal and parietal.
-    assert.equal(regionZone(1.0, 1.0, 1.0), ZONE_FRONTAL);
-    assert.equal(regionZone(1.0, 1.0, -1.0), ZONE_OCCIPITAL);
-    assert.equal(regionZone(1.0, 1.0, 0.0), ZONE_TEMPORAL);
-    assert.equal(regionZone(0.0, 1.0, 0.0), ZONE_PARIETAL);
-    assert.equal(regionZone(0.0, 0.0, 0.0), ZONE_DEFAULT);
+    // Zone order is the §3.1.1 order: frontal wins over temporal and parietal.
+    const zoneAt = (wx, wy, wz) => PROCEDURAL_REGIONS[proceduralRegionLabel(wx, wy, wz)].zone;
+    assert.equal(zoneAt(1.0, 1.0, 1.0), ZONE_FRONTAL);
+    assert.equal(zoneAt(1.0, 1.0, -1.0), ZONE_OCCIPITAL);
+    assert.equal(zoneAt(1.0, 1.0, 0.0), ZONE_TEMPORAL);
+    assert.equal(zoneAt(0.0, 1.0, 0.0), ZONE_PARIETAL);
+    assert.equal(zoneAt(0.0, 0.0, 0.0), ZONE_DEFAULT);
 
     // Each slider moves the field on the CPU path (WebGL fallback). This is
     // the acceptance check in miniature: one step from the same state, one
     // parameter changed, the field must differ — in the expected direction.
+    // A small grid (not a SUPPORTED_VOXEL_DIMS member, so no RegionAtlas):
+    // the stepper takes the procedural labels as a plain RegionAtlasInput.
     const dim = 16;
     const affinity = makeReferenceFiberAffinities(dim);
     const seed = new Float32Array(dim ** 3);
     for (let i = 0; i < seed.length; i++) seed[i] = hashVoxel(i, 3, 5, 7) * 0.6;
+    const labels = new Uint8Array(dim ** 3);
+    for (let i = 0; i < labels.length; i++) {
+        const x = i % dim, y = ((i / dim) | 0) % dim, z = (i / (dim * dim)) | 0;
+        labels[i] = proceduralRegionLabel(voxelToWorld(x, dim), voxelToWorld(y, dim), voxelToWorld(z, dim));
+    }
+    const regionAtlas = { dim, labels, regions: PROCEDURAL_REGIONS };
     const meanAfter = (overrides, zone = null) => {
         const next = new Float32Array(seed.length);
-        stepTensorField(seed, next, { params: resolveFieldParams({ voxelDim: dim, ...overrides }), fiberAffinity: affinity, frame: 0 });
+        stepTensorField(seed, next, { params: resolveFieldParams({ voxelDim: dim, ...overrides }), fiberAffinity: affinity, frame: 0, regionAtlas });
         let sum = 0, n = 0;
-        const w = [0, 0, 0];
         for (let i = 0; i < next.length; i++) {
-            if (zone !== null) {
-                const x = i % dim, y = ((i / dim) | 0) % dim, z = (i / (dim * dim)) | 0;
-                w[0] = Math.fround(Math.fround(Math.fround(x / dim) * 2 - 1) * BRAIN_RANGE);
-                w[1] = Math.fround(Math.fround(Math.fround(y / dim) * 2 - 1) * BRAIN_RANGE);
-                w[2] = Math.fround(Math.fround(Math.fround(z / dim) * 2 - 1) * BRAIN_RANGE);
-                if (regionZone(w[0], w[1], w[2]) !== zone) continue;
-            }
+            if (zone !== null && PROCEDURAL_REGIONS[labels[i]].zone !== zone) continue;
             sum += next[i]; n++;
         }
         return sum / n;
@@ -145,7 +149,7 @@ for (const { stem, scenario } of GOLDEN_FIXTURES) {
     // diffusionRate: more spread = closer to the neighbourhood mean = lower variance.
     const variance = (overrides) => {
         const next = new Float32Array(seed.length);
-        stepTensorField(seed, next, { params: resolveFieldParams({ voxelDim: dim, ...overrides }), fiberAffinity: affinity, frame: 0 });
+        stepTensorField(seed, next, { params: resolveFieldParams({ voxelDim: dim, ...overrides }), fiberAffinity: affinity, frame: 0, regionAtlas });
         let s1 = 0, s2 = 0;
         for (const v of next) { s1 += v; s2 += v * v; }
         return s2 / next.length - (s1 / next.length) ** 2;
@@ -195,13 +199,23 @@ for (const name of Object.keys(DEFAULT_FIELD_PARAMS)) {
 //    y = 22 at dim 32 lands exactly on the parietal boundary: in double the
 //    voxel is parietal, in float32 it is not. Getting this wrong is invisible
 //    in a screenshot and moves a whole plane of voxels into another lobe.
+//    Since §3.1 made regions data, this is a property of the procedural
+//    generator (the only place the boundaries are written) and so of the
+//    labels it bakes.
 // ---------------------------------------------------------------------------
 const boundaryY = Math.fround(((22 / 32) * 2 - 1) * Math.fround(1.6));
 assert.ok(boundaryY > 0.6, 'test premise: the float32 boundary voxel is above the double literal');
+assert.equal(voxelToWorld(22, 32), boundaryY, 'voxelToWorld is not the float32 §4.1 position');
 assert.equal(
-    regionPhysics(0, boundaryY, 0, 0).decay, 0.96,
-    'regionPhysics compared a zone boundary in double precision — it must use the float32 literal'
+    proceduralRegionLabel(0, boundaryY, 0), 0,
+    'the procedural atlas compared a zone boundary in double precision — it must use the float32 literal'
 );
+assert.equal(makeProceduralAtlas(32).labels[16 * 32 * 32 + 22 * 32 + 16], 0,
+    'the baked procedural labels put the y = 22 boundary plane in the parietal lobe');
+// The row a label selects is the physics; cyber style overrides it (§3.1).
+assert.equal(regionPhysics(PROCEDURAL_REGIONS[1], 0).decay, 0.998);
+assert.equal(regionPhysics(PROCEDURAL_REGIONS[1], 1.0).decay, 0.92, 'cyber style must override the row');
+assert.equal(regionPhysics(DEFAULT_REGION, 0.0).decay, 0.96);
 
 // ---------------------------------------------------------------------------
 // 4. The voxel hash is the integer mix, not a sin-hash (spec §8.1).

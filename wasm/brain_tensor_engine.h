@@ -109,6 +109,29 @@ void bte_set_fiber_affinities(void* engine, const float* data, uint32_t len);
  */
 void bte_fill_reference_fiber_affinities(void* engine);
 
+/**
+ * §3.1 Upload the region atlas: the per-voxel labels and the table they index.
+ *
+ * @param labels      labelCount bytes, z·dim² + y·dim + x; labelCount must be
+ *                    voxelDim³ (the atlas is at the field's resolution — the JS
+ *                    side resamples it, src/anatomy/region-atlas.js).
+ * @param table       rows × BTE_REGION_ROW_FLOATS floats per row: decay,
+ *                    diffusion, flowBias, zone (an integer below
+ *                    BTE_REGION_ZONE_COUNT, the §3.4 lobe).
+ * @param rows        1 … BTE_REGION_TABLE_ROWS.
+ * @return 1 if the atlas was accepted. 0 if any part is invalid — a label
+ *         count that is not voxelDim³, a row outside the spec's §3.1 bounds,
+ *         a label with no row — in which case the engine keeps the atlas it
+ *         had. labelCount == 0 and rows == 0 clear it.
+ *
+ * An engine with no atlas steps every voxel as the Default row (the §3.4
+ * baselines, zone 0): it has no lobes of its own. The JS bridge uploads the
+ * renderer's atlas — the procedural one unless another was chosen — right
+ * after bte_create().
+ */
+uint32_t bte_set_region_atlas(void* engine, const uint8_t* labels, uint32_t labelCount,
+                              const float* table, uint32_t rows);
+
 /** Upload the SynaptiX AI tensor (voxelDim³ floats). len == 0 clears it. */
 void bte_set_ai_tensor(void* engine, const float* data, uint32_t len);
 

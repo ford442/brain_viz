@@ -31,7 +31,7 @@
 // is rgba16float — filterable in core WebGPU, which r32float is not without
 // 'float32-filterable' — with b = primary tract weight, a = 1 (populated).
 
-import { CONSTANTS, HELPERS, VOXEL_DIM_FROM_PARAMS } from './render-shared.js';
+import { CONSTANTS, HELPERS, REGION_ATLAS_HELPERS, VOXEL_DIM_FROM_PARAMS, regionAtlasBindingsWGSL } from './render-shared.js';
 import { TENSOR_PARAMS_STRUCT_WGSL, BRICK_PARAMS_STRUCT_WGSL } from './uniform-layout.js';
 import { fieldStepWGSL, FIELD_STEP_HELPERS } from './field-step.js';
 
@@ -49,6 +49,7 @@ export const BRICK_MEAN_CELL = 8;
 export const BRICK_FIELD_STEP = Object.freeze({
     center: 'fineLoad(g)',
     worldPosition: 'latticeToWorld(g)',
+    regionLabel: 'brickRegionLabel(g)',
     neighborReads: `    // Safe neighbor reads (§11.1): the fine state inside the brick, the coarse
     // field (trilinear) outside it, clamped at the lattice edge.
     let valXm = fineNeighbor(g, vec3<i32>(-1, 0, 0));
@@ -92,6 +93,7 @@ export const brickComputeShader = `
 ${CONSTANTS}
 ${VOXEL_DIM_FROM_PARAMS}
 ${HELPERS}
+${REGION_ATLAS_HELPERS}
 ${FIELD_STEP_HELPERS}
 
 ${TENSOR_PARAMS_STRUCT_WGSL}
@@ -108,6 +110,17 @@ ${BRICK_PARAMS_STRUCT_WGSL}
 @group(0) @binding(4) var brickState: texture_3d<f32>;
 @group(0) @binding(5) var brickStepped: texture_storage_3d<rg32float, write>;
 @group(0) @binding(6) var brickAffinity: texture_3d<f32>;
+// [Anatomy] §3.1 the coarse region atlas (the brick has no labels of its own).
+${regionAtlasBindingsWGSL(7, 8)}
+
+// §3.1 / §11.1 A fine voxel's region is the coarse voxel containing it — the
+// one a §4.2 sample at its position reads —, found with exact integer math
+// (g · dim / latticeDim) so no rounding can move a boundary.
+fn brickRegionLabel(g: vec3<i32>) -> u32 {
+    let dims = textureDimensions(regionLabels);
+    let c = (vec3<u32>(max(g, vec3<i32>(0))) * dims) / vec3<u32>(u32(brick.latticeDim));
+    return regionLabelAtVoxel(min(c, dims - vec3<u32>(1u)));
+}
 ${BRICK_ADDRESSING}
 fn getIndex(x: u32, y: u32, z: u32) -> u32 {
     return z * params.voxelDim * params.voxelDim + y * params.voxelDim + x;

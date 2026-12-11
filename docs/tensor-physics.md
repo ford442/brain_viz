@@ -58,28 +58,98 @@ Voxel `index` is `z * dim² + y * dim + x`. The field is a flat `Float32Array`
 
 ## 3. Region and hypoxia physics
 
-### 3.1 `regionPhysics(world, style) -> (decay, diffusion, flowBias)`
+### 3.1 The region atlas — `regionPhysics(row, style) -> (decay, diffusion, flowBias)`
 
-Anatomical zones, tested in this order by `regionZone(world)`. **The
-comparisons are evaluated in float32** — see §8.3.
+A voxel's regional physics is **data**, not code: a *region atlas* of
 
-| Zone | `regionZone` | Test | decay | diffusion | flowBias |
-| --- | --- | --- | --- | --- | --- |
-| Frontal | 1 | `wz > 0.5` | 0.998 | 0.15 | −1.0 |
-| Occipital | 2 | `wz < -0.5` | 0.92 | 0.04 | 0.0 |
-| Temporal | 3 | `abs(wx) > 0.8` | 0.95 | 0.10 | 0.0 |
-| Parietal | 4 | `wy > 0.6` | 0.94 | 0.12 | 0.0 |
-| Default | 0 | — | 0.96 | 0.10 | 0.0 |
+- **labels** — `dim³` unsigned bytes, one per voxel, in §1's index order;
+- **table** — 1 to 256 rows of `(decay, diffusion, flowBias, zone)`. Label `l`
+  selects row `l`.
 
-Cyber style (`abs(style - 1) < 0.1`) then overrides all of the above with
+`zone` is the §3.4 lobe a row is modulated as: 0 none, 1 frontal, 2 occipital,
+3 temporal, 4 parietal. It is the only thing the field knows about anatomy, and
+two rows may share a zone while differing in physics (a parcellation has many
+frontal regions; §3.4 has one frontal retention slider).
+
+`regionPhysics(row, style)` is the row's `(decay, diffusion, flowBias)`, except
+that cyber style (`abs(style - 1) < 0.1`) overrides every row with
 `decay = 0.92`, `diffusion = 0.05`, `flowBias = 0`. It does not change the
-zone: §3.4 still modulates a cyber-style voxel by its anatomical zone.
+row's zone: §3.4 still modulates a cyber-style voxel by its anatomical zone.
 
-There is exactly one signature, and `regionPhysics` reads its zone from
-`regionZone` rather than repeating the tests. The four-argument neuromodulator
-variant that once lived in a parallel `src/shaders/shared.js` has been deleted;
-do not reintroduce a fork of this function anywhere, in any language — §3.4 is
-where neuromodulation lives, applied *on top of* this table.
+**Row bounds.** Every implementation refuses a row outside them
+(`createRegionAtlas()`, `bte_set_region_atlas()`), because the arguments
+elsewhere in this document hold only inside them:
+
+| Field | Bound | Why |
+| --- | --- | --- |
+| `decay` | `[0.5, 1]` | `1 - (1 - decay)` is exact there (§6.1's identity); above 1 it is gain. |
+| `diffusion` | `[0, 0.25]` | §6.7 mixes toward upstream by `diffusion · 0.4`, scaled by at most 4 (§3.4) and 1.32 (§6.5): ≤ 0.53, never an overshoot. |
+| `flowBias` | `[−1, 1]` | Only `flowBias < −0.1` is read (§6.7). |
+| `zone` | integer in `[0, 5)` | It indexes `retentionBias` (§3.4). |
+
+Every label must have a row; a refused atlas changes nothing.
+
+**Which label a consumer reads.**
+
+| Consumer | Label |
+| --- | --- |
+| The coarse step (§6), in all three implementations | `labels[index]` — the voxel itself. |
+| The fine brick (§11.1) | The coarse voxel containing lattice voxel `g`: `⌊g · dim / L⌋` per axis, in integer arithmetic. |
+| The render shaders (mesh and fiber signal flow, not the field) | The voxel a §4.2 sample at the segment midpoint reads, clamped to the grid. |
+
+**No atlas.** The JS stepper given `regionAtlas: null`, and the C++ engine
+before `bte_set_region_atlas()` (or after it is cleared), step every voxel with
+the **Default row** `(0.96, 0.10, 0.0, zone 0)` — `DEFAULT_REGION`, whose decay
+and diffusion are §3.4's baselines. The renderers always carry an atlas; the
+procedural one (§3.1.1) until `setRegionAtlas()` replaces it.
+
+**Precision.** The JS reference reads a row's values as given (JS numbers); the
+GPU and the C++ engine read them as float32. That is the same split the field
+had when the procedural values were literals in each language, and it is what
+keeps the pre-atlas fixtures bit-identical (§9).
+
+**Resampling.** `setVoxelDim()` takes the atlas to the new resolution with the
+field. A rule-based atlas (one with a `generator`, like §3.1.1) is
+**regenerated** at the new `dim` — the procedural lobes at 64³ are the rules
+evaluated at 64³, not a 32³ volume blown up. A fixed label volume is
+**mode-filtered**: each target cell takes the label covering most of its
+volume, with overlaps computed as exact integers; a tie goes to the label of
+the source voxel holding the cell's centre when it is among the tied, else to
+the lowest tied label. Labels are never interpolated. Integer ratios are exact
+(upsampling replicates; 32 → 64 → 32 is the identity).
+
+**Transport.** The atlas is not part of `TensorParams` (§5): it is data, like
+the fiber affinities (§7). JS: `stepTensorField(…, { regionAtlas })`. WebGPU:
+an `r8uint` 3D texture of labels and a uniform `array<vec4<f32>, 256>` table
+(rows past the atlas's repeat row 0). C: `bte_set_region_atlas(engine, labels,
+labelCount, table, rows)`, `rows × 4` floats. Data model and phasing:
+`docs/anatomy.md`.
+
+#### 3.1.1 The procedural atlas
+
+The default atlas reproduces the stylised lobes the field has always had. Its
+labels are its zones. Each voxel takes the first test its float32 §4.1
+position `voxelToWorld(i, dim) = fr(fr(fr(i / dim) · 2 − 1) · BRAIN_RANGE)`
+passes — **compared in float32**, see §8.3:
+
+| Label = zone | Test | decay | diffusion | flowBias |
+| --- | --- | --- | --- | --- |
+| 1 Frontal | `wz > 0.5` | 0.998 | 0.15 | −1.0 |
+| 2 Occipital | `wz < -0.5` | 0.92 | 0.04 | 0.0 |
+| 3 Temporal | `abs(wx) > 0.8` | 0.95 | 0.10 | 0.0 |
+| 4 Parietal | `wy > 0.6` | 0.94 | 0.12 | 0.0 |
+| 0 Default | — | 0.96 | 0.10 | 0.0 |
+
+These four tests are written in exactly one place,
+`src/anatomy/procedural-atlas.js`, and evaluated once per resolution — not per
+voxel per step in three languages, as they were. The C++ engine and WGSL have
+no copy and no generator: they receive the labels. `tests/test_region_atlas.js`
+fails if a copy appears anywhere in `src/`, `wasm/` or `scripts/`.
+
+There is exactly one region lookup, and it reads the atlas. The four-argument
+neuromodulator variant that once lived in a parallel `src/shaders/shared.js`
+has been deleted; do not reintroduce a fork of it anywhere, in any language —
+§3.4 is where neuromodulation lives, applied *on top of* the row.
 
 ### 3.2 `hypoxiaPhysics(hypoxiaStress, metabolicRate, mitochondrialFunction)`
 
@@ -213,8 +283,8 @@ neighbour reads raced with the neighbour's own write and the result depended
 on dispatch order.)
 
 ### 6.1 Region physics
-With `region = regionPhysics(world, style)` (§3.1) and `nm` the §3.4 scales for
-`regionZone(world)`:
+With `row` this voxel's row of the region atlas (§3.1),
+`region = regionPhysics(row, style)` and `nm` the §3.4 scales for `row.zone`:
 
 ```
 decay     = clamp01(1 - (1 - region.decay) * (nm.lossScale * nm.regionalLoss)) * hypoxia.decayMod
@@ -350,7 +420,8 @@ nothing. It is now one term in all three.
 
 ### 6.12 SynaptiX AI mirror
 Active when `synaptiXActive > 0.5` and an AI tensor is present. The AI value is
-re-shaped by the region's diffusion (`aiGeometricDecay = mix(1.18, 0.86, …)`),
+re-shaped by the region's diffusion — `regionPhysics(row, 1.0)`, the same row
+read in cyber style — (`aiGeometricDecay = mix(1.18, 0.86, …)`),
 sparsified, spiked by the voxel hash, blended into `val` by `aiInfluence`, given
 a resonance burst when `|val - processedAI| < resonanceThreshold`, and damped by
 a divergence term above it. See the code for the exact coefficients.
@@ -457,7 +528,10 @@ came out of this and are fixed by construction:
 2. **Zone boundaries.** A voxel centre frequently lands exactly on a region
    boundary — `wy = 0.6` at `y = 22`, `dim = 32`. Float32 `0.6` is
    `0.6000000238…`, so `wy > 0.6` is true in double and false in float: a whole
-   plane of voxels changes lobe. §3.1's comparisons are float32.
+   plane of voxels changes lobe. §3.1.1's comparisons are float32. Since the
+   atlas (§3.1) this is a property of one generator, evaluated once into
+   labels every implementation then reads — so the three can no longer
+   disagree about a boundary voxel at all, whatever their arithmetic.
 
 The one remaining sensitivity is the advection sample, whose coordinate comes
 out of `sin`/`cos`, and no two libm implementations agree on those to the last
@@ -501,7 +575,7 @@ per-step `normalize` — a follow-up, not done with §3.4.
 
 ## 9. The golden fixture
 
-`tests/golden-scenario.js` defines two scenarios, each 24 steps at
+`tests/golden-scenario.js` defines three scenarios, each 24 steps at
 `dt = 0.016`, with a live paint-radius stimulus, partial hypoxia, fluid
 advection, criticality drive and both hazard paths switched on, so a step that
 an implementation skips shows up in the diff instead of hiding behind a zero
@@ -511,11 +585,21 @@ parameter.
 | --- | --- | --- |
 | `baseline-v1` | `tensor-field-golden.{bin,json}` | Neuromodulators at their defaults. **This fixture predates §3.4 and was not regenerated**: it is the proof that the defaults are an identity. |
 | `neuromod-v1` | `tensor-field-golden-neuromod.{bin,json}` | The same run with `decayRate`, `diffusionRate` and all four `retentionBias` lobes off their baselines, so §3.4 is compared between implementations rather than multiplied by 1. |
+| `atlas-v1` | `tensor-field-golden-atlas.{bin,json}` | `neuromod-v1`'s parameters over `shells-v1`, a synthetic non-box atlas (`tests/golden-atlases.js`): two labels in one zone with different physics, a flow bias outside the frontal zone, an inert positive one, and a zone-0 row that is not the Default. Proves the lookup, not just the procedural table. |
+
+Both pre-atlas fixtures step with the procedural atlas (§3.1.1). **Neither was
+regenerated when the region tests became an atlas lookup**: they reproduce
+bit for bit in JS, and the C++ hashes are unchanged — the proof that the
+lookup is the old physics. The atlases themselves are committed as
+`tests/fixtures/region-atlas-<id>-<dim>.nwra` (`NWRA` v1: magic, version, dim,
+rows, `rows × 4` float32, `dim³` labels, little-endian), because the C++ test
+has no generator to build them with; `tests/test_region_atlas.js` checks each
+file against its generator.
 
 ```
 node scripts/gen_tensor_fixture.mjs   # regenerate (only when the spec changed)
-npm test                              # JS stepper must reproduce both exactly
-npm run test:golden                   # C++ engine must match both within epsilon
+npm test                              # JS stepper must reproduce each exactly
+npm run test:golden                   # C++ engine must match each within epsilon
 ```
 
 - `tests/fixtures/*.bin` — 32³ float32, little-endian.
@@ -524,9 +608,14 @@ npm run test:golden                   # C++ engine must match both within epsilo
 `GOLDEN_EPSILON` is `2e-3` per voxel. The two implementations differ only in
 intermediate precision and libm's last ulp, so the measured figures sit far
 inside it — at the time of writing, `baseline-v1` mean `2.0e-7` and max
-`4.9e-4`, `neuromod-v1` mean `2.1e-7` and max `5.6e-4`, stable across `-O0`,
-`-O2` and `-O3`. A sudden jump toward the tolerance means an algorithm changed,
-not that rounding got worse.
+`4.9e-4`, `neuromod-v1` mean `2.1e-7` and max `5.6e-4`, `atlas-v1` mean
+`1.2e-7` and max `1.9e-4`, stable across `-O0`, `-O2` and `-O3`. A sudden jump
+toward the tolerance means an algorithm changed, not that rounding got worse —
+with one known exception: a voxel crossing the §6.5 gate (slope ~150) in the
+last steps turns a ~1e-5 difference into a few 1e-3. The first `shells-v1`
+table did exactly that at one voxel (2.9e-3; the next worst was 4.9e-4); its
+values were adjusted, and a fixture scenario is chosen so that no voxel sits on
+the gate at the end.
 
 `neuromod-v1`'s larger max is one voxel, not a trend: the two agree to `9e-8`
 after one step and to `9e-6` after eight, and the gap reaches `1e-4` in a single
@@ -562,8 +651,12 @@ skip into a failure for CI jobs that are meant to have it.
 WebGPU adapter — Dawn, the same WebGPU implementation as Chrome — through the
 Playwright dependency the verification suite already uses. It binds the
 buffers exactly as `src/brain-renderer/pipelines.js` does, uploads the same
-reference tract field the fixtures use (§7.2), steps, reads the field back and
-compares it with `stepTensorField` over the same parameters.
+reference tract field the fixtures use (§7.2) and the scenario's region atlas
+(§3.1; label texture + table uniform), steps, reads the field back and
+compares it with `stepTensorField` over the same parameters and atlas.
+Its three scenarios follow the golden ones: `structured-baseline` and
+`structured-neuromod` over the procedural atlas, `structured-atlas` over
+`shells-v1`.
 
 A bit-identical match is not the goal and is not possible (§8.1, §8.3). The
 oracle therefore runs scenarios in which the deliberate divergences are inert:
@@ -578,11 +671,15 @@ Everything else runs: tracts, highway bias, the phase wave, flow bias, the
 paint stimulus, hypoxia, mercury, heavy metal, ambient drive, and §3.4 off its
 defaults. What is left between the two paths is float32-with-possible-FMA
 against double, so the oracle asserts a per-voxel bound and, separately, that
-the lobe means agree — a lobe mean is what a missing or misapplied stage moves,
-and noise does not.
+the per-region means agree (one mean per atlas label — the lobes, for the
+procedural atlas) — a region mean is what a missing or misapplied stage moves,
+and noise does not. Feeding the GPU the procedural atlas while the CPU steps
+`shells-v1` fails every bound (relative L2 `0.30`), so the atlas scenario
+does see the lookup.
 
 On SwiftShader the production shader sits at relative L2 `6.8e-5` and worst
-lobe-mean difference `1.2e-6`, against bounds of `3e-4` and `1e-5`. The bounds
+lobe-mean difference `1.2e-6`, against bounds of `3e-4` and `1e-5`
+(`structured-atlas`: `7.3e-5`, worst region `1.0e-6`). The bounds
 were calibrated by breaking the shader on purpose: changing one §6.3 mix
 coefficient by 1% (0.70 → 0.69) fails both (L2 `7.7e-4`, lobe `6.2e-5`), and so
 does dropping §3.4 (L2 `0.46`) or stepping in place (L2 `0.12` — the race §6
@@ -606,7 +703,9 @@ adapter comes up, it prints **SKIP** with the reason and exits 0, unless
    coarse shader and the fine brick, §11) unless §8 says the paths diverge
    there, and say so here if a new divergence is unavoidable.
 4. If a new parameter is involved, add it to `COMPUTE_UNIFORM_LAYOUT` and run
-   `node scripts/gen_wasm_params.mjs`.
+   `node scripts/gen_wasm_params.mjs`. A new per-region quantity is a new
+   column of the §3.1 table instead — the row layout, `packRegionTable()`, the
+   C `RegionRow` and the WGSL reads change together.
 5. `node scripts/gen_tensor_fixture.mjs`, then `npm run test:all` (which
    includes naga validation, §9.1) and `npm run test:wgsl` (§9.2).
 6. Check the result visually in both renderers (`npm run dev`,
@@ -641,6 +740,11 @@ the window, with:
 - **voxel step** — `(BRAIN_RANGE / L) · 0.9`.
 - **tract affinities** — baked for the fine lattice by the same rasteriser as
   the coarse map (§7), per 16³ chunk.
+- **region (§3.1)** — the coarse atlas's label of the coarse voxel containing
+  `g` (`⌊g · dim / L⌋`, integers). The brick has no labels of its own, so a
+  region boundary is as sharp as the coarse grid inside the brick too. (Before
+  the atlas, the brick evaluated the zone tests at its own positions; the
+  boundaries could fall between coarse voxels there.)
 - **§6.12** — the partner field is read from the coarse AI tensor, at the
   coarse dim. There is no fine partner level.
 

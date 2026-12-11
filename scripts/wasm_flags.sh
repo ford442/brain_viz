@@ -44,6 +44,7 @@ OUT_NAME="${OUT_NAME:-brain_tensor_engine}"
 BTE_SRCS=(
     "${REPO_ROOT}/wasm/brain_tensor_engine.cpp"   # C ABI
     "${REPO_ROOT}/wasm/src/affinity.cpp"          # §7
+    "${REPO_ROOT}/wasm/src/atlas.cpp"             # §3.1 region atlas upload
     "${REPO_ROOT}/wasm/src/gather.cpp"            # §6.3/§6.4 tract samples (explicit SIMD)
     "${REPO_ROOT}/wasm/src/stencil.cpp"           # §6.2 (explicit SIMD)
     "${REPO_ROOT}/wasm/src/step.cpp"              # §6, as z-slabs
@@ -130,6 +131,7 @@ BTE_COMMON_FLAGS=(
         "_bte_get_params",
         "_bte_set_fiber_affinities",
         "_bte_fill_reference_fiber_affinities",
+        "_bte_set_region_atlas",
         "_bte_set_ai_tensor",
         "_bte_update",
         "_bte_inject_stimulus",

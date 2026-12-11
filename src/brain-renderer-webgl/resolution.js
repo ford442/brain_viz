@@ -5,9 +5,10 @@ import { releaseGLResources } from './context.js';
 //
 // This path has no compute shader — it steps the CPU reference field in
 // src/physics/tensor-field.js, which has always taken `dim` as a parameter.
-// So switching resolution here is simply: resample the live field, resize the
-// three Float32Arrays, rebuild the geometry (the fiber affinity map is baked
-// per-dim), and rebuild the debug point grid whose vertex count is dim³.
+// So switching resolution here is simply: resample the live field and the
+// region atlas, resize the three Float32Arrays, rebuild the geometry (the fiber
+// affinity map is baked per-dim), and rebuild the debug point grid whose vertex
+// count is dim³.
 //
 // The capability matrix in docs/webgl-fallback.md records what this costs: the
 // fallback steps the whole field on the CPU every frame, so 64³ is an
@@ -18,6 +19,7 @@ import {
     resampleField,
     voxelCountFor,
 } from '../voxel-dim.js';
+import { regionAtlasAt } from '../anatomy/atlas-state.js';
 
 /** @param {import('./types.js').WebGLRendererClass} Klass */
 export function applyResolutionMethods(Klass) {
@@ -37,8 +39,12 @@ export function applyResolutionMethods(Klass) {
             // Resample first: a throw here leaves the renderer untouched.
             const human = resampleField(this._lastHumanTensor, previousDim, dim);
             const ai = resampleField(this._lastAITensor, previousDim, dim);
+            // [Anatomy] §3.1 The atlas follows the field: a rule-based one is
+            // regenerated at `dim`, a label volume mode-filtered.
+            const atlas = regionAtlasAt(this.regionAtlas, dim);
 
             this.voxelDim = dim;
+            this.regionAtlas = atlas;
             this.voxelCount = voxelCountFor(dim);
             this._lastHumanTensor = new Float32Array(human);
             this._lastAITensor = new Float32Array(ai);

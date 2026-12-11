@@ -303,6 +303,26 @@ differs from the shader and why each one has to.
   `TensorParams` fields no stepper reads; a slider or Live Input Bus sink that
   drives one says so in the UI. Neuromodulation is §3.4.
 
+### 5.4b Anatomy Is Data (the Region Atlas)
+
+Region physics used to be lobe thresholds (`regionZone()`) copied into the
+WGSL, the CPU reference and the C++ engine. It is now an input: a `voxelDim`³
+label volume plus a ≤256-row table of `(decay, diffusion, flowBias, zone)`
+(`docs/tensor-physics.md` §3.1, [`docs/anatomy.md`](docs/anatomy.md)). All
+three steppers read the same atlas, and `renderer.setRegionAtlas(atlas | null)`
+/ `getRegionAtlas()` are on the shared facade.
+
+- The lobe rules exist only in `src/anatomy/procedural-atlas.js` (the default
+  atlas; with it the field steppers are bit-identical to the old thresholds).
+  `tests/test_region_atlas.js` fails the build if a threshold copy appears
+  anywhere else in `src/`, `wasm/` or `scripts/`.
+- On the GPU the labels are an `r8uint` 3D texture and the table a 4 KiB
+  uniform array, not storage buffers (compatibility-mode storage limits).
+  The label texture is a `voxelDim`-sized resource: created in
+  `createTensorStorageBuffers()`, resampled and rebuilt by `setVoxelDim()`.
+- `npm run verify:region-atlas` checks it in the running app on both backends.
+- Atlas-driven visuals are **illustrative, not diagnostic** — see §11.
+
 ### 5.5 WASM Hybrid Architecture
 
 See [`docs/wasm-engine.md`](docs/wasm-engine.md) for the full specification.  Key points:
@@ -502,6 +522,7 @@ npm run check:bundle # after `npm run build`: dist/assets/*.js within 10% of scr
 npm run verify:webgpu-routine  # WebGPU (SwiftShader) routine playback keeps running and advancing
 npm run verify:webgpu-styles   # WebGPU (SwiftShader) per-style screenshots vs verification/goldens/ (--update to rewrite)
 npm run verify:gpu-context     # WebGPU (SwiftShader) + WebGL: capabilities, reduced-limits adapter, lazy pipelines, shader diagnostics, HDR, WebGL context loss/restore
+npm run verify:region-atlas    # WebGPU (SwiftShader) + WebGL: region atlas upload, setVoxelDim(48|64) resamples the labels and rebuilds the bind groups, clipmap brick
 npm run check:facade # standalone: both backends implement src/renderer-contract.js
 ```
 
@@ -564,7 +585,7 @@ python verification/verify_live_input_bus.py    # Live tab mapping matrix UI + o
 6. `python3 scripts/test_run.py` — dev server smoke test
 7. `pip install playwright && playwright install chromium`
 8. `npm run test:wgsl` — the WGSL oracle (`docs/tensor-physics.md` §9.2); **reported, not gating** (`continue-on-error`), because headless SwiftShader WebGPU is not reliable enough to block on
-9. `npm run verify:webgpu-routine` and `npm run verify:webgpu-styles` — routine playback and per-style pixel regression (pixelmatch vs `verification/goldens/`) on SwiftShader WebGPU; **reported, not gating**, like the oracle. Style diffs are uploaded as the `style-diffs` artifact
+9. `npm run verify:webgpu-routine` and `npm run verify:webgpu-styles` — routine playback and per-style pixel regression (pixelmatch vs `verification/goldens/`) on SwiftShader WebGPU; **reported, not gating**, like the oracle. Style diffs are uploaded as the `style-diffs` artifact, and `npm run verify:region-atlas` (the region atlas on both backends, §5.4b) is reported the same way
 10. `python3 verification/verify_suite.py` — the WebGL-fallback (`?renderer=webgl`) Playwright suite described above
 
 `node_modules` and the Playwright browser cache are cached across runs. Verification screenshots are uploaded as a build artifact when the job fails. The WASM build (`npm run build:wasm`) stays a local/manual step and is **not** a CI gate unless an Emscripten toolchain is added to the workflow later.
@@ -612,7 +633,7 @@ python verification/verify_live_input_bus.py    # Live tab mapping matrix UI + o
 
 The project includes a `docs/SCIENTIFIC_ACCURACY_REPORT.md` that evaluates the physiological models (barometric formulas, brain anatomy mapping, hypoxia vulnerability, cortisol effects, etc.). Key verified facts:
 - Barometric formula and oxygen saturation calculations are correct.
-- Anatomical region mappings (frontal, occipital, temporal, parietal) are spatially accurate.
+- Anatomical region mappings (frontal, occipital, temporal, parietal) point the right way, but the default atlas is a set of hand-placed boxes, not a parcellation; a loaded region atlas (§5.4b) changes what the field does, not what it means. **Atlas-driven visuals are illustrative, not diagnostic** — no clinical claim of any kind.
 - The serotonin color shift is **metaphorical**, not literal color perception.
 - Cortisol-induced structural decay is grounded in research on dendritic atrophy.
 
@@ -628,6 +649,7 @@ When adding new physiological simulations, consult or update `docs/SCIENTIFIC_AC
 4. **New UI control?** Add the HTML input to `index.html`, map it in `main.js` `initUIControls()`, and ensure `routine-player.js` can lerp it if needed.
 5. **New post-processing effect?** Modify `postFragmentShader` in `shaders.js` and add the corresponding parameter to `renderer.params`.
 6. **New neural-field behaviour?** Edit [`docs/tensor-physics.md`](docs/tensor-physics.md) first, then `src/physics/tensor-field.js` and the C++ engine (`wasm/src/`) together, then the WGSL compute shader; regenerate the fixtures (`node scripts/gen_tensor_fixture.mjs`) and run `npm run test:all` and `npm run test:wgsl`.
+7. **New region or anatomy rule?** It is data, not code: a row in a region atlas, or a change to `src/anatomy/procedural-atlas.js` for the default (see [`docs/anatomy.md`](docs/anatomy.md)). Never write a lobe threshold into a shader, the C++ engine or the CPU reference.
 
 ---
 

@@ -1,13 +1,14 @@
 // src/shaders/mesh.js
 // [Neuro-Weaver] Primary brain-surface mesh shaders (Organic/Cyber/Heatmap/SynaptiX styles).
 // Split out of the former monolithic shaders.js.
-import { CONSTANTS, HELPERS, VOXEL_DIM_FROM_UNIFORMS, BRICK_RENDER_HELPERS, ORGANIC_SURFACE_DISPLACEMENT } from './render-shared.js';
+import { CONSTANTS, HELPERS, VOXEL_DIM_FROM_UNIFORMS, BRICK_RENDER_HELPERS, ORGANIC_SURFACE_DISPLACEMENT, REGION_ATLAS_HELPERS, regionAtlasBindingsWGSL } from './render-shared.js';
 import { UNIFORMS_STRUCT_WGSL } from './uniform-layout.js';
 
 export const vertexShader = `
 ${CONSTANTS}
 ${VOXEL_DIM_FROM_UNIFORMS}
 ${HELPERS}
+${REGION_ATLAS_HELPERS}
 
 ${UNIFORMS_STRUCT_WGSL}
 
@@ -37,6 +38,8 @@ ${ORGANIC_SURFACE_DISPLACEMENT}
 // [Verified] Volumetric Data: Flattened 3D buffer representing brain activity
 @group(0) @binding(1) var<storage, read> activityTensor: array<f32>;
 @group(0) @binding(2) var<storage, read> aiTensor: array<f32>;
+// [Anatomy] §3.1 region atlas, read by calculateSignalFlow().
+${regionAtlasBindingsWGSL(7, 8)}
 
 fn getAIVoxelValue(worldPos: vec3<f32>) -> f32 {
     let normPos = (worldPos / BRAIN_RANGE) * 0.5 + 0.5;
@@ -63,7 +66,7 @@ fn sampleSmoothedAIVoxelValue(worldPos: vec3<f32>) -> f32 {
 
 fn calculateSignalFlow(startPos: vec3<f32>, endPos: vec3<f32>, time: f32, speed: f32, segmentPhase: f32, flowBias: f32, myelin: f32, radius: f32, bundleId: f32) -> f32 {
     let midpoint = mix(startPos, endPos, 0.5);
-    let region = getRegionPhysics(midpoint, uniforms.style);
+    let region = getRegionPhysics(regionLabelAt(midpoint), uniforms.style);
     let diffusionNorm = clamp(region.y / 0.15, 0.0, 1.0);
     var travel = fract(time * speed + segmentPhase + bundleId * 0.031);
 

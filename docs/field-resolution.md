@@ -70,29 +70,37 @@ The supported list is short on purpose:
 
 1. Validate the dim, then validate the *device* can hold it. A device that
    clamped its limits down is a refusal, not a silent downgrade.
-2. Resample the live human and partner fields — **before** anything is
-   destroyed, so a throw leaves the renderer intact.
-3. Destroy and recreate the three dim-sized storage buffers (tensor, AI tensor,
-   fiber directions).
+2. Resample the live human and partner fields, and bring the region atlas to
+   the new dim (`docs/tensor-physics.md` §3.1: a rule-based atlas such as the
+   procedural one is regenerated, a fixed label volume mode-filtered) —
+   **before** anything is destroyed, so a throw leaves the renderer intact.
+3. Destroy and recreate the dim-sized resources: the three storage buffers
+   (tensor, AI tensor, fiber directions), the scratch buffer, and the `r8uint`
+   region-label texture (uploaded from the resampled atlas).
 4. Rebuild the geometry. The per-voxel fiber affinity map is baked at a
    specific dim; an affinity buffer at the wrong dim feeds the anisotropic
    diffusion term tract directions from the *wrong voxels*, which is a
    different simulation, not a coarser one.
-5. Recreate the render and compute bind groups. A bind group captures the
-   buffer it was created with, so a "resized" buffer is invisible until the
-   group is rebuilt — skipping this step is the failure mode this is most
-   likely to regress into, and `tests/test_voxel_dim.js` pins the ordering.
+5. Recreate the render, compute and brick bind groups. A bind group captures
+   the buffer (or texture view) it was created with, so a "resized" buffer is
+   invisible until the group is rebuilt — skipping this step is the failure
+   mode this is most likely to regress into, and `tests/test_voxel_dim.js` pins
+   the ordering. `npm run verify:region-atlas` reads the label texture back
+   after each switch and checks every group that binds it is a new object.
 6. Re-upload the resampled fields, then replace the WASM engine (its grid is
    allocated in `bte_create(dim)`, so it cannot be reconfigured in place).
 
 What is deliberately *not* rebuilt: the device, the pipelines, the bind group
-layouts, and the uniform buffers. None of them depend on the dim — the shaders
-read it from `uniforms.voxelDim` / `params.voxelDim` every frame.
+layouts, and the uniform buffers (the region table included). None of them
+depend on the dim — the shaders read it from `uniforms.voxelDim` /
+`params.voxelDim` every frame, and the label texture's size from
+`textureDimensions()`.
 
 **WebGL2** (`src/brain-renderer-webgl/resolution.js`) is the same shape but
 simpler: there is no compute shader, and `src/physics/tensor-field.js` has
-always taken `dim` as a parameter. It resamples, resizes the three arrays,
-rebuilds the geometry, and releases/rebuilds the `dim³` debug point grid.
+always taken `dim` as a parameter. It resamples the field and the region
+atlas, resizes the three arrays, rebuilds the geometry, and releases/rebuilds
+the `dim³` debug point grid.
 
 ## 4. How the dimension reaches the shaders
 

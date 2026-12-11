@@ -8,6 +8,7 @@
 // module only creates, configures, and tears it down.
 
 import { RENDER_UNIFORM_BUFFER_SIZE, COMPUTE_UNIFORM_BUFFER_SIZE } from './constants.js';
+import { REGION_TABLE_BYTE_SIZE } from '../anatomy/region-table.js';
 import { DEFAULT_VOXEL_DIM, MAX_VOXEL_DIM } from '../voxel-dim.js';
 import { MAX_BRICK_DIM } from '../clipmap/brick-layout.js';
 import {
@@ -74,8 +75,9 @@ export function wantedLimits() {
     // new device, as storage limits are sized for MAX_VOXEL_DIM; both are far
     // below the WebGPU default of 2048 for 3D textures.
     const clipmap = clipmapLimitRequirements(MAX_BRICK_DIM);
-    // Largest uniform binding across the render / compute contracts.
-    const maxUniformBytes = Math.max(RENDER_UNIFORM_BUFFER_SIZE, COMPUTE_UNIFORM_BUFFER_SIZE, 256);
+    // Largest uniform binding across the render / compute contracts and the
+    // §3.1 region table.
+    const maxUniformBytes = Math.max(RENDER_UNIFORM_BUFFER_SIZE, COMPUTE_UNIFORM_BUFFER_SIZE, REGION_TABLE_BYTE_SIZE, 256);
     return {
         // Volumetric tensor + fiber affinity storage buffers.
         maxStorageBufferBindingSize: field.maxStorageBufferBindingSize,
@@ -86,13 +88,17 @@ export function wantedLimits() {
         maxComputeWorkgroupSizeX: FIELD_WORKGROUP_SIZE,
         maxComputeInvocationsPerWorkgroup: FIELD_WORKGROUP_SIZE,
         maxComputeWorkgroupsPerDimension: field.maxComputeWorkgroupsPerDimension,
-        // Render bind group: 1 uniform + 3 read-only storage + 1 uniform.
-        // The coarse compute pass binds 4 storage buffers.
+        // Render bind group: 3 read-only storage + 3 uniforms (render, pathway,
+        // §3.1 region table). The coarse compute pass binds 4 storage buffers —
+        // which is why the region atlas is a texture + uniform, not storage —
+        // and 2 uniforms; the brick step 3 uniforms.
         maxStorageBuffersPerShaderStage: 4,
         maxUniformBuffersPerShaderStage: 4,
         maxTextureDimension3D: clipmap.maxTextureDimension3D,
         // Brick correct pass: state + render copy (storage); stepped state,
-        // cell means and affinity atlas (sampled). Render pipelines sample one.
+        // cell means and affinity atlas (sampled). The brick step samples
+        // three (state, affinity, §3.1 region labels); render pipelines two
+        // (brick copy, region labels); the coarse step one (region labels).
         maxStorageTexturesPerShaderStage: clipmap.maxStorageTexturesPerShaderStage,
         maxSampledTexturesPerShaderStage: clipmap.maxSampledTexturesPerShaderStage,
         // Fiber pipeline binds 5 vertex buffers / 6 attributes.
@@ -313,6 +319,8 @@ export const GPU_BUFFER_KEYS = [
     'fiberBuffer', 'fiberNormalBuffer', 'fiberMetaBuffer', 'fiberPathBuffer', 'pathwayMetaBuffer',
     'tensorBuffer', 'tensorScratchBuffer', 'aiTensorBuffer', 'fiberDirectionBuffer', 'pathwayStateBuffer',
     'uniformBuffer', 'avatarAUniformBuffer', 'partnerUniformBuffer', 'computeUniformBuffer',
+    // [Anatomy] src/brain-renderer/region-atlas.js
+    'regionTableBuffer',
     'somaInstanceBuffer', 'somaVertexBuffer', 'somaIndexBuffer',
     'pointCloudInstanceBuffer', 'pointCloudQuadBuffer',
     'sparkInstanceBuffer', 'sparkQuadBuffer',
@@ -325,7 +333,9 @@ export const GPU_BUFFER_KEYS = [
 export const GPU_TEXTURE_KEYS = [
     'depthTexture', 'renderTarget',
     // [Clipmap] src/brain-renderer/clipmap.js
-    'brickStateTextureA', 'brickStateTextureB', 'brickRenderTexture', 'brickAffinityTexture', 'brickMeansTexture'
+    'brickStateTextureA', 'brickStateTextureB', 'brickRenderTexture', 'brickAffinityTexture', 'brickMeansTexture',
+    // [Anatomy] src/brain-renderer/region-atlas.js
+    'regionLabelTexture'
 ];
 
 /**

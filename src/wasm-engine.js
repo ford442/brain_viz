@@ -48,6 +48,7 @@ import {
     COMPUTE_UNIFORM_LAYOUT_HASH,
 } from './shaders/uniform-layout.js';
 import { DEFAULT_VOXEL_DIM, assertVoxelDim, voxelCountFor } from './voxel-dim.js';
+import { REGION_ROW_FLOATS } from './anatomy/region-table.js';
 
 /** Byte offset of a `TensorParams` field inside the params block. */
 const cOff = (name) => COMPUTE_UNIFORM_OFFSETS[name] * 4;
@@ -304,6 +305,7 @@ export class WasmTensorEngine {
                 setParams: cwrap('bte_set_params', null, ['number', 'number']),
                 setFiberAffinities: cwrap('bte_set_fiber_affinities', null, ['number', 'number', 'number']),
                 setAiTensor: cwrap('bte_set_ai_tensor', null, ['number', 'number', 'number']),
+                setRegionAtlas: cwrap('bte_set_region_atlas', 'number', ['number', 'number', 'number', 'number', 'number']),
                 update: cwrap('bte_update', null, ['number']),
                 injectStimulus: cwrap('bte_inject_stimulus', null,
                     ['number', 'number', 'number', 'number', 'number', 'number', 'number', 'number']),
@@ -341,6 +343,13 @@ export class WasmTensorEngine {
                     `in the .wasm does not match COMPUTE_UNIFORM_LAYOUT (0x${COMPUTE_UNIFORM_LAYOUT_HASH.toString(16)}) — ` +
                     `rebuild with npm run build:wasm.`
                 );
+            }
+
+            // [Anatomy] §3.1 A .wasm without bte_set_region_atlas predates the
+            // region atlas: it would step the lobes its own code hard-wired,
+            // whatever atlas the renderer shows. Refuse it like a stale layout.
+            if (typeof this._module._bte_set_region_atlas !== 'function') {
+                throw new Error('The .wasm predates the region atlas (no bte_set_region_atlas) — rebuild with npm run build:wasm.');
             }
 
             this._handle = this._bte.create(this.voxelDim);
@@ -489,6 +498,34 @@ export class WasmTensorEngine {
         this._heap().f32.set(data, ptr / 4);
         this._bte.setFiberAffinities(this._handle, ptr, expected);
         return true;
+    }
+
+    /**
+     * [Anatomy] §3.1 Upload the region atlas — voxelCount labels and the packed
+     * table (regionAtlasPayload() in src/anatomy/region-atlas.js) — or null for
+     * the all-Default table. The engine validates the whole upload and keeps its
+     * previous atlas on a refusal.
+     * @param {{labels: Uint8Array, table: Float32Array}|null} atlas
+     * @returns {boolean} whether the engine accepted it
+     */
+    setRegionAtlas(atlas) {
+        if (!this.available) return false;
+        if (!atlas) return (this._bte.setRegionAtlas(this._handle, 0, 0, 0, 0) >>> 0) === 1;
+        const { labels, table } = atlas;
+        if (labels.length !== this.voxelCount || table.length === 0 || table.length % REGION_ROW_FLOATS !== 0) {
+            console.warn(`[WasmTensorEngine] Region atlas is ${labels.length} labels / ${table.length} table floats for a ${this.voxelCount}-voxel field — ignoring.`);
+            return false;
+        }
+        const tableBytes = table.length * 4;
+        const ptr = this._scratch(tableBytes + labels.length);
+        if (!ptr) return false;
+        // Views taken after _scratch(): its malloc may have grown the heap.
+        const buffer = this._module.HEAPF32.buffer;
+        new Float32Array(buffer, ptr, table.length).set(table);
+        new Uint8Array(buffer, ptr + tableBytes, labels.length).set(labels);
+        const ok = (this._bte.setRegionAtlas(this._handle, ptr + tableBytes, labels.length, ptr, table.length / REGION_ROW_FLOATS) >>> 0) === 1;
+        if (!ok) console.warn('[WasmTensorEngine] bte_set_region_atlas refused the atlas (a row out of bounds or a label past the table) — keeping the previous one.');
+        return ok;
     }
 
     /**

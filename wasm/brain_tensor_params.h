@@ -70,6 +70,14 @@ typedef struct BrainTensorParams {
 // a layout change can keep the size: see docs/tensor-physics.md §5.
 #define BTE_PARAMS_LAYOUT_HASH 0x5c9f6300u
 
+// §3.1 region atlas ABI (bte_set_region_atlas), from src/anatomy/region-table.js:
+// labels are one byte per voxel, so at most BTE_REGION_TABLE_ROWS rows; each
+// row is BTE_REGION_ROW_FLOATS floats (decay, diffusion, flowBias, zone), and
+// a row's zone is below BTE_REGION_ZONE_COUNT.
+#define BTE_REGION_TABLE_ROWS 256u
+#define BTE_REGION_ROW_FLOATS 4u
+#define BTE_REGION_ZONE_COUNT 5u
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

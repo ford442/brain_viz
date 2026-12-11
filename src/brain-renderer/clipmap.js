@@ -182,6 +182,9 @@ export function applyClipmapMethods(Target) {
                 { binding: 4, visibility: C, texture: /** @type {any} */ (unfilterable3d) },
                 { binding: 5, visibility: C, storageTexture: /** @type {any} */ (storage3d('rg32float')) },
                 { binding: 6, visibility: C, texture: /** @type {any} */ (unfilterable3d) },
+                // [Anatomy] §3.1 the coarse region atlas (brickRegionLabel()).
+                { binding: 7, visibility: C, texture: { sampleType: 'uint', viewDimension: '3d' } },
+                { binding: 8, visibility: C, buffer: { type: 'uniform' } },
             ],
         });
         this.brickRestrictBindGroupLayout = device.createBindGroupLayout({
@@ -331,7 +334,7 @@ export function applyClipmapMethods(Target) {
      * (The restrict/correct bind groups hold only brick-owned textures.)
      */
     Target.prototype.createBrickBindGroups = function() {
-        if (!this.brickBindGroupLayout || !this.tensorBuffer) return;
+        if (!this.brickBindGroupLayout || !this.tensorBuffer || !this.regionLabelTexture) return;
         this.brickBindGroup = this.device.createBindGroup({
             label: 'brick-step',
             layout: this.brickBindGroupLayout,
@@ -343,6 +346,8 @@ export function applyClipmapMethods(Target) {
                 { binding: 4, resource: this.brickStateTextureA.createView() },
                 { binding: 5, resource: this.brickStateTextureB.createView() },
                 { binding: 6, resource: this.brickAffinityTexture.createView() },
+                { binding: 7, resource: this.regionLabelTexture.createView() },
+                { binding: 8, resource: { buffer: this.regionTableBuffer } },
             ],
         });
     };

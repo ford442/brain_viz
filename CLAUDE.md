@@ -19,6 +19,7 @@ npm run check:bundle           # After build: dist/assets/*.js within 10% of scr
 npm run verify:webgpu-routine  # WebGPU (SwiftShader) routine playback check
 npm run verify:webgpu-styles   # WebGPU (SwiftShader) per-style screenshots vs verification/goldens/ (-- --update)
 npm run verify:gpu-context     # WebGPU/WebGL context hardening: capabilities, reduced adapter, lazy pipelines, shader diagnostics, HDR, WebGL context loss
+npm run verify:region-atlas    # WebGPU (SwiftShader) + WebGL2: region atlas upload, setVoxelDim(48|64) resampling + bind-group rebuild, clipmap brick
 npm run check:facade           # Both renderer backends implement src/renderer-contract.js
 npm run dev                    # Start dev server (http://localhost:5173)
 npm run build                  # Build production bundle to dist/
@@ -301,10 +302,40 @@ messages, and the WebGL2 context had no context-loss handling.
 5. `docs/webgl-fallback.md` has the capability matrix, the HDR notes and the
    compatibility-mode investigation.
 
+### 3f. Anatomy Is Data — the Region Atlas
+**The Issue:** region physics was a set of invented lobe boxes (`regionZone()`)
+copied into the WGSL, the CPU reference and the C++ engine, so the anatomy
+could not change without editing three steppers in lockstep.
+
+**How it is handled:** the field reads a region atlas — a `voxelDim`³ `Uint8`
+label volume plus a ≤256-row table of `(decay, diffusion, flowBias, zone)` —
+specified in `docs/tensor-physics.md` §3.1 (`docs/anatomy.md` has the
+overview and the phase plan). `src/anatomy/` validates, packs and resamples
+atlases; `makeProceduralAtlas()` (`src/anatomy/procedural-atlas.js`) is the
+default and reproduces the old boxes. `renderer.setRegionAtlas(atlas | null)`
+/ `getRegionAtlas()` are on the shared facade. On the GPU the labels are an
+`r8uint` 3D texture and the table a 4 KiB uniform array (compute 5/6, brick
+7/8, render vertex 7/8) — not storage buffers, because compatibility mode
+allows four storage buffers per stage and none in the vertex stage.
+
+**Action:**
+1. **Never write a lobe threshold outside `src/anatomy/procedural-atlas.js`.**
+   `tests/test_region_atlas.js` fails the build on a copy in `src/`, `wasm/`
+   or `scripts/`. A new region rule is a table row or a generator change.
+2. All three steppers read the same atlas: an atlas change is §3a work
+   (spec, JS + C++, WGSL, fixtures). The atlas fixture
+   (`tests/golden-atlases.js`, `*.nwra`) is held by `npm run test:golden`
+   and `npm run test:wgsl` alongside the baseline ones.
+3. The label texture is a §3c `voxelDim`-sized resource: created in
+   `createTensorStorageBuffers()`, resampled (regenerated, or mode-filtered)
+   by `setVoxelDim()`, and every bind group holding it rebuilt.
+4. Atlas-driven visuals are **illustrative, not diagnostic**
+   (`docs/SCIENTIFIC_ACCURACY_REPORT.md`). Never present one as clinical.
+
 ### 4. Minimal Automated Tests
 `npm test` runs headless Node assertions (`tests/test_uniform_layout.js`,
-`tests/test_shader.js`, `tests/test_tensor_physics.js`, `tests/test_voxel_dim.js`,
-`tests/test_clipmap.js`, `tests/test_gpu_capabilities.js`, …) — no WebGPU, no browser — covering uniform-struct
+`tests/test_shader.js`, `tests/test_tensor_physics.js`, `tests/test_region_atlas.js`,
+`tests/test_voxel_dim.js`, `tests/test_clipmap.js`, `tests/test_gpu_capabilities.js`, …) — no WebGPU, no browser — covering uniform-struct
 alignment/drift, fiber geometry, WGSL reserved words, the neural-field
 contract, and the clipmap's policy, lattice math and affinity bakes, and
 `tests/test_wgsl_naga.js` validates every emitted WGSL source with naga (skips
@@ -405,9 +436,10 @@ npm run dev
 - **CONTRIBUTING.md** — "Where to look" map across all docs
 - **docs/DEVELOPER_CONTEXT.md** — Complexity hotspots, dependency flows, inherent limitations
 - **docs/ARCHITECTURE.md** — Detailed module breakdown
-- **docs/SCIENTIFIC_ACCURACY_REPORT.md** — Physiological models verification
+- **docs/SCIENTIFIC_ACCURACY_REPORT.md** — Physiological models verification (atlas-driven visuals are illustrative, not diagnostic)
 - **docs/tensor-physics.md** — The neural-field specification (normative; read before changing any field code)
 - **docs/field-resolution.md** — How the field's grid resolution is carried and changed (`voxelDim`), the clipmap fine brick (Phase B) and recursive-zoom cortical patch (Phase C)
 - **docs/webgl-fallback.md** / **docs/wasm-engine.md** — WebGL2 fallback and WASM hybrid engine details
 - **docs/nwroutine.md** — `.nwroutine` packages, the built-in gallery, the import sandbox and fork lineage
+- **docs/anatomy.md** — Anatomy as data: the region atlas (labels + table), the procedural default, and the phase plan for loaded atlases, meshes and tractography
 - **.github/copilot-instructions.md** — Comprehensive guide for AI agents

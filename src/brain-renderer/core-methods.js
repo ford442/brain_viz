@@ -132,7 +132,11 @@ export function applyCoreMethods(Target) {
         { binding: 4, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform' } },
         // [Clipmap] Fine-brick render copy + its repeat sampler (BRICK_RENDER_HELPERS).
         { binding: 5, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '3d' } },
-        { binding: 6, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } }
+        { binding: 6, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+        // [Anatomy] §3.1 region atlas (REGION_ATLAS_HELPERS): the label texture and
+        // the region table, read by the mesh and fiber vertex shaders.
+        { binding: 7, visibility: GPUShaderStage.VERTEX, texture: { sampleType: 'uint', viewDimension: '3d' } },
+        { binding: 8, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform' } }
     ]
         });
 
@@ -273,7 +277,9 @@ export function applyCoreMethods(Target) {
         { binding: 3, resource: { buffer: this.fiberDirectionBuffer } },
         { binding: 4, resource: { buffer: this.pathwayStateBuffer } },
         { binding: 5, resource: this.brickRenderTexture.createView() },
-        { binding: 6, resource: this.brickSampler }
+        { binding: 6, resource: this.brickSampler },
+        { binding: 7, resource: this.regionLabelTexture.createView() },
+        { binding: 8, resource: { buffer: this.regionTableBuffer } }
     ]
         });
         const makeAvatarBindGroup = (uniformBuffer, tensorBuffer) => this.device.createBindGroup({
@@ -285,7 +291,9 @@ export function applyCoreMethods(Target) {
         { binding: 3, resource: { buffer: this.fiberDirectionBuffer } },
         { binding: 4, resource: { buffer: this.pathwayStateBuffer } },
         { binding: 5, resource: this.brickRenderTexture.createView() },
-        { binding: 6, resource: this.brickSampler }
+        { binding: 6, resource: this.brickSampler },
+        { binding: 7, resource: this.regionLabelTexture.createView() },
+        { binding: 8, resource: { buffer: this.regionTableBuffer } }
     ]
         });
         this.avatarABindGroup = makeAvatarBindGroup(this.avatarAUniformBuffer, this.tensorBuffer);

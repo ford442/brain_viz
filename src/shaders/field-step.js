@@ -25,10 +25,10 @@
 // The emitting shader must declare, in scope before the body: `dim` (the
 // COARSE grid dimension — §6.12's sampleAIActivation(…, dim) reads the coarse
 // AI tensor at it), `params: TensorParams`, and the module-scope helpers the
-// body calls by name (getRegionPhysics, regionZone, getHypoxiaPhysics,
-// sampleDirectionalActivity, sampleAIActivation, avalancheCriticality,
-// hashNoise3, gaussian_pulse — from render-shared.js HELPERS — plus
-// FIELD_STEP_HELPERS below).
+// body calls by name (getHypoxiaPhysics, sampleDirectionalActivity,
+// sampleAIActivation, avalancheCriticality, hashNoise3, gaussian_pulse — from
+// render-shared.js HELPERS —, getRegionPhysics and regionZone from
+// REGION_ATLAS_HELPERS with the atlas bindings, plus FIELD_STEP_HELPERS below).
 
 /**
  * Module-scope WGSL the step body needs beyond render-shared.js HELPERS: the
@@ -72,6 +72,7 @@ export const FIELD_STEP_HELPERS = `
  * @typedef {Object} FieldStepHooks
  * @property {string} center - Expression: this voxel's current value.
  * @property {string} worldPosition - Expression: this voxel's §4.1 world position.
+ * @property {string} regionLabel - Expression: this voxel's §3.1 region label (a u32 row of `regionTable`).
  * @property {string} neighborReads - Statements declaring `valXm … valZp`, the six §6.2 neighbours.
  * @property {string} voxelStep - Expression: the §4.3 directional step for this level's spacing.
  * @property {(slot: string) => string} affinity - Expression: the `(dir, weight)` record in tract `slot`.
@@ -93,12 +94,14 @@ export function fieldStepWGSL(h) {
     let worldPosition = ${h.worldPosition};
     let normalizedPosition = clamp((worldPosition / BRAIN_RANGE) * 0.5 + 0.5, vec3<f32>(0.0), vec3<f32>(1.0));
 
-    let physics = getRegionPhysics(worldPosition, params.style);
+    // [Tensor Physics] §3.1 this voxel's row of the region atlas.
+    let regionLabel = ${h.regionLabel};
+    let physics = getRegionPhysics(regionLabel, params.style);
     // [Tensor Physics] §3.4 / §6.1 neuromodulation: decayRate and the lobe's
     // retentionBias scale the zone's loss (1 - decay); diffusionRate scales
     // its diffusion and, below, the §6.3 neighbourhood mix.
     let neuromod = neuromodulationScales(params.decayRate, params.diffusionRate);
-    let lossScale = neuromod.x * retentionLossScale(regionZone(worldPosition), params.retentionBias);
+    let lossScale = neuromod.x * retentionLossScale(regionZone(regionLabel), params.retentionBias);
     var decay = clamp(1.0 - (1.0 - physics.x) * lossScale, 0.0, 1.0);
     var diffusion = physics.y * neuromod.y;
     let flowBias = physics.z;
@@ -283,7 +286,7 @@ ${h.advect}
         let aiVal = sampleAIActivation(worldPosition, dim);
         let aiEnergy = aiVal * params.aiInfluence;
         if (aiEnergy > 0.0005 || val > 0.0005) {
-            let aiRegion = getRegionPhysics(worldPosition, 1.0);
+            let aiRegion = getRegionPhysics(regionLabel, 1.0);
             let aiDiffusionBias = clamp(aiRegion.y / 0.15, 0.0, 1.0);
             let aiGeometricDecay = mix(1.18, 0.86, aiDiffusionBias);
             let aiSparsity = smoothstep(0.14, 0.82, aiVal);
@@ -321,6 +324,7 @@ ${h.store}`;
 export const COARSE_FIELD_STEP = Object.freeze({
     center: 'activityTensor[index]',
     worldPosition: 'indexToWorld(index, dim)',
+    regionLabel: 'regionLabelAtVoxel(vec3<u32>(x, y, z))',
     neighborReads: `    // Safe neighbor reads
     let xm = select(0u, x - 1u, x > 0u);
     let xp = select(dim - 1u, x + 1u, x < dim - 1u);

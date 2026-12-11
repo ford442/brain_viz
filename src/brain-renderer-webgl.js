@@ -12,6 +12,8 @@ import { applyDrawMethods } from './brain-renderer-webgl/draw.js';
 import { applyLifecycleMethods } from './brain-renderer-webgl/lifecycle.js';
 import { applyResolutionMethods } from './brain-renderer-webgl/resolution.js';
 import { applyClipmapMethods } from './brain-renderer-webgl/clipmap.js';
+import { applyRegionAtlasMethods } from './brain-renderer-webgl/region-atlas.js';
+import { defaultRegionAtlas } from './anatomy/atlas-state.js';
 import { applyContextMethods, releaseGLResources, webglContextAttributes } from './brain-renderer-webgl/context.js';
 import { pendingCapabilities } from './renderer-capabilities.js';
 import { DEFAULT_VOXEL_DIM, voxelCountFor } from './voxel-dim.js';
@@ -78,6 +80,9 @@ export class BrainRendererWebGL {
         this._lastAITensor = new Float32Array(this.voxelCount);
         this.synaptixCouplingState = null;
         this._nextHumanTensor = new Float32Array(this.voxelCount);
+        // [Anatomy] §3.1 The region atlas the CPU field steps with — the
+        // procedural lobes until setRegionAtlas() replaces them.
+        this.regionAtlas = defaultRegionAtlas(this.voxelDim);
         this._altitudeInternal = {
             activationTime: 0,
             lastAltitude: 0.0
@@ -260,5 +265,6 @@ applyLifecycleMethods(BrainRendererWebGL);
 applyPathwayMethods(BrainRendererWebGL);
 applyResolutionMethods(BrainRendererWebGL);
 applyClipmapMethods(BrainRendererWebGL);
+applyRegionAtlasMethods(BrainRendererWebGL);
 applyContextMethods(BrainRendererWebGL);
 applyCameraFramingMethods(BrainRendererWebGL);

@@ -53,6 +53,7 @@ const BACKENDS = {
             'src/brain-renderer/synaptix-bridges.js',
             'src/brain-renderer/resolution.js',
             'src/brain-renderer/clipmap.js',
+            'src/brain-renderer/region-atlas.js',
             'src/pathway-renderer.js',
             'src/camera-framing.js'
         ]
@@ -71,6 +72,7 @@ const BACKENDS = {
             'src/brain-renderer-webgl/lifecycle.js',
             'src/brain-renderer-webgl/resolution.js',
             'src/brain-renderer-webgl/clipmap.js',
+            'src/brain-renderer-webgl/region-atlas.js',
             'src/brain-renderer-webgl/context.js',
             'src/pathway-renderer.js',
             'src/camera-framing.js'
