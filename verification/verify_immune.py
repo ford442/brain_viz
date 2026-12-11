@@ -129,7 +129,11 @@ def verify() -> None:
 
             # --- Cleanup releases the particles ------------------------------
             run_event(page, "{ type: 'glial_cleanup', intensity: 1.0, duration: 0.2 }")
-            page.wait_for_timeout(1200)
+            # The cleanup is a routine-clock task (player.after) and the player's
+            # rAF tick is throttled in headless Chromium, so advance that clock
+            # explicitly instead of waiting on wall-clock time.
+            page.evaluate("() => window.routineEngine.processTasks(0.5)")
+            step_clock(page, 0.5)
             cleaned = immune_state(page)
             if cleaned["active"] != 0 or cleaned["drawn"] != 0:
                 raise AssertionError(
