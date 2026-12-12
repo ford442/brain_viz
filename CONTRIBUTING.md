@@ -35,7 +35,7 @@ If two of the above ever disagree, `AGENTS.md` is the tie-breaker; the agent-spe
 npm install
 npm run dev                       # dev server, http://localhost:5173
 npm run build                     # web-only production build
-python3 scripts/test_run.py       # smoke test
+npm run smoke:prod                # production-build smoke test (needs npm run build)
 python3 verification/verify_suite.py   # full visual verification suite (WebGL fallback)
 python3 verification/verify_clipmap_webgpu.py   # optional WebGPU-only clipmap check
 DEPLOY_TOKEN=... npm run deploy   # upload dist/ (root deploy.py; no credentials in the repo)

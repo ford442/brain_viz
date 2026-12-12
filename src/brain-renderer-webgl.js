@@ -63,6 +63,8 @@ export class BrainRendererWebGL {
         this.pathwayState = createPathwayState();
         this.pathwaySelections = [];
         this.isRunning = false;
+        /** Frames drawn (render-watchdog.js reads it to tell "initialised" from "rendering"). */
+        this.framesRendered = 0;
         this.tensorPlaybackMode = false;
         this.geometryRows = 80;
         this.geometryCols = 50;

@@ -5,6 +5,7 @@ import { AudioReactor } from './audio-reactor.js';
 import { MINI_ROUTINES } from './mini-routines.js';
 import { DOPAMINE_PATHWAY_DEMO } from './pathways.js';
 import { FIT_ZOOM } from './camera-framing.js';
+import { showErrorCard, hideErrorCard, switchToWebGLAction } from './ui/error-card.js';
 
 export function setupRoutineEngine(renderer, canvas, modeSelector, rendererInfo) {
     // Setup Routine Engine integrating main UI with RoutinePlayer.
@@ -81,25 +82,10 @@ export function setupRoutineEngine(renderer, canvas, modeSelector, rendererInfo)
             plyr._deviceLost = true;
             plyr.stop();
 
-            const errorDiv = document.getElementById('error');
-            if (!errorDiv) return;
-            errorDiv.classList.add('visible');
-            const title = errorDiv.querySelector('.error-title');
-            if (title) title.textContent = "WebGPU Context Lost";
-
-            const msg = document.getElementById('error-message');
-            if (!msg) return;
-            msg.innerHTML = `The GPU connection was lost (Reason: ${info?.reason || 'unknown'}).<br><br>
-                <button id="btn-reconnect" style="padding: 8px 16px; background: #00e5e5; color: #000; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">
-                    Reconnect & Restore Timeline
-                </button>`;
-
-            document.getElementById('btn-reconnect').addEventListener('click', async () => {
+            const recover = async () => {
                 try {
                     console.log("[Telemetry] Attempting WebGPU Context Recovery...");
-                    errorDiv.classList.remove('visible');
-                    msg.innerHTML = '';
-                    if (title) title.textContent = "Neural Interface Offline — WebGPU Required";
+                    hideErrorCard();
 
                     // reinitialize() disposes the old buffers/pipelines/textures
                     // before allocating a new set, so recovery does not leak.
@@ -117,9 +103,19 @@ export function setupRoutineEngine(renderer, canvas, modeSelector, rendererInfo)
                     console.log(`[Telemetry] Timeline restored at position ${plyr.currentTime.toFixed(2)}s`);
                 } catch (e) {
                     console.error("[Telemetry] Recovery failed:", e);
-                    errorDiv.classList.add('visible');
-                    msg.textContent = `Recovery failed: ${e.message}`;
+                    showErrorCard({
+                        title: 'WebGPU Context Lost',
+                        message: `Recovery failed: ${e.message}`,
+                        actions: [switchToWebGLAction()],
+                        reason: 'device-lost',
+                    });
                 }
+            };
+            showErrorCard({
+                title: 'WebGPU Context Lost',
+                message: `The GPU connection was lost (Reason: ${info?.reason || 'unknown'}).`,
+                actions: [{ id: 'reconnect', label: 'Reconnect & Restore Timeline', onClick: recover }, switchToWebGLAction()],
+                reason: 'device-lost',
             });
         };
     };

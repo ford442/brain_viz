@@ -24,6 +24,8 @@ import { setupTrainingIntegration } from './main-training-integration.js';
 import { setupLiveInputIntegration } from './main-live-input-integration.js';
 import { startMainUpdateLoop } from './main-update-loop.js';
 import { announceBuild } from './build-info.js';
+import { showErrorCard } from './ui/error-card.js';
+import { watchRenderHealth } from './render-watchdog.js';
 
 let isInitialized = false;
 
@@ -44,7 +46,6 @@ async function init() {
     const canvas = document.getElementById('canvas');
     const filterOverlay = new FilterUIOverlay(canvas);
     if (!canvas) return; // Safety guard
-    const errorDiv = document.getElementById('error');
     const { inputs, labels } = collectInputsAndLabels();
 
     try {
@@ -152,11 +153,21 @@ async function init() {
 
         renderer.start();
         console.log('Renderer started');
+        // Initialised is not rendering: replace a silently blank canvas with the error card.
+        watchRenderHealth(renderer);
     } catch (error) {
         console.error('Failed to initialize:', error);
-        const msg = document.getElementById('error-message');
-        if (msg) msg.textContent = `Error: ${error.message}`;
-        errorDiv.classList.add('visible');
+        const noRenderer = error?.name === 'NoRendererError';
+        showErrorCard(noRenderer ? {
+            title: 'Neural Interface Offline — No Supported Renderer',
+            message: `Neuro-Weaver needs WebGPU (Chrome/Edge 113+) or WebGL2. ${error.message}`,
+            reason: 'no-renderer',
+        } : {
+            title: 'Neural Interface Failed to Start',
+            message: `Something went wrong while starting Neuro-Weaver: ${error?.message ?? error}. Reloading the page may help.`,
+            actions: [{ id: 'reload', label: 'Reload', onClick: () => window.location.reload() }],
+            reason: 'init-failed',
+        });
     }
 }
 

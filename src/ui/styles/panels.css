@@ -146,6 +146,23 @@
     max-width: 400px;
     line-height: 1.5;
 }
+#error .error-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    justify-content: center;
+    margin-top: 20px;
+}
+#error .error-action {
+    padding: 8px 16px;
+    background: var(--color-cyan);
+    color: #000;
+    font: inherit;
+    font-weight: bold;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+}
 #error .error-scanline {
     position: absolute;
     top: 0; left: 0; right: 0; bottom: 0;
