@@ -77,9 +77,6 @@ jobs:
       - name: Bundle-size budget
         run: npm run check:bundle
 
-      - name: Production-build smoke test (vite preview under /brain-viz/)
-        run: python3 scripts/test_run.py
-
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
@@ -105,6 +102,35 @@ jobs:
       - name: Install Chromium
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: python3 -m playwright install chromium
+
+      # The production build, driven in a real browser (scripts/smoke-prod.mjs,
+      # docs/smoke-prod.md). It serves dist/ under /brain-viz/ with COOP/COEP exactly as
+      # production does and fails on ANY console error, uncaught exception, failed or
+      # 4xx/5xx request, a not-cross-origin-isolated page, or a blank canvas, while it
+      # switches all five styles, fires every stimulus, plays/pauses a routine, opens
+      # every tab, changes the field resolution, loads a .nwroutine gallery entry and
+      # runs SynaptiX. Gating legs: static host checks, the WebGL2 backend, the
+      # unsupported-browser error card, and the render watchdog's card for a renderer
+      # that stops drawing. (Replaces scripts/test_run.py.)
+      - name: Production smoke test (static + WebGL2 + unsupported browser + stalled renderer)
+        run: npm run smoke:prod -- --legs static,webgl,unsupported,stalled --out smoke-out/gating
+
+      # The same flows on the primary renderer (WebGPU on SwiftShader). Reported, not
+      # gating, while headless SwiftShader WebGPU is flaky — but it never SKIPs a blank
+      # canvas: when an adapter comes up and the canvas is blank or frames stop, the
+      # step FAILS (it only prints SKIP when no adapter exists at all).
+      - name: Production smoke test (WebGPU, SwiftShader)
+        continue-on-error: true
+        run: npm run smoke:prod -- --legs webgpu --out smoke-out/webgpu
+
+      - name: Upload smoke report and screenshots
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: smoke-prod
+          path: smoke-out/
+          retention-days: 14
+          if-no-files-found: ignore
 
       # The WGSL compute shader against the CPU reference on SwiftShader's
       # software WebGPU (docs/tensor-physics.md §9.2). Reported, not gating:

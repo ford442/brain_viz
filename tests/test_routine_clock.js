@@ -74,6 +74,28 @@ const ROUTINE = [{ time: 0, type: 'marker' }, { time: 10, type: 'marker' }];
     assert.equal(fired, 1, 'the task fires once its routine-time delay has elapsed');
 }
 
+// 3b. pause() records lastPauseTime (the transport's Play button resumes only when it is
+// set — it was never set, so "pause, then play" restarted the routine from 0); resume()
+// and stop() clear it, and a resume continues from the paused position.
+{
+    const player = new RoutinePlayer(/** @type {any} */ (makeRenderer()));
+    player.routine = ROUTINE.slice();
+    player.play();
+    advance(player, 0.5);
+    const pausedAt = player.elapsedTime;
+    assert.ok(pausedAt > 0.4, 'the routine clock advanced');
+    assert.equal(player.lastPauseTime, 0, 'not paused yet');
+    player.pause();
+    assert.ok(player.lastPauseTime > 0, 'pause() must set lastPauseTime so the transport can tell "paused" from "stopped"');
+    now += 3000;
+    player.resume();
+    assert.equal(player.lastPauseTime, 0, 'resume() clears it');
+    assert.ok(player.elapsedTime >= pausedAt, 'resume() continues from the paused position, not from 0');
+    player.pause();
+    player.stop();
+    assert.equal(player.lastPauseTime, 0, 'stop() clears it');
+}
+
 // 4. stop() drops ordinary tasks but flushes cleanup tasks.
 {
     const player = new RoutinePlayer(/** @type {any} */ (makeRenderer()));

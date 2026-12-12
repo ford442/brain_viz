@@ -13,6 +13,7 @@ import {
   NWROUTINE_FORMAT_VERSION,
   parsePackage,
 } from './nwroutine-format.js';
+import { assetUrl } from './asset-url.js';
 
 /**
  * @typedef {object} BuiltinRoutine
@@ -106,7 +107,7 @@ export function builtinPackage(entry, routine) {
  * @param {BuiltinRoutine} entry
  * @param {{ fetchImpl?: typeof fetch, baseUrl?: string, extraAllowedTypes?: Iterable<string> }} [options]
  */
-export async function loadBuiltinPackage(entry, { fetchImpl = fetch, baseUrl = '/routines/', extraAllowedTypes } = {}) {
+export async function loadBuiltinPackage(entry, { fetchImpl = fetch, baseUrl = assetUrl('routines/'), extraAllowedTypes } = {}) {
   const response = await fetchImpl(`${baseUrl}${entry.file}`);
   if (!response.ok) throw new Error(`Failed to load ${entry.file}: ${response.status} ${response.statusText}`);
   const routine = await response.json();

@@ -69,7 +69,7 @@ export function applyCoreMethods(Target) {
         // All adapter/device/canvas options live in ./gpu-context.js.
         const gpu = await createGPUContext({
             canvas: this.canvas,
-            onDeviceLost: (info) => this.handleDeviceLost(info),
+            onDeviceLost: (info, device) => this.handleDeviceLost(info, device),
             onUncapturedError: (error) => {
                 this.lastGPUError = error;
             }
@@ -191,6 +191,9 @@ export function applyCoreMethods(Target) {
             try { this.context.unconfigure(); } catch (e) { /* context already gone */ }
         }
         if (this.device && typeof this.device.destroy === 'function') {
+            // Mark it retired first: its `lost` promise resolves with reason
+            // 'destroyed' a task later, and that is our own call, not a loss.
+            this._retiredDevices.add(this.device);
             try { this.device.destroy(); } catch (e) { /* already lost */ }
         }
         this.device = null;
@@ -215,10 +218,14 @@ export function applyCoreMethods(Target) {
      * context lost, releasing GPU objects) are handled here; the UI/timeline
      * reaction is delegated to an optional callback installed by the app layer.
      * @param {GPUDeviceLostInfo} info
+     * @param {GPUDevice} [device] The device that was lost; ignored when it is one dispose() retired.
      */
-    Target.prototype.handleDeviceLost = function(info) {
-        // 'destroyed' is our own dispose()/reinitialize() call, not a real loss.
-        if (info && info.reason === 'destroyed' && !this.isRunning) return;
+    Target.prototype.handleDeviceLost = function(info, device) {
+        // A device dispose()/reinitialize() destroyed ourselves is not a loss.
+        // Any other 'destroyed' (the browser tearing the device down, e.g. a
+        // swap-chain failure) IS one — it used to be swallowed whenever the
+        // loop was not running yet, leaving a blank canvas and no error card.
+        if (device && this._retiredDevices.has(device)) return;
         this.isContextLost = true;
         this.isRunning = false;
         if (this.gpuTimer) { this.gpuTimer.enabled = false; this.gpuTimer = null; }

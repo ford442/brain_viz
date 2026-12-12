@@ -1,3 +1,5 @@
+import { assetUrl } from './asset-url.js';
+
 export function setupExchangePanel(player) {
     const btnExport = document.getElementById('btn-exchange-export');
     const btnImport = document.getElementById('btn-exchange-import');
@@ -61,7 +63,7 @@ export function setupExchangePanel(player) {
         const selected = selectElement.value;
         if (!selected || !player) return;
 
-        player.loadRoutineFromFile('/routines/' + selected, false).then(() => {
+        player.loadRoutineFromFile(assetUrl('routines/' + selected), false).then(() => {
             if (!player.isPlaying) {
                 player.play();
             }

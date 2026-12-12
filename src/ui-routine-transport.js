@@ -3,6 +3,7 @@
 // TimelineEditor / setupTimelineEditor are dynamically imported on first use
 // (see btnEditor.onclick below) to keep the editor UI out of the initial bundle.
 import { setupNwroutineGallery } from './ui-nwroutine-gallery.js';
+import { assetUrl } from './asset-url.js';
 
 export function setupRoutineTransport(player, controls) {
     // --- UI FOR ROUTINE ---
@@ -203,7 +204,7 @@ export function setupRoutineTransport(player, controls) {
             if (player.routine.length === 0) {
                  state.isLoading = true;
                  btnPlay.innerHTML = "⏳";
-                 await player.loadRoutineFromFile('/routines/deep_thought.json', state.loopActive);
+                 await player.loadRoutineFromFile(assetUrl('routines/deep_thought.json'), state.loopActive);
                  state.isLoading = false;
                  player.play();
             } else {

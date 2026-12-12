@@ -232,6 +232,7 @@ export function applyRenderLoopMethods(Target) {
 
         if (this.gpuTimer) this.gpuTimer.resolve(commandEncoder);
         this.device.queue.submit([commandEncoder.finish()]);
+        this.framesRendered++;
         if (this.gpuTimer) this.gpuTimer.readback();
         this.observeClipmapFrame(frameStartedAt);
         requestAnimationFrame(() => this.render());

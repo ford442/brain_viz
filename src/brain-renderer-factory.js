@@ -77,5 +77,9 @@ export async function createBrainRenderer(canvas) {
         }
     }
 
-    throw lastError || new Error('No supported renderer backend was available.');
+    // Named so the app can tell "this browser has no usable renderer" (a designed card) from any
+    // other start-up failure (a missing chunk, a bug), which must not be blamed on the browser.
+    const noRenderer = new Error(lastError?.message || 'No supported renderer backend was available.');
+    noRenderer.name = 'NoRendererError';
+    throw noRenderer;
 }

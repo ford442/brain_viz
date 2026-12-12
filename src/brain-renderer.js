@@ -41,6 +41,8 @@ export class BrainRenderer {
         this.canvas = canvas;
         this.adapter = null;
         this.device = null;
+        /** Devices dispose() destroyed on purpose; their 'destroyed' loss is not an error. @type {WeakSet<GPUDevice>} */
+        this._retiredDevices = new WeakSet();
         this.context = null;
         this.gpuFeatures = new Set();
         this.isContextLost = false;
@@ -82,6 +84,8 @@ export class BrainRenderer {
         this.pathwayState = createPathwayState();
         this.pathwaySelections = [];
         this.isRunning = false;
+        /** Frames submitted to the GPU (render-watchdog.js reads it to tell "initialised" from "rendering"). */
+        this.framesRendered = 0;
         this.tensorPlaybackMode = false; // [BCI] When true, compute shader skipped; TensorPlayer drives the voxel buffer
         this.geometryRows = 80;
         this.geometryCols = 50;

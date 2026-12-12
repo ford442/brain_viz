@@ -68,6 +68,7 @@ export function applyLifecycleMethods(Klass) {
             gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
             this.drawScene(mvp);
+            this.framesRendered++;
 
             this.frameHandle = requestAnimationFrame(() => this.render());
         },

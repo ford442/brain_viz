@@ -1,0 +1,113 @@
+# Production smoke test (`npm run smoke:prod`)
+
+`scripts/smoke-prod.mjs` drives the **built** app (`dist/`, not the dev server) in
+a real Chromium and fails on anything a user would notice. It runs against any URL.
+
+```bash
+npm run build
+npm run smoke:prod                                          # serves dist/ under /brain-viz/ with COOP/COEP itself
+npm run smoke:prod -- http://localhost:4173/brain-viz/      # an already-running `vite preview`
+npm run smoke:prod -- https://test.1ink.us/brain-viz/       # staging
+npm run smoke:prod -- <url> --legs static,webgl --out smoke-out
+npm run smoke:prod -- <url> --expect-sha "$(git rev-parse HEAD)"
+```
+
+Options: `--legs static,webgl,webgpu,unsupported,stalled` (default all), `--out <dir>`
+(default `smoke-out/`, git-ignored), `--expect-sha <sha>` (fail unless `version.json`
+matches; defaults to `HEAD` when it serves `dist/` itself), `--require-webgpu`
+(no adapter fails instead of skipping the WebGPU leg). Exit 0 = pass, 1 = failure.
+
+## What fails the run
+
+Any of these, on any leg, during any step:
+
+- a console `error`, an uncaught `pageerror`, a `requestfailed`, or an HTTP 4xx/5xx
+  response (console **warnings** are recorded but never fail);
+- `crossOriginIsolated !== true`, or the `#error` card showing on a supported browser;
+- a **blank canvas** (`scripts/lib/pixels.mjs`: fewer than 2 % of pixels differ from the
+  frame's modal colour, measured with every overlay hidden) or a renderer whose
+  `framesRendered` stops advancing.
+
+The only exceptions are in `scripts/smoke-prod.allowlist.json`: checked in, kept short,
+one `reason` each. Do not add an entry to make a failure go away — fix the failure.
+
+## Legs
+
+| Leg | What it checks |
+|---|---|
+| `static` | `index.html` is plain UTF-8 with COOP/COEP headers; the entry script is served as JavaScript (not an SPA fallback); `version.json` parses (prints the SHA); the entry chunk name is written to the report so a deploy can be compared with the local `dist/index.html`. |
+| `webgl` | `?renderer=webgl`: the page loads isolated and drawing, then every core flow below. |
+| `webgpu` | The primary renderer on SwiftShader, same flows. **SKIP** only when no adapter exists (the app falls back to WebGL2 by design). When an adapter comes up and the canvas is blank or frames stop, it **fails** — it never skips. |
+| `stalled` | An init script starves `requestAnimationFrame` after start-up: the renderer stays "running" and reports no error, exactly the blank-canvas failure mode. The render watchdog (`src/render-watchdog.js`) must replace the page with the `Renderer Not Responding` card and a way forward. |
+| `unsupported` | An init script deletes `navigator.gpu` and makes `getContext('webgl*')` return `null`: the designed `#error` card must appear, full screen, with a message that names what is missing. |
+
+### Core flows (webgl and webgpu legs)
+
+Each runs on a freshly loaded page, asserts no console/network errors and a drawn canvas:
+
+1. **Styles** — keys `1`–`5`, then the five style tabs (each tab switch must read back
+   in `params.style` and visibly change the frame).
+2. **Stimulus** — every Stimulus-tab button (two hazards, five regions, random pulse,
+   Calm, Reset), and a frontal+occipital pulse must change the frame.
+3. **Tabs** — all 12 control-panel tabs open.
+4. **Field resolution** — 32³ → 48³ → 32³ (skipped with a note when the adapter does not
+   offer 48³).
+5. **Routines** — every bundled `public/routines/*.json` is served and parses; `deep_thought`
+   is loaded from the Exchange tab, plays for 5 s (the clock advances), pauses (the clock
+   stops) and resumes; then the first `.nwroutine` gallery entry is played.
+6. **SynaptiX** — style 4, generate a code-native pattern and run the showcase; phantom
+   frames must exist and the partner-energy meter must leave 0 %.
+
+## Artifacts
+
+`smoke-report.json` — per leg: every step with its result, every console message
+(errors and warnings), page error, failed request and HTTP error, and the full network
+list; plus the build's `version.json` and entry chunk. `screenshots/<leg>/NN-<step>.png`
+— the page as a user sees it after each flow, and `FAIL-…` / `blank-…` captures on a
+failure. CI uploads `smoke-out/` as the `smoke-prod` artifact.
+
+## CI
+
+`.github/workflows/ci.yml`: **gating** — `--legs static,webgl,unsupported,stalled`;
+**reported, not gating** — `--legs webgpu` (`continue-on-error`) while headless
+SwiftShader WebGPU is not proven reliable on the runner. It replaced
+`scripts/test_run.py`, which only pinged a server.
+
+## Findings this test exists to keep fixed
+
+- **Root-absolute asset URLs** (`'/routines/x.json'`) 404 under `/brain-viz/`. Four call
+  sites did (Exchange library, transport play, SynaptiX showcase, the `.nwroutine`
+  gallery). Use `assetUrl()` (`src/asset-url.js`).
+- **`/favicon.ico` 404** on every page load — the icon is now an inline `data:` link.
+- **Silent blank canvas.** `handleDeviceLost()` ignored any `'destroyed'` loss that
+  arrived while the loop was not running, so a browser-initiated device teardown left a
+  blank canvas and no card. It now ignores only devices `dispose()` retired itself. A
+  render-health watchdog (`src/render-watchdog.js`) additionally shows the card, with a
+  one-click switch to WebGL2, when `framesRendered` stops advancing while the loop is
+  meant to be running and the tab is visible.
+
+### The `GL Driver Message … GPU stall due to ReadPixels` warning
+
+Chromium's own, not the app's. The app makes no `readPixels`, `getBufferSubData`,
+`finish` or `toDataURL` call in its render path (checked by wrapping the WebGL2
+prototype), and a bare WebGL2 page that only calls `clear()` each frame prints the same
+four warnings in this headless SwiftShader Chromium. It is the software compositor
+reading the canvas back to present it, so there is nothing to remove. It is a
+`console.warning` (recorded in `smoke-report.json`), never an error.
+
+### Known behaviour (reported, not asserted)
+
+Keys `1`–`5` switch the visualization mode **and** fire the mini-routines `'1'` Surprise
+(→ Connectome, zoom 2.5), `'2'` Calm, `'3'` Scan, `'4'` Serotonin (→ Connectome) and
+`'5'` Epiphany (`src/main-routine-engine.js`), which then set their own style/camera a
+frame later. After pressing `5` (labelled SynaptiX) `params.style` is 2, and after `3`
+(Scan) the WebGPU canvas is entirely blank (`sliceZ = -1.5` clips the whole brain away)
+until the slice sweeps back — measured 0 % drawn at +1.5 s … +9 s. The smoke test
+therefore asserts the style **tabs** deterministically (on a fresh page) and only
+requires the hotkeys to run without an error while frames keep coming; it records the
+drawn fraction per key without asserting it.
+
+On WebGPU, SynaptiX with no partner/phantom data draws a silhouette at under 3/255 per
+channel — to a user, a black screen until a pattern is generated. The style-tab step
+tolerates that one dark frame (as a warning in the report); the SynaptiX flow then
+asserts the canvas is drawn once phantoms are running.

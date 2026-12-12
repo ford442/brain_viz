@@ -16,6 +16,14 @@ const BARE_GRID_SIZE = [
     `AssignmentExpression[left.property.name=${DIM_NAME}][right.value=32]`,
 ].map((selector) => ({ selector, message: GRID_MSG }));
 
+// [Smoke] The app is served under /brain-viz/; a root-absolute public/ URL 404s there
+// (found by scripts/smoke-prod.mjs). Build them with assetUrl() (src/asset-url.js).
+const ASSET_MSG = "Root-absolute public/ URL: it 404s under the /brain-viz/ base. Use assetUrl('routines/x.json') (src/asset-url.js).";
+const ROOT_ABSOLUTE_ASSET = [
+    "Literal[value=/^\\/(routines|wasm)\\//]",
+    "TemplateElement[value.raw=/^\\/(routines|wasm)\\//]",
+].map((selector) => ({ selector, message: ASSET_MSG }));
+
 // No typescript-eslint: its type-aware rules (no-misused-promises,
 // no-floating-promises) need TypeScript's JS compiler API, which the
 // Go-native typescript@7 does not ship (and typescript-eslint pins
@@ -45,7 +53,7 @@ export default [
             'jsdoc/valid-types': 'error',
             // [Field Resolution] Grid size is runtime (src/voxel-dim.js); backs up
             // the grep in tests/test_voxel_dim.js. CLAUDE.md §3c.
-            'no-restricted-syntax': ['error', ...BARE_GRID_SIZE],
+            'no-restricted-syntax': ['error', ...BARE_GRID_SIZE, ...ROOT_ABSOLUTE_ASSET],
         },
     },
     {

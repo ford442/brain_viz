@@ -208,7 +208,7 @@ export function detectHdrOutput(context) {
  *
  * @param {{
  *   canvas: HTMLCanvasElement,
- *   onDeviceLost?: (info: GPUDeviceLostInfo) => void,
+ *   onDeviceLost?: (info: GPUDeviceLostInfo, device: GPUDevice) => void,
  *   onUncapturedError?: (error: unknown) => void
  * }} opts
  */
@@ -269,7 +269,7 @@ export async function createGPUContext({ canvas, onDeviceLost, onUncapturedError
     }
 
     if (onDeviceLost && device.lost) {
-        device.lost.then((info) => onDeviceLost(info));
+        device.lost.then((info) => onDeviceLost(info, device));
     }
 
     const context = canvas.getContext('webgpu');

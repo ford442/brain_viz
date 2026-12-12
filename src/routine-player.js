@@ -309,6 +309,9 @@ export class RoutinePlayer {
              return;
         }
         this.isPlaying = false;
+        // The transport's Play button resumes only when this is set (ui-routine-transport.js);
+        // it used to stay 0 forever, so "pause, then play" restarted the routine from 0.
+        this.lastPauseTime = performance.now();
         this.cancelScheduledTick();
         console.log(`[Routine] Paused at ${this.currentTime.toFixed(2)}s`);
         this.emitEvent({ type: 'pause', value: true });
@@ -318,6 +321,7 @@ export class RoutinePlayer {
         if (this.isPlaying) return;
 
         this.isPlaying = true;
+        this.lastPauseTime = 0;
         this.lastFrameTime = performance.now();
 
         this.tick();
@@ -327,6 +331,7 @@ export class RoutinePlayer {
 
     stop() {
         this.isPlaying = false;
+        this.lastPauseTime = 0;
         this.elapsedTime = 0;
         this.timeDebt = 0;
         this.cancelScheduledTick();

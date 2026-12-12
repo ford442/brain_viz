@@ -1,0 +1,25 @@
+{
+  "_comment": "Everything scripts/smoke-prod.mjs would otherwise fail on, but is expected. Keep it short; every entry needs a reason. Console WARNINGS are never failures and need no entry.",
+  "allow": [
+    {
+      "kinds": [
+        "console"
+      ],
+      "legs": [
+        "unsupported"
+      ],
+      "pattern": "^Failed to initialize:",
+      "reason": "The unsupported-browser leg deliberately removes WebGPU and WebGL2; main.js logs the failure it then renders into the error card."
+    },
+    {
+      "kinds": [
+        "console"
+      ],
+      "legs": [
+        "stalled"
+      ],
+      "pattern": "^\\[Renderer\\] WebGL2 initialised but has not drawn a frame",
+      "reason": "The stalled leg freezes requestAnimationFrame on purpose; the render watchdog (src/render-watchdog.js) logs this when it shows the error card, which is the behaviour under test."
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 // @ts-nocheck — checkJs backlog; see the comment in jsconfig.json before removing.
 // Extracted from main.js
 import { SynaptiXEngine } from './synaptix-engine.js';
+import { assetUrl } from './asset-url.js';
 import { TensorPlayer } from './tensor-player.js';
 import { WEBGPU_ONLY_NOTE, applyVoxelDimCapabilities } from './ui-backend-capabilities.js';
 
@@ -56,7 +57,7 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
         syncSynaptiXUiFromRenderer();
     };
 
-    const runSynaptiXShowcase = async (routinePath = '/routines/synaptix_multi_brain.json') => {
+    const runSynaptiXShowcase = async (routinePath = assetUrl('routines/synaptix_multi_brain.json')) => {
         applySynaptiXScene({
             partnerInfluence: 0.72,
             resonanceThreshold: 0.16,

@@ -73,7 +73,7 @@ export default defineConfig(({ command, isPreview }) => ({
   // dynamic imports in src/inference-engine.js) at host-root '/assets/'
   // instead of '/brain-viz/assets/', 404ing them in production and
   // forcing InferenceEngine to fall back to synthetic activations. Only
-  // applied to `build` — the dev server (and scripts/test_run.py,
+  // applied to `build` — the dev server (and
   // verification/verify_suite.py) still expect localhost:5173 root.
   // `vite preview` reports command === 'serve', so test isPreview too: preview
   // must mirror the production paths (http://localhost:4173/brain-viz/).

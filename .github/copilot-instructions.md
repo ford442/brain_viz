@@ -19,8 +19,8 @@ npm run build
 # Preview production build locally
 npm run preview
 
-# Smoke test (starts dev server, checks if localhost:5173 responds)
-python3 scripts/test_run.py
+# Production smoke test (drives the built app in Chromium; any URL: npm run smoke:prod -- <url>)
+npm run build && npm run smoke:prod
 
 # Full visual verification suite (WebGL fallback, Playwright-based)
 python3 verification/verify_suite.py

@@ -90,7 +90,9 @@ brain_viz/
 │   ├── build_wasm.sh       # [Phase 1] Emscripten build script (npm run build:wasm)
 │   ├── build_wasm_colab.sh # Colab-flavored WASM build variant
 │   ├── check_wasm.sh       # Advisory prebuild check (npm run prebuild)
-│   └── test_run.py         # Production-build smoke test (see §4, §7)
+│   ├── smoke-prod.mjs      # Production smoke test in a real browser — any URL (docs/smoke-prod.md; §4, §7)
+│   ├── smoke-prod.allowlist.json  # The (short, reasoned) list of console/network noise it tolerates
+│   └── lib/pixels.mjs      # Blank-canvas / changed-frame pixel metrics (tests/test_smoke_pixels.js)
 ├── tests/                  # Headless Node assertions run by `npm test` (see §7)
 │   ├── test_uniform_layout.js  # Uniform-struct alignment/drift against src/shaders/uniform-layout.js
 │   ├── test_shader.js          # Shader/fiber-geometry contract checks
@@ -192,9 +194,10 @@ http://localhost:5173/?renderer=webgl
 
 **Smoke test:**
 ```bash
-npm run build && python3 scripts/test_run.py
+npm run build && npm run smoke:prod                       # serves dist/ under /brain-viz/ itself
+npm run smoke:prod -- https://test.1ink.us/brain-viz/      # any deployed URL
 ```
-This serves the production build with `vite preview` at `http://localhost:4173/brain-viz/` and checks the entry script, COOP/COEP headers and that `version.json` matches `HEAD`. It exits non-zero on failure.
+Drives the **built** app in Chromium and exits non-zero on any console error, uncaught exception, failed or 4xx/5xx request, non-isolated page or blank canvas, across the static host checks, the WebGL2 backend, WebGPU (SwiftShader) and an unsupported browser (the `#error` card). Full description: `docs/smoke-prod.md`. Never fetch a `public/` file with a root-absolute `'/routines/…'` — it 404s under `/brain-viz/`; use `assetUrl()` (`src/asset-url.js`).
 
 ---
 
@@ -537,10 +540,7 @@ Everything else is manual and visual:
 8. **[Phase 1]** After running `npm run build:wasm`, click the "Simulation Engine" toggle in the Activity tab to enable WASM mode and verify the brain continues to render correctly.
 9. For automation/debug passes, switch to `?renderer=webgl` and use the WebGL debug controls for wireframe, tensor-point visibility, and layer isolation.
 
-**Python smoke test:**
-```bash
-python test_run.py
-```
+**Production smoke test:** `npm run smoke:prod` (see §4 and `docs/smoke-prod.md`).
 
 **Automated verification via WebGL fallback (recommended for CI):**
 All Playwright-based verification scripts force `?renderer=webgl` for reliable headless execution. The WebGL path provides deterministic screenshots and stable console behavior.
@@ -581,8 +581,8 @@ python verification/verify_live_input_bus.py    # Live tab mapping matrix UI + o
 3. (inside `npm test`) `npm run lint` — ESLint (`eslint.config.js`), `npm run typecheck` — `tsc -p jsconfig.json --noEmit` with `checkJs` on for `src/`, minus files marked `// @ts-nocheck — checkJs backlog` — and `npm run knip` (no orphan modules)
 4. `npm run test:golden` — compiles the C++ engine (`BTE_SRCS` in `scripts/wasm_flags.sh`) with the runner's own C++17 compiler (no Emscripten) and checks it against the same fixtures
 5. `npm run build` — frontend-only vite build; the `prebuild` WASM check is advisory and never fails — then `npm run check:bundle` (JS bundle-size budget, gating)
-6. `python3 scripts/test_run.py` — production-build smoke test (needs `npm run build`)
-7. `pip install playwright && playwright install chromium`
+6. `pip install playwright && playwright install chromium`
+7. `npm run smoke:prod -- --legs static,webgl,unsupported,stalled` — the production build in a real browser (`docs/smoke-prod.md`); **gating**. The WebGPU leg (`--legs webgpu`) runs next, reported not gating, but it fails (never skips) when an adapter comes up and the canvas is blank
 8. `npm run test:wgsl` — the WGSL oracle (`docs/tensor-physics.md` §9.2); **reported, not gating** (`continue-on-error`), because headless SwiftShader WebGPU is not reliable enough to block on
 9. `npm run verify:webgpu-routine` and `npm run verify:webgpu-styles` — routine playback and per-style pixel regression (pixelmatch vs `verification/goldens/`) on SwiftShader WebGPU; **reported, not gating**, like the oracle. Style diffs are uploaded as the `style-diffs` artifact, and `npm run verify:region-atlas` (the region atlas on both backends, §5.4b) is reported the same way
 10. `python3 verification/verify_suite.py` — the WebGL-fallback (`?renderer=webgl`) Playwright suite described above
