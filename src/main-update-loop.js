@@ -1,6 +1,6 @@
 // @ts-nocheck — checkJs backlog; see the comment in jsconfig.json before removing.
 // main-update-loop.js — RAF loop syncing UI, SynaptiX, audio reactivity, and routine transport
-export function startMainUpdateLoop(renderer, player, inputs, labels, tensorPlayer, synaptixEngine, inferenceEngine, audioReactor, transport, directorLabels, modeSelector, aiPromptRef, trainingEngine, sessionController, sonificationEngine, reactivityRouter, liveInputBus) {
+export function startMainUpdateLoop(renderer, player, inputs, labels, tensorPlayer, synaptixEngine, inferenceEngine, audioReactor, transport, directorLabels, modeSelector, aiPromptRef, trainingEngine, sessionController, sonificationEngine, reactivityRouter, liveInputBus, personalityController) {
     let lastAIStep = 0;
     let lastTrainingTime = 0;
     let lastBusTime = 0;
@@ -20,6 +20,8 @@ export function startMainUpdateLoop(renderer, player, inputs, labels, tensorPlay
         }
 
         if (synaptixEngine) synaptixEngine.update(timestamp);
+        // [Personality] Sustain driver + field-resolution follow (src/personality/controller.js).
+        personalityController?.update(timestamp);
 
         if (timestamp - lastAIStep >= (1000 / Math.max(1, inferenceEngine.liveFrameRate))) {
             lastAIStep = timestamp;

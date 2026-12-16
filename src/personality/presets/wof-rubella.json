@@ -1,0 +1,22 @@
+{
+  "format": "neuroweaver.personality",
+  "version": 1,
+  "id": "wof.rubella",
+  "name": "Rubella Vale",
+  "description": "The Witness — endures the building, files it, finishes the song.",
+  "source": { "project": "weeks_on_fire", "kind": "character", "ref": "content/characters.json#rubella" },
+  "traits": ["Dry, raspy, rationed", "Never flinches above the waist", "Knows how long every door is safe"],
+  "tags": ["building-pair", "duet"],
+  "dimensions": { "openness": 0.45, "conscientiousness": 0.85, "extraversion": 0.2, "agreeableness": 0.4, "neuroticism": 0.15 },
+  "neuromodulators": { "gaba": 0.7, "serotonin": 0.5 },
+  "seed": {
+    "baseline": 0.25,
+    "noise": 0.08,
+    "hotspots": [
+      { "center": [0.0, 0.3, 1.05], "radius": 0.4, "intensity": 0.6 }
+    ],
+    "rhythm": { "hz": 0.25, "depth": 0.2 },
+    "sustain": 0.4
+  },
+  "display": { "color": "#9fb4c7" }
+}

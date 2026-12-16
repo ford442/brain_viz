@@ -107,6 +107,19 @@ async function init() {
         setupClipmapPanel(renderer);
         setupGpuDiagnosticsPanel(renderer);
         setupExchangePanel(player);
+        // [Personality] Persona tab + an embedding hook for the_jokesters /
+        // weeks_on_fire: visualizerAPI.loadPersonality(json, 'human'|'partner').
+        // Loaded as its own chunk, like the inference engine above.
+        const { setupPersonalityPanel, recordsFromAnyJson } = await import('./ui-personality-panel.js');
+        const personalityController = setupPersonalityPanel(renderer, synaptixEngine);
+        if (window.visualizerAPI) {
+            window.visualizerAPI.personality = personalityController;
+            window.visualizerAPI.loadPersonality = (json, side = 'human') => {
+                const { records, errors } = recordsFromAnyJson(typeof json === 'string' ? JSON.parse(json) : json);
+                if (!records.length) throw new Error(errors[0] ?? '[Personality] no record');
+                return side === 'partner' ? personalityController.loadPartner(records[0]) : Boolean(personalityController.loadHuman(records[0]));
+            };
+        }
         const trainingEngine = setupTrainingIntegration(renderer, player, audioReactor, synaptixEngine, bciSession);
         const liveInputBus = setupLiveInputIntegration(renderer, player, audioReactor, bciSession, trainingEngine, synaptixEngine);
         setupLiveInputPanel(liveInputBus);
@@ -142,7 +155,7 @@ async function init() {
 
         startMainUpdateLoop(renderer
 , player, inputs, labels, tensorPlayer, synaptixEngine,
-            inferenceEngine, audioReactor, transport, directorLabels, modeSelector, aiPromptRef, trainingEngine, sessionController, sonificationEngine, reactivityRouter, liveInputBus);
+            inferenceEngine, audioReactor, transport, directorLabels, modeSelector, aiPromptRef, trainingEngine, sessionController, sonificationEngine, reactivityRouter, liveInputBus, personalityController);
 
         // Ensure InferenceEngine is valid before initialization
         if (inferenceEngine) {

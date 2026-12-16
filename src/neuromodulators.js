@@ -83,3 +83,24 @@ export function saveCustomProfile(profile) {
         console.warn('Could not save custom neuromodulator profile to localStorage', e);
     }
 }
+
+/**
+ * The renderer params a neuromodulator profile sets (docs/tensor-physics.md
+ * §3.4). Shared by the routine API's setNeuromodulatorParams() and the
+ * personality loader (src/personality/controller.js).
+ *
+ * @param {{decayRate: number, diffusionRate: number, pulseSaturation: number, trailLength: number,
+ *          retentionBias: {frontal: number, occipital: number, temporal: number, parietal: number}}} profile
+ */
+export function neuromodulatorProfileToParams(profile) {
+    return {
+        decayRate: profile.decayRate,
+        diffusionRate: profile.diffusionRate,
+        pulseSaturation: profile.pulseSaturation,
+        trailLength: profile.trailLength,
+        retentionBiasX: profile.retentionBias.frontal,
+        retentionBiasY: profile.retentionBias.occipital,
+        retentionBiasZ: profile.retentionBias.temporal,
+        retentionBiasW: profile.retentionBias.parietal,
+    };
+}

@@ -1,0 +1,19 @@
+{
+  "format": "neuroweaver.personality",
+  "version": 1,
+  "id": "wof.pizza-guy",
+  "name": "The Pizza Guy",
+  "description": "Running anchor of mundane persistence.",
+  "source": { "project": "weeks_on_fire", "kind": "character", "ref": "content/characters.json#pizza-guy" },
+  "traits": ["Completely unfazed", "Dead eyes", "Perfect posture", "Phone always at 23% battery"],
+  "regions": { "deep": 0.2, "frontal": 0.35, "occipital": 0.3, "temporal": 0.25, "parietal": 0.3 },
+  "profile": {
+    "diffusionRate": 0.08,
+    "decayRate": 0.97,
+    "pulseSaturation": 0.6,
+    "trailLength": 0.8,
+    "retentionBias": { "frontal": 0.6, "occipital": 0.1, "temporal": 0.2, "parietal": 0.2 }
+  },
+  "seed": { "baseline": 0.3, "noise": 0.0, "rhythm": { "hz": 0.1, "depth": 0.05 }, "sustain": 0.25 },
+  "display": { "color": "#c8c8c8" }
+}

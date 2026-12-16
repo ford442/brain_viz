@@ -23,6 +23,7 @@ This file is a map of "where to look" — the repo has grown a lot of documentat
 | C++/WASM hybrid simulation engine | [`docs/wasm-engine.md`](docs/wasm-engine.md) |
 | Neural-field physics specification (normative) | [`docs/tensor-physics.md`](docs/tensor-physics.md) |
 | Anatomy as data: region atlas, procedural default, phase plan | [`docs/anatomy.md`](docs/anatomy.md) |
+| Personality records: schema, weeks_on_fire / the_jokesters adapters, Persona tab | [`docs/personality.md`](docs/personality.md) |
 | Double Mirror `.nwsession` capture/replay format and privacy boundary | [`docs/session-format.md`](docs/session-format.md) |
 | Double Mirror implemented V1 and longer-term vision | [`docs/DOUBLE_MIRROR_VISION.md`](docs/DOUBLE_MIRROR_VISION.md) |
 | Superseded/historical planning docs | [`docs/archive/`](docs/archive/) |

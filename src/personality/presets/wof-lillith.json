@@ -1,0 +1,24 @@
+{
+  "format": "neuroweaver.personality",
+  "version": 1,
+  "id": "wof.lillith",
+  "name": "Lillith Vale",
+  "description": "The Catalyst — hears the building first, fixes it with the wrong part, starts the song.",
+  "source": { "project": "weeks_on_fire", "kind": "character", "ref": "content/characters.json#lillith" },
+  "traits": ["Bright, conspiratorial", "Fixes things with the wrong part", "Never smudges mascara"],
+  "tags": ["building-pair", "lace", "duet", "lace-waterfall"],
+  "dimensions": { "openness": 0.9, "conscientiousness": 0.3, "extraversion": 0.85, "agreeableness": 0.6, "neuroticism": 0.35 },
+  "regions": { "temporal": 0.9 },
+  "neuromodulators": { "dopamine": 0.9, "acetylcholine": 0.4 },
+  "seed": {
+    "baseline": 0.35,
+    "noise": 0.25,
+    "hotspots": [
+      { "center": [1.15, -0.2, 0.1], "radius": 0.35, "intensity": 0.8 },
+      { "center": [-1.15, -0.2, 0.1], "radius": 0.3, "intensity": 0.55 }
+    ],
+    "rhythm": { "hz": 1.2, "depth": 0.6 },
+    "sustain": 0.7
+  },
+  "display": { "color": "#ff5fa2" }
+}

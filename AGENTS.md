@@ -649,6 +649,7 @@ When adding new physiological simulations, consult or update `docs/SCIENTIFIC_AC
 5. **New post-processing effect?** Modify `postFragmentShader` in `shaders.js` and add the corresponding parameter to `renderer.params`.
 6. **New neural-field behaviour?** Edit [`docs/tensor-physics.md`](docs/tensor-physics.md) first, then `src/physics/tensor-field.js` and the C++ engine (`wasm/src/`) together, then the WGSL compute shader; regenerate the fixtures (`node scripts/gen_tensor_fixture.mjs`) and run `npm run test:all` and `npm run test:wgsl`.
 7. **New region or anatomy rule?** It is data, not code: a row in a region atlas, or a change to `src/anatomy/procedural-atlas.js` for the default (see [`docs/anatomy.md`](docs/anatomy.md)). Never write a lobe threshold into a shader, the C++ engine or the CPU reference.
+8. **New character / personality brain?** It is a record, not code: a JSON file in `src/personality/presets/` plus one import line in `src/personality/library.js`, or a `personality` object on a weeks_on_fire character (see [`docs/personality.md`](docs/personality.md)). Records only choose the initial field, the §3.4 neuromodulator params and stimulus targets — never add a field effect for one.
 
 ---
 
