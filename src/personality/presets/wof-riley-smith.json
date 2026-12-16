@@ -1,0 +1,22 @@
+{
+  "format": "neuroweaver.personality",
+  "version": 1,
+  "id": "wof.riley-smith",
+  "name": "Riley Smith",
+  "description": "The stranger on the center line — unemployed technician with good data.",
+  "source": { "project": "weeks_on_fire", "kind": "character", "ref": "content/characters.json#riley-smith" },
+  "traits": ["Never wrong about a fact", "Never smug", "Answers the question asked, then the number", "Last name is aggressively adequate"],
+  "dimensions": { "openness": 0.55, "conscientiousness": 0.95, "extraversion": 0.4, "agreeableness": 0.7, "neuroticism": 0.25 },
+  "neuromodulators": { "acetylcholine": 0.9, "serotonin": 0.4 },
+  "seed": {
+    "baseline": 0.3,
+    "noise": 0.05,
+    "hotspots": [
+      { "center": [0.45, 0.4, 1.0], "radius": 0.3, "intensity": 0.7 },
+      { "center": [0.0, 1.0, 0.0], "radius": 0.35, "intensity": 0.5 }
+    ],
+    "rhythm": { "hz": 0.6, "depth": 0.25 },
+    "sustain": 0.5
+  },
+  "display": { "color": "#66e0ff" }
+}

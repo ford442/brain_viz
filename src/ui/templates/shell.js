@@ -14,6 +14,7 @@ import { renderXrTab } from './tab-xr.js';
 import { renderSessionTab } from './tab-session.js';
 import { renderLiveTab } from './tab-live.js';
 import { renderExchangeTab } from './tab-exchange.js';
+import { renderPersonalityTab } from './tab-personality.js';
 
 const TABS = [
     { id: 'tab-activity', label: 'Activity', render: renderActivityTab },
@@ -22,6 +23,7 @@ const TABS = [
     { id: 'tab-cinematic', label: 'Cinematic', render: renderCinematicTab },
     { id: 'tab-lighting', label: 'Lighting', render: renderLightingTab },
     { id: 'tab-synaptix', label: 'SynaptiX', render: renderSynaptixTab },
+    { id: 'tab-personality', label: 'Persona', render: renderPersonalityTab },
     { id: 'tab-bci', label: 'BCI', render: renderBciTab },
     { id: 'tab-xr', label: 'XR', render: renderXrTab },
     { id: 'tab-training', label: 'Training', render: renderTrainingTab },

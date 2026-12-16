@@ -1,0 +1,19 @@
+{
+  "format": "neuroweaver.personality",
+  "version": 1,
+  "id": "nw.quiet-observer",
+  "name": "Quiet Observer",
+  "description": "Hand-authored archetype: a sensory-led, low-arousal resting state with a strong visual focus.",
+  "source": { "project": "neuro_weaver", "kind": "hand_authored" },
+  "traits": ["Watches first", "Speaks rarely", "Unfazed"],
+  "regions": { "deep": 0.2, "frontal": 0.35, "occipital": 0.95, "temporal": 0.25, "parietal": 0.55 },
+  "neuromodulators": { "gaba": 0.6, "serotonin": 0.6 },
+  "seed": {
+    "baseline": 0.3,
+    "noise": 0.12,
+    "hotspots": [{ "center": [0.0, 0.0, -1.2], "radius": 0.45, "intensity": 0.7 }],
+    "rhythm": { "hz": 0.3, "depth": 0.3 },
+    "sustain": 0.45
+  },
+  "display": { "color": "#b48cff" }
+}

@@ -1,0 +1,17 @@
+{
+  "format": "neuroweaver.personality",
+  "version": 1,
+  "id": "wof.madelin",
+  "name": "Madelin",
+  "description": "Manic bag lady — skull-tote chaos agent.",
+  "source": { "project": "weeks_on_fire", "kind": "character", "ref": "content/characters.json#madelin" },
+  "traits": ["Cheerful disaster energy", "Everything in the bag is relevant", "Grins during catastrophes"],
+  "dimensions": { "openness": 0.85, "conscientiousness": 0.15, "extraversion": 0.9, "agreeableness": 0.65, "neuroticism": 0.7 },
+  "seed": {
+    "baseline": 0.4,
+    "noise": 0.45,
+    "rhythm": { "hz": 2.5, "depth": 0.8 },
+    "sustain": 0.85
+  },
+  "display": { "color": "#ffb000" }
+}

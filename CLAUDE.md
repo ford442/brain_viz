@@ -442,4 +442,5 @@ npm run dev
 - **docs/webgl-fallback.md** / **docs/wasm-engine.md** — WebGL2 fallback and WASM hybrid engine details
 - **docs/nwroutine.md** — `.nwroutine` packages, the built-in gallery, the import sandbox and fork lineage
 - **docs/anatomy.md** — Anatomy as data: the region atlas (labels + table), the procedural default, and the phase plan for loaded atlases, meshes and tractography
+- **docs/personality.md** — Personality records (Weeks on Fire characters, Jokesters impersonations): schema, adapters, the Persona tab and the seed/sustain loader
 - **.github/copilot-instructions.md** — Comprehensive guide for AI agents

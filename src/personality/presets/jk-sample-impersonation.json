@@ -1,0 +1,13 @@
+{
+  "format": "neuroweaver.personality",
+  "version": 1,
+  "id": "jk.user.sample",
+  "name": "Sample Jokester (impersonation)",
+  "description": "A fictional the_jokesters user-impersonation record showing the captured-user shape. Illustrative, not an assessment.",
+  "source": { "project": "the_jokesters", "kind": "user_impersonation", "ref": "memory-profile:sample", "capturedAt": "2026-12-01T00:00:00Z" },
+  "traits": ["Puns under pressure", "Escalates every bit", "Laughs before the punchline"],
+  "tags": ["impersonation", "sample"],
+  "dimensions": { "openness": 0.75, "conscientiousness": 0.4, "extraversion": 0.8, "agreeableness": 0.7, "neuroticism": 0.45 },
+  "seed": { "rhythm": { "hz": 1.0, "depth": 0.5 }, "sustain": 0.6 },
+  "display": { "color": "#7dff7a" }
+}

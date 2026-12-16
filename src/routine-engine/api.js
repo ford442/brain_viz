@@ -2,6 +2,8 @@
 // [Neuro-Weaver] The external routine API (window.visualizerAPI), extracted
 // from routine-player.js unchanged.
 
+import { neuromodulatorProfileToParams } from '../neuromodulators.js';
+
 /**
  * @param {import('../routine-player.js').RoutinePlayer} player
  */
@@ -18,18 +20,7 @@ export function createRoutineAPI(player) {
         addCameraPreset: (name, params) => player.addCameraPreset(name, params),
         updateCameraMap: (map) => player.updateCameraMap(map),
         setNeuromodulatorParams: (profile) => {
-            if (player.renderer) {
-                player.renderer.setParams({
-                    decayRate: profile.decayRate,
-                    diffusionRate: profile.diffusionRate,
-                    pulseSaturation: profile.pulseSaturation,
-                    trailLength: profile.trailLength,
-                    retentionBiasX: profile.retentionBias.frontal,
-                    retentionBiasY: profile.retentionBias.occipital,
-                    retentionBiasZ: profile.retentionBias.temporal,
-                    retentionBiasW: profile.retentionBias.parietal
-                });
-            }
+            if (player.renderer) player.renderer.setParams(neuromodulatorProfileToParams(profile));
         },
         injectRegion: (target, intensity = 1.0, duration = 1.0) => {
             player.executeEvent({ type: 'stimulus', target: target, intensity: intensity, duration: duration });
