@@ -25,6 +25,7 @@ npm run dev                    # Start dev server (http://localhost:5173)
 npm run build                  # Build production bundle to dist/
 npm run preview                # Preview production build locally
 npm run build && npm run smoke:prod  # Production-build smoke test in a real browser (any URL: -- <url>; docs/smoke-prod.md)
+npm run build && npm run ui:audit    # UI audit: 5 styles × 4 viewports × 2 backends, overlaps / brain visible / states (docs/smoke-prod.md)
 python3 verification/verify_suite.py  # Full visual verification suite (WebGL fallback)
 python3 verification/verify_clipmap_webgpu.py  # Optional WebGPU-only clipmap check (SwiftShader is fine)
 ```

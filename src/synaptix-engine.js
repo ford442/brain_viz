@@ -191,8 +191,8 @@ export class SynaptiXEngine {
         } else if (ext === 'csv') {
             payload = await this.loadCSV(file);
         } else {
-            console.warn('[SynaptiX] Unsupported file format');
-            return;
+            // The import UI turns this into a designed message (main-synaptix-integration.js).
+            throw new Error(`"${file.name}" is not a supported tensor format: use .npy, .bin or .csv.`);
         }
         if (payload.frames) {
             this.loadFrameSequence(payload.frames);

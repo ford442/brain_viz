@@ -34,6 +34,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchBrowser } from './lib/chromium.mjs';
+import { serveDist } from './lib/serve-dist.mjs';
 import { analyzeFrame, changedFraction, decodePng, MIN_CHANGED_FRACTION } from './lib/pixels.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -671,17 +672,6 @@ async function runStalled(leg, url) {
         await leg.shot('stalled-card');
         return `"${card.title}" after ${card.frames} frames; actions: ${card.actions.join(' | ')}`;
     });
-}
-
-// ---------------------------------------------------------------------------
-// Local server for "no URL given": serve ./dist exactly as production does
-// ---------------------------------------------------------------------------
-async function serveDist() {
-    const { preview } = await import('vite');
-    const server = await preview({ root: ROOT, configFile: join(ROOT, 'vite.config.js'), preview: { port: 0, strictPort: false, host: '127.0.0.1', open: false } });
-    const url = server.resolvedUrls?.local?.[0];
-    if (!url) throw new Error('vite preview did not report a URL');
-    return { url, stop: () => server.close() };
 }
 
 // ---------------------------------------------------------------------------

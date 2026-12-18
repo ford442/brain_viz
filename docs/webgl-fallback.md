@@ -186,7 +186,9 @@ report less than the defaults, in compat mode, and for any future dim above 64³
 - tensor evolution is the CPU reference stepper (`src/physics/tensor-field.js`) — the same specified field (`docs/tensor-physics.md`) the C++ engine is golden-tested against, not an approximation of it. Differences from the WGSL path are the documented §8 divergences
 - dynamic vertex and color uploads drive the visible scene
 - adds debug controls for wireframe, tensor-point visibility, and layer isolation
-- intended as a reference/debug renderer, not a perfect match for the WGSL path
+- intended as a reference/debug renderer, not a perfect match for the WGSL path, and labelled so in the panel header (`WebGL2 · debug renderer` badge, `src/ui/panel-layout.js`)
+- the cortex is lit (`src/webgl-shaders.js`): the Lighting tab's ambient + directional light, a half-Lambert fill and a Fresnel rim, from static per-vertex normals (`meshBuffers.normal`, attribute 2). Fibers, bridges and the wireframe stay unlit (`uLit = 0`)
+- the tensor-point overlay is **off by default** (it is not part of the WebGPU Organic look); the "tensor field" debug checkbox turns it on. Inactive voxels (size 0) are culled in the vertex shader, and the overlay never writes depth — both were behind the dotted moiré grid the Organic mesh used to show
 
 ## Porting Notes
 

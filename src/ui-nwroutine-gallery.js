@@ -15,6 +15,7 @@ import {
   serializePackage,
   SANDBOX_DISALLOWED_TYPES,
 } from './nwroutine-format.js';
+import { showToast, userFacingMessage } from './ui/toast.js';
 import {
   BUILTIN_ROUTINES,
   importRoutineFile,
@@ -247,7 +248,7 @@ export function setupNwroutineGallery(player, container) {
       player.play();
       setStatus?.(`Playing "${pkg.manifest.title}"`, 'ok');
     } catch (err) {
-      setStatus?.(`Could not play: ${/** @type {Error} */ (err).message}`, 'error');
+      setStatus?.(`Could not play: ${userFacingMessage(err, 'the routine could not be loaded')}`, 'error');
     }
   }
 
@@ -261,7 +262,7 @@ export function setupNwroutineGallery(player, container) {
       player.loadPackage(forked, player.loop);
       setStatus?.(`Forked "${source.manifest.title}" — loaded; edit it in the Timeline Editor, then export to keep it.`, 'ok');
     } catch (err) {
-      setStatus?.(`Could not fork: ${/** @type {Error} */ (err).message}`, 'error');
+      setStatus?.(`Could not fork: ${userFacingMessage(err, 'the routine could not be loaded')}`, 'error');
     }
   }
 
@@ -270,7 +271,7 @@ export function setupNwroutineGallery(player, container) {
     try {
       downloadPackage(await packageFor(entry));
     } catch (err) {
-      setStatus?.(`Could not export: ${/** @type {Error} */ (err).message}`, 'error');
+      setStatus?.(`Could not export: ${userFacingMessage(err, 'the routine could not be loaded')}`, 'error');
     }
   }
 
@@ -348,7 +349,17 @@ export function setupNwroutineGallery(player, container) {
       if (!result.valid) {
         const sandboxed = result.errors.some(e => e.includes('disallowed in imported packages'));
         const hint = sandboxed ? '\nCheck "I trust this file" to allow it.' : '';
-        setStatus?.(`${file.name} was not loaded:\n${result.errors.slice(0, 4).join('\n')}${hint}`, 'error');
+        // The validator's own messages are designed; a JSON parser's are not.
+        const errors = result.errors.map((e) => (/^invalid JSON/i.test(e) ? 'the file is not valid JSON (it may be truncated, or not a routine file)' : e));
+        setStatus?.(`${file.name} was not loaded:\n${errors.slice(0, 4).join('\n')}${hint}`, 'error');
+        showToast({
+          kind: 'error',
+          reason: 'nwroutine-import',
+          title: 'Routine not loaded',
+          message: sandboxed
+            ? `"${file.name}" uses device events that imported files may not run. Tick "I trust this file" to allow them.`
+            : `"${file.name}": ${errors[0]}${errors.length > 1 ? ` (+${errors.length - 1} more, see the Exchange tab)` : ''}.`,
+        });
         console.warn('[Neuro-Script] Import rejected:', result.errors);
         return;
       }
@@ -360,7 +371,10 @@ export function setupNwroutineGallery(player, container) {
       setStatus?.(`Loaded "${result.package.manifest.title}"${warnCount ? ` (${warnCount} warning${warnCount === 1 ? '' : 's'}, see console)` : ''}`, warnCount ? 'warn' : 'ok');
       if (warnCount) console.warn('[Neuro-Script] Import warnings:', result.warnings);
     };
-    reader.onerror = () => setStatus?.(`Could not read ${file.name}`, 'error');
+    reader.onerror = () => {
+      setStatus?.(`Could not read ${file.name}`, 'error');
+      showToast({ kind: 'error', reason: 'nwroutine-import', title: 'Routine not loaded', message: `"${file.name}" could not be read.` });
+    };
     reader.readAsText(file);
   });
 

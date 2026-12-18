@@ -2,6 +2,7 @@
 // ui-timeline-editor.js
 // Interactive Visual Timeline Editor for RoutinePlayer
 import { exportEditedRoutine } from './ui-nwroutine-gallery.js';
+import { showToast } from './ui/toast.js';
 
 export function setupTimelineEditor(player, container) {
     const btnEditor = document.createElement('button');
@@ -305,7 +306,7 @@ export function setupTimelineEditor(player, container) {
                 renderTimeline();
                 syncRoutineToPlayer();
             } catch (err) {
-                alert('Invalid JSON parameters');
+                showToast({ kind: 'error', reason: 'timeline-params', message: 'Those event parameters are not valid JSON, so they were not applied. Check for a missing quote or comma.' });
             }
         }
     };

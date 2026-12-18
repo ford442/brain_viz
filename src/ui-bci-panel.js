@@ -4,6 +4,7 @@ import { BCISession } from './bci/bci-session.js';
 import { MuseAdapter } from './bci/muse-adapter.js';
 import { OpenBCIAdapter } from './bci/openbci-adapter.js';
 import { REGION_NAMES } from './bci/tensor-resampler.js';
+import { showToast, describeBadFile, userFacingMessage } from './ui/toast.js';
 
 const byId = (id) => document.getElementById(id);
 
@@ -139,7 +140,14 @@ export function setupBciPanel(renderer, controls, tensorPlayer, player) {
     });
     byId('bci-replay-file').addEventListener('change', async (event) => {
         const file = event.target.files[0];
-        if (file) await session.replay(file, { realtime: false });
+        if (!file) return;
+        try {
+            await session.replay(file, { realtime: false });
+        } catch (error) {
+            console.warn('[BCI] Replay rejected:', error);
+            showToast({ kind: 'error', reason: 'bci-replay', title: 'Recording not loaded', message: userFacingMessage(error, describeBadFile(file.name, 'a BCI recording (.nwbci)')) });
+        }
+        event.target.value = '';
     });
 
     const patternSelect = byId('bci-pattern');
@@ -171,11 +179,18 @@ export function setupBciPanel(renderer, controls, tensorPlayer, player) {
     byId('bci-tensor-file').addEventListener('change', async (event) => {
         const file = event.target.files[0];
         if (!file) return;
-        const frames = file.name.endsWith('.npy') ? await tensorPlayer.loadNPY(file)
-            : file.name.endsWith('.csv') ? await tensorPlayer.loadCSVSeries(file)
-            : await tensorPlayer.loadBinary(file);
-        tensorPlayer.loadFrames(frames);
-        tensorPlayer.play();
+        try {
+            const frames = file.name.endsWith('.npy') ? await tensorPlayer.loadNPY(file)
+                : file.name.endsWith('.csv') ? await tensorPlayer.loadCSVSeries(file)
+                : await tensorPlayer.loadBinary(file);
+            if (!frames?.length) throw new Error(`"${file.name}" contains no tensor frames.`);
+            tensorPlayer.loadFrames(frames);
+            tensorPlayer.play();
+        } catch (error) {
+            console.warn('[BCI] Tensor import rejected:', error);
+            showToast({ kind: 'error', reason: 'tensor-import', title: 'Tensor series not loaded', message: userFacingMessage(error, describeBadFile(file.name, 'a tensor series (.npy, .bin or .csv)')) });
+        }
+        event.target.value = '';
     });
 
     renderMapping();

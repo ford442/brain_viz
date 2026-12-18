@@ -111,3 +111,58 @@ On WebGPU, SynaptiX with no partner/phantom data draws a silhouette at under 3/2
 channel — to a user, a black screen until a pattern is generated. The style-tab step
 tolerates that one dark frame (as a warning in the report); the SynaptiX flow then
 asserts the canvas is drawn once phantoms are running.
+
+## UI audit (`npm run ui:audit`)
+
+`scripts/ui-audit.mjs` is the smoke test's layout sibling: same browser launcher, same
+`dist/` server (`scripts/lib/serve-dist.mjs`), any URL.
+
+```bash
+npm run build && npm run ui:audit                               # serves dist/ itself
+npm run ui:audit -- https://test.1ink.us/brain-viz/ --out ui-audit-out
+npm run ui:audit -- --renderers webgl --sizes 1280x800 --no-states
+```
+
+**Matrix.** For each renderer (`webgpu`, `webgl`) × viewport (1920×1080, 1280×800,
+768×1024, 390×844) × style (switched with the mode pills, not the `1`–`5` hotkeys, which
+also start a mini-routine), in the default state, it saves `matrix/<renderer>-<size>-<style>.png`
+and fails on:
+
+- two visible chrome elements overlapping (`#controls`, the shortcuts panel, the Director
+  HUD, the help button, the loading card, toasts, the shader-compile pill);
+- under 50 % of the viewport showing the canvas (a 48×48 `elementFromPoint` grid, so a
+  translucent panel counts as covering it);
+- a blank canvas (`scripts/lib/pixels.mjs`, chrome hidden; best of three captures);
+- horizontal scroll.
+
+`KNOWN_DIM` in the script downgrades exactly one blank-canvas case to a WARN, with its
+reason: WebGPU SynaptiX is near-black until an AI pattern is generated (the committed
+golden shows the same). Layout failures are never listed there.
+
+**States** (`states/*.png`), each forced the way the smoke harness forces them:
+
+| State | How it is forced | Passes when |
+|---|---|---|
+| loading | the `.onnx` request is held open | the loading card shows the model row |
+| touch (phone) | CDP touch events | one-finger drag rotates, pinch zooms, the bottom sheet opens and closes without horizontal scroll |
+| keyboard | `Tab` / `Enter` only | the panel toggle, a mode pill and an accordion section all work |
+| onnx-blocked | the `.onnx` request is aborted | a "synthetic activations" toast (`data-reason="onnx-fallback"`) |
+| no-webgpu | `navigator.gpu` deleted | WebGL2 starts and the header badge says "WebGL2 · debug renderer" |
+| unsupported | no WebGPU, no WebGL2 | the designed `#error` card names what is missing |
+| malformed-nwroutine | a truncated `.nwroutine` is imported | an error toast with a designed message (no parser text) |
+| microphone-denied | `getUserMedia` rejects `NotAllowedError` | an error toast that says how to allow it |
+
+### The responsive chrome it holds in place
+
+| Width | Control panel | Help / shortcuts | Status stack (loading card, toasts, compile pill) |
+|---|---|---|---|
+| ≥ 1280 | 280 px column, left | `?` bottom-right; the panel opens above it, **closed by default** | bottom-centre of the canvas area |
+| 768–1279 | 228 px column; the canvas starts at its edge so the brain centres in the free space | as desktop | as desktop |
+| < 768 | bottom sheet, **collapsed to its header by default**; one scrollable tab row | `?` top-right; the panel drops below it | above the sheet header |
+
+Every size has the header toggle (`#controls-toggle`) that hides the panel body. The
+Director HUD is hidden until Director Mode is switched on (Cinematic tab, or
+`?director=1`), and then sits top-right (top-left on phones). Tokens and breakpoints:
+`src/ui/styles/tokens.css`; layout: `src/ui/styles/panels.css`; state:
+`src/ui/panel-layout.js`; loading card: `src/ui/loading-status.js`; toasts and the designed
+media/file error sentences: `src/ui/toast.js`.

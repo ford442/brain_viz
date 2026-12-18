@@ -4,6 +4,7 @@
 // No mic permission of its own — reads AudioReactor's feature bus, which the
 // caller is responsible for starting.
 import { ReactivityRouter, REACTIVITY_SOURCES, REACTIVITY_TARGETS, REACTIVITY_CURVES, REACTIVITY_PRESETS } from './reactivity-router.js';
+import { showToast } from './ui/toast.js';
 
 export function setupReactivityIntegration(renderer, player, audioReactor, controls) {
     const router = new ReactivityRouter(audioReactor);
@@ -105,7 +106,7 @@ function buildReactivityPanel(router, controls) {
             renderRows();
         } catch (err) {
             console.warn('[ReactivityRouter] Failed to import mapping profile:', err);
-            alert('Invalid reactivity mapping JSON.');
+            showToast({ kind: 'error', reason: 'reactivity-mapping-import', title: 'Mapping not imported', message: 'That file is not a reactivity mapping profile (expected JSON exported from this panel).' });
         } finally {
             importInput.value = '';
         }
@@ -137,9 +138,11 @@ function buildReactivityPanel(router, controls) {
 
 function buildRouteRow(router, route, rerender) {
     const row = el('div', {
+        class: 'reactivity-route-row',
         style: {
             display: 'grid',
-            gridTemplateColumns: '1fr 1fr 52px 52px 68px 20px 20px',
+            // minmax(0, …): shrink inside the narrower tablet panel instead of overflowing it.
+            gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) minmax(0, 52px) minmax(0, 52px) minmax(0, 68px) 20px 20px',
             gap: '3px', alignItems: 'center', fontSize: '11px',
         },
     });

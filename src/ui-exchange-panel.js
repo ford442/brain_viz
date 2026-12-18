@@ -1,4 +1,5 @@
 import { assetUrl } from './asset-url.js';
+import { showToast, describeBadFile } from './ui/toast.js';
 
 export function setupExchangePanel(player) {
     const btnExport = document.getElementById('btn-exchange-export');
@@ -48,10 +49,11 @@ export function setupExchangePanel(player) {
                     }
                 }
             } catch (err) {
-                console.error("[Exchange] Failed to parse routine JSON:", err);
-                alert("Invalid routine JSON file.");
+                console.warn("[Exchange] Failed to parse routine JSON:", err);
+                showToast({ kind: 'error', reason: 'routine-import', title: 'Routine not loaded', message: describeBadFile(file.name, 'routine JSON') });
             }
         };
+        reader.onerror = () => showToast({ kind: 'error', reason: 'routine-import', title: 'Routine not loaded', message: `"${file.name}" could not be read.` });
         reader.readAsText(file);
         // Clear input to allow re-uploading the same file
         target.value = '';
@@ -68,8 +70,8 @@ export function setupExchangePanel(player) {
                 player.play();
             }
         }).catch(err => {
-            console.error(`[Exchange] Failed to load bundled routine ${selected}:`, err);
-            alert(`Failed to load ${selected}`);
+            console.warn(`[Exchange] Failed to load bundled routine ${selected}:`, err);
+            showToast({ kind: 'error', reason: 'routine-bundled', title: 'Routine not loaded', message: `The bundled routine "${selected}" could not be downloaded. Check the connection, then try again.` });
         });
     });
 }

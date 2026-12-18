@@ -2,6 +2,8 @@
 import { Mat4 } from '../math-utils.js';
 import { avatarLocalMatrices, isMultiBrainActive } from '../multi-brain-layout.js';
 
+const IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+
 /** @param {import('./types.js').WebGLRendererClass} Klass */
 export function applyDrawMethods(Klass) {
     Object.assign(Klass.prototype, /** @satisfies {import('./types.js').WebGLMixin} */ ({
@@ -26,17 +28,39 @@ export function applyDrawMethods(Klass) {
                 shakeY = (Math.random() - 0.5) * this.params.shake;
             }
             const model = Mat4.multiply(Mat4.rotateX(this.rotation.x + shakeX), Mat4.rotateY(this.rotation.y + shakeY));
+            // Kept for the lit mesh shader (normals and the view vector in world space).
+            this.modelMatrix = model;
             const pv = Mat4.multiply(view, projection);
             return Mat4.multiply(model, pv);
         },
 
+        /**
+         * Mesh-program uniforms shared by every draw. `lit` turns on the
+         * Organic shading (the cortex); fibers, bridges and wireframe stay flat.
+         * @param {Float32Array|number[]} mvp
+         * @param {boolean} lit
+         */
+        setMeshUniforms(mvp, lit) {
+            const gl = this.gl;
+            const prog = this.meshProgram;
+            gl.useProgram(prog);
+            gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uMvp'), false, mvp);
+            gl.uniform1f(gl.getUniformLocation(prog, 'uPointSize'), 1.0);
+            gl.uniform1f(gl.getUniformLocation(prog, 'uLit'), lit ? 1.0 : 0.0);
+            if (!lit) return;
+            const p = this.params;
+            gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uModel'), false, this.modelMatrix ?? IDENTITY);
+            const lx = p.lightDirX ?? 1.0, ly = p.lightDirY ?? 1.0, lz = p.lightDirZ ?? 1.0;
+            const len = Math.hypot(lx, ly, lz) || 1;
+            gl.uniform3f(gl.getUniformLocation(prog, 'uLightDir'), lx / len, ly / len, lz / len);
+            gl.uniform1f(gl.getUniformLocation(prog, 'uAmbient'), p.ambientLight ?? 0.2);
+            gl.uniform1f(gl.getUniformLocation(prog, 'uDirIntensity'), p.dirIntensity ?? 0.8);
+            gl.uniform3f(gl.getUniformLocation(prog, 'uCameraPos'), 0, 0, this.zoom);
+        },
+
         drawMesh(mvp, wireframe = false, vao = null) {
             const gl = this.gl;
-            gl.useProgram(this.meshProgram);
-            const uMvp = gl.getUniformLocation(this.meshProgram, 'uMvp');
-            const uPointSize = gl.getUniformLocation(this.meshProgram, 'uPointSize');
-            gl.uniformMatrix4fv(uMvp, false, mvp);
-            gl.uniform1f(uPointSize, 1.0);
+            this.setMeshUniforms(mvp, !wireframe);
             gl.bindVertexArray(vao || (wireframe ? this.wireVao : this.meshVao));
             gl.drawElements(wireframe ? gl.LINES : gl.TRIANGLES, wireframe ? this.wireIndexCount : this.baseIndices.length, gl.UNSIGNED_INT, 0);
         },
@@ -44,20 +68,14 @@ export function applyDrawMethods(Klass) {
         drawBridges(mvp) {
             if (!this.bridgeVertexCount) return;
             const gl = this.gl;
-            gl.useProgram(this.meshProgram);
-            gl.uniformMatrix4fv(gl.getUniformLocation(this.meshProgram, 'uMvp'), false, mvp);
-            gl.uniform1f(gl.getUniformLocation(this.meshProgram, 'uPointSize'), 1.0);
+            this.setMeshUniforms(mvp, false);
             gl.bindVertexArray(this.bridgeVao);
             gl.drawArrays(gl.LINES, 0, this.bridgeVertexCount);
         },
 
         drawFibers(mvp) {
             const gl = this.gl;
-            gl.useProgram(this.meshProgram);
-            const uMvp = gl.getUniformLocation(this.meshProgram, 'uMvp');
-            const uPointSize = gl.getUniformLocation(this.meshProgram, 'uPointSize');
-            gl.uniformMatrix4fv(uMvp, false, mvp);
-            gl.uniform1f(uPointSize, 1.0);
+            this.setMeshUniforms(mvp, false);
             gl.bindVertexArray(this.fiberVao);
             gl.lineWidth(1);
             gl.drawArrays(gl.LINES, 0, this.baseFiberVertices.length / 3);
@@ -102,7 +120,11 @@ export function applyDrawMethods(Klass) {
                 return;
             }
             if (shouldDrawTensor && (style >= 3.0 || this.debugOptions.tensorField)) {
+                // A glow overlay: test depth, never write it, so the field's
+                // points cannot punch holes in the mesh drawn after them.
+                this.gl.depthMask(false);
                 this.drawPoints(mvp, this.tensorVao, this.voxelCount);
+                this.gl.depthMask(true);
             }
             if (shouldDrawFibers && (style >= 2.0 || style >= 4.0 || isolate === 'fibers')) {
                 this.drawFibers(mvp);

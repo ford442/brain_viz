@@ -20,6 +20,28 @@
     --radius-sm: 4px;
     --radius-md: 6px;
     --radius-lg: 12px;
+
+    --color-warn: #ffcc66;
+    --color-error: #ff6677;
+    --color-ok: #66ddaa;
+
+    /* [UI] Layout. Breakpoints (media queries cannot read variables, so they are
+       repeated literally in panels.css): phone < 768 px, tablet 768–1279 px,
+       desktop >= 1280 px. --panel-offset is the canvas area's left edge, so
+       centred chrome (the status stack) centres on the visible brain. */
+    --edge: 10px;
+    --panel-width: 280px;
+    --panel-padding: 20px;
+    --panel-offset: calc(var(--panel-width) + 2 * var(--panel-padding) + 2 * var(--edge));
+    --sheet-header-height: 56px;
+    --focus-ring: 0 0 0 2px #000, 0 0 0 4px var(--color-cyan);
+}
+
+@media (max-width: 1279px) {
+    :root { --panel-width: 228px; --panel-padding: 14px; }
+}
+@media (max-width: 767px) {
+    :root { --panel-offset: 0px; --edge: 8px; }
 }
 
 body {
@@ -31,4 +53,10 @@ body {
     width: 100vw;
     height: 100vh;
 }
-canvas { display: block; width: 100vw; height: 100vh; }
+/* touch-action: none so one-finger drag orbits and pinch zooms the brain
+   (src/camera-orbit-input.js) instead of scrolling/zooming the page. */
+canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-action: none; }
+body { height: 100dvh; }
+
+/* Keyboard users see where they are; mouse users do not get a ring on click. */
+:focus-visible { outline: none; box-shadow: var(--focus-ring); }

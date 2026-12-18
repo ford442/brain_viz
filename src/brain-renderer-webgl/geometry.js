@@ -76,6 +76,7 @@ export function applyGeometryMethods(Klass) {
             this.meshBuffers.color = gl.createBuffer();
             this.meshBuffers.partnerPosition = gl.createBuffer();
             this.meshBuffers.partnerColor = gl.createBuffer();
+            this.meshBuffers.normal = gl.createBuffer();
             this.meshBuffers.index = gl.createBuffer();
             this.meshBuffers.wireIndex = gl.createBuffer();
             this.meshBuffers.fiberPosition = gl.createBuffer();
@@ -93,6 +94,12 @@ export function applyGeometryMethods(Klass) {
             gl.bufferData(gl.ARRAY_BUFFER, this.meshColors, gl.DYNAMIC_DRAW);
             gl.enableVertexAttribArray(1);
             gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+            // [UI] Static normals (location 2) for the lit Organic shading; the
+            // per-frame deformation is small enough that they are not re-derived.
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.meshBuffers.normal);
+            gl.bufferData(gl.ARRAY_BUFFER, this.baseNormals, gl.STATIC_DRAW);
+            gl.enableVertexAttribArray(2);
+            gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
             gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.meshBuffers.index);
             gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, this.baseIndices, gl.STATIC_DRAW);
 
@@ -106,6 +113,9 @@ export function applyGeometryMethods(Klass) {
             gl.bufferData(gl.ARRAY_BUFFER, this.partnerMeshColors, gl.DYNAMIC_DRAW);
             gl.enableVertexAttribArray(1);
             gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.meshBuffers.normal);
+            gl.enableVertexAttribArray(2);
+            gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
             gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.meshBuffers.index);
 
             this.wireVao = gl.createVertexArray();

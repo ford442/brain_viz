@@ -1,6 +1,7 @@
 // @ts-nocheck — checkJs backlog; see the comment in jsconfig.json before removing.
 // ui-neuromodulator-panel.js
 import { DEFAULT_PROFILES, getCustomProfile, saveCustomProfile } from './neuromodulators.js';
+import { showToast } from './ui/toast.js';
 
 export function setupNeuromodulatorPanel(renderer, controls) {
     const neuroContainer = document.createElement('div');
@@ -171,7 +172,7 @@ export function setupNeuromodulatorPanel(renderer, controls) {
             }
         };
         saveCustomProfile(customProfile);
-        alert('Custom profile saved.');
+        showToast({ kind: 'ok', reason: 'neuromod-profile', message: 'Custom neuromodulator profile saved.' });
     };
 
     neuroContainer.appendChild(saveBtn);

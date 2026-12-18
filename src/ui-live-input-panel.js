@@ -4,6 +4,7 @@
 // static markup lives in src/ui/templates/tab-live.js, this file queries it
 // by id and owns the dynamic mapping rows.
 import { LIVE_INPUT_SINKS } from './live-input-bus.js';
+import { showToast } from './ui/toast.js';
 
 function optionsFor(values, current, labelFor = (v) => v) {
     return values.map((v) => `<option value="${v}"${v === current ? ' selected' : ''}>${labelFor(v)}</option>`).join('');
@@ -189,7 +190,7 @@ export function setupLiveInputPanel(bus) {
                 renderRows();
             } catch (err) {
                 console.warn('[LiveInputBus] Failed to import mapping profile:', err);
-                alert('Invalid live input mapping JSON.');
+                showToast({ kind: 'error', reason: 'live-mapping-import', title: 'Mapping not imported', message: 'That file is not a Live Input mapping profile (expected JSON exported from this tab).' });
             } finally {
                 importFile.value = '';
             }

@@ -2,13 +2,21 @@
 // ui-legend-panel.js
 export function setupLegendPanel() {
     const fabHelp = document.createElement('button');
+    fabHelp.type = 'button';
     fabHelp.className = 'fab-help';
-    fabHelp.innerHTML = '?';
+    fabHelp.textContent = '?';
     fabHelp.title = 'Keyboard Shortcuts';
+    fabHelp.setAttribute('aria-label', 'Keyboard shortcuts');
+    fabHelp.setAttribute('aria-expanded', 'false');
+    fabHelp.setAttribute('aria-controls', 'legend-panel');
     document.body.appendChild(fabHelp);
 
     const legendPanel = document.createElement('div');
     legendPanel.className = 'legend-panel';
+    legendPanel.id = 'legend-panel';
+    legendPanel.setAttribute('role', 'dialog');
+    legendPanel.setAttribute('aria-label', 'Keyboard shortcuts');
+    legendPanel.setAttribute('aria-hidden', 'true');
     legendPanel.innerHTML = `
         <h3>Keyboard Shortcuts</h3>
         <div class="legend-section">
@@ -149,16 +157,15 @@ export function setupLegendPanel() {
     `;
     document.body.appendChild(legendPanel);
 
+    // [UI] Closed by default: it used to auto-open on a first visit and cover a
+    // third of the brain. The `?` button (and Escape) are the way in and out.
     let legendOpen = false;
-    const legendStorageKey = 'neuro_weaver_legend_seen';
 
     function toggleLegend(forceState) {
         legendOpen = forceState !== undefined ? forceState : !legendOpen;
-        if (legendOpen) {
-            legendPanel.classList.add('open');
-        } else {
-            legendPanel.classList.remove('open');
-        }
+        legendPanel.classList.toggle('open', legendOpen);
+        legendPanel.setAttribute('aria-hidden', String(!legendOpen));
+        fabHelp.setAttribute('aria-expanded', String(legendOpen));
     }
 
     fabHelp.addEventListener('click', (e) => {
@@ -175,15 +182,8 @@ export function setupLegendPanel() {
     document.addEventListener('keydown', (e) => {
         if (e.code === 'Escape' && legendOpen) {
             toggleLegend(false);
+            fabHelp.focus();
         }
     });
-
-    // Auto-open on first visit
-    try {
-        if (!localStorage.getItem(legendStorageKey)) {
-            localStorage.setItem(legendStorageKey, 'true');
-            toggleLegend(true);
-        }
-    } catch (e) {}
 }
 

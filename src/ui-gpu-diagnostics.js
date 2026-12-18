@@ -112,7 +112,9 @@ export function setupGpuDiagnosticsPanel(renderer, doc = document) {
     pill.className = 'pipeline-compile-status';
     pill.setAttribute('role', 'status');
     pill.setAttribute('aria-live', 'polite');
-    doc.body?.appendChild(pill);
+    // [UI] In the shared bottom status stack (src/ui/toast.js) when the app made
+    // one, so the pill and the loading card / toasts never sit on each other.
+    (doc.getElementById('nw-status-stack') ?? doc.body)?.appendChild(pill);
 
     const showPipelineStatus = (status) => {
         const state = compileStatusText(status);

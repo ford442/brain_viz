@@ -4,6 +4,7 @@ import { SynaptiXEngine } from './synaptix-engine.js';
 import { assetUrl } from './asset-url.js';
 import { TensorPlayer } from './tensor-player.js';
 import { WEBGPU_ONLY_NOTE, applyVoxelDimCapabilities } from './ui-backend-capabilities.js';
+import { showToast, describeBadFile, userFacingMessage } from './ui/toast.js';
 
 export function setupSynaptiXIntegration(renderer, player, controls, inputs, labels, inferenceEngine, aiPromptRef, rendererInfo) {
     const styleSynaptix = document.getElementById('style-mode-synaptix');
@@ -228,6 +229,8 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
 
     // Audio Reactivity Button
     const audioBtn = document.createElement('button');
+    audioBtn.id = 'btn-audio-reactivity';
+    audioBtn.type = 'button';
     audioBtn.textContent = 'Enable Audio Reactivity 🎤';
     audioBtn.style.background = '#442';
     audioBtn.style.borderColor = '#dd4';
@@ -240,6 +243,8 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
         if (!audioReactor) return;
         if (!audioReactor.isActive) {
             await audioReactor.start();
+            // Denied / no microphone: start() has shown a toast; leave the button as it was.
+            if (!audioReactor.isActive) return;
             audioBtn.textContent = 'Disable Audio Reactivity 🔇';
             audioBtn.style.background = '#662';
             player.executeEvent({ type: 'respiration', duration: 4.0, continuous: true });
@@ -260,7 +265,15 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
         aiTensorFileInput.addEventListener('change', async (e) => {
             const file = e.target.files[0];
             if (!file) return;
-            await synaptixEngine.loadTensorFile(file);
+            try {
+                await synaptixEngine.loadTensorFile(file);
+            } catch (error) {
+                console.warn('[SynaptiX] Tensor import rejected:', error);
+                showToast({ kind: 'error', reason: 'tensor-import', title: 'AI tensor not loaded', message: userFacingMessage(error, describeBadFile(file.name, 'a tensor file (.npy, .bin or .csv)')) });
+                e.target.value = '';
+                return;
+            }
+            e.target.value = '';
             if (renderer.params.style < 4.0) {
                 renderer.setSynaptiXParams({ style: 4.0 });
                 const mainStyle = document.getElementById('style-mode');

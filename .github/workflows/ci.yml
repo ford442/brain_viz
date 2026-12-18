@@ -132,6 +132,27 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+      # The UI audit (scripts/ui-audit.mjs, docs/smoke-prod.md § UI audit): the
+      # 5 styles × 4 viewports screenshot matrix, failing on overlapping panels, less
+      # than half the viewport showing the brain, a blank canvas or horizontal scroll,
+      # plus the loading / error states, touch gestures and keyboard-only operation.
+      # Gating on WebGL2; the WebGPU matrix is reported, like the smoke test's leg.
+      - name: UI audit (WebGL2 matrix + states)
+        run: npm run ui:audit -- --renderers webgl --out ui-audit-out/webgl
+
+      - name: UI audit (WebGPU matrix, SwiftShader)
+        continue-on-error: true
+        run: npm run ui:audit -- --renderers webgpu --no-states --out ui-audit-out/webgpu
+
+      - name: Upload UI audit screenshots
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: ui-audit
+          path: ui-audit-out/
+          retention-days: 14
+          if-no-files-found: ignore
+
       # The WGSL compute shader against the CPU reference on SwiftShader's
       # software WebGPU (docs/tensor-physics.md §9.2). Reported, not gating:
       # headless SwiftShader WebGPU has been too flaky to block on (see the

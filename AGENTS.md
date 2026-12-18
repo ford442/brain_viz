@@ -197,7 +197,9 @@ http://localhost:5173/?renderer=webgl
 npm run build && npm run smoke:prod                       # serves dist/ under /brain-viz/ itself
 npm run smoke:prod -- https://test.1ink.us/brain-viz/      # any deployed URL
 ```
-Drives the **built** app in Chromium and exits non-zero on any console error, uncaught exception, failed or 4xx/5xx request, non-isolated page or blank canvas, across the static host checks, the WebGL2 backend, WebGPU (SwiftShader) and an unsupported browser (the `#error` card). Full description: `docs/smoke-prod.md`. Never fetch a `public/` file with a root-absolute `'/routines/…'` — it 404s under `/brain-viz/`; use `assetUrl()` (`src/asset-url.js`).
+Drives the **built** app in Chromium and exits non-zero on any console error, uncaught exception, failed or 4xx/5xx request, non-isolated page or blank canvas, across the static host checks, the WebGL2 backend, WebGPU (SwiftShader) and an unsupported browser (the `#error` card). Full description: `docs/smoke-prod.md`.
+
+**UI audit:** `npm run build && npm run ui:audit` (any URL: `-- <url>`) — the 5 styles × {1920×1080, 1280×800, 768×1024, 390×844} screenshot matrix on both backends, failing on overlapping panels, under 50 % of the viewport showing the brain, a blank canvas or horizontal scroll; plus the loading / error states, touch gestures and keyboard-only operation. The responsive chrome (panel column → bottom sheet, status stack, toasts) lives in `src/ui/` (`docs/smoke-prod.md` § UI audit). User-facing errors go through `showToast()` / `showErrorCard()` with a designed message — never `alert()` and never a raw `error.message`. Never fetch a `public/` file with a root-absolute `'/routines/…'` — it 404s under `/brain-viz/`; use `assetUrl()` (`src/asset-url.js`).
 
 ---
 
