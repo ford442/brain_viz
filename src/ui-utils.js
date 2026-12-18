@@ -169,28 +169,37 @@ export function initUIControls(renderer, uiInputs, uiLabels, paintController) {
     }
 }
 
+/**
+ * The Director HUD: a camera readout (RotX / RotY / Zoom) and Copy State, for
+ * authoring routine camera moves. Hidden until Director Mode is switched on
+ * (Cinematic tab, or ?director=1): it used to sit on top of the control panel
+ * on every load. Styled and placed by #director-tools in panels.css.
+ */
 export function initDirectorTools(renderer, player) {
     const container = document.createElement('div');
     container.id = 'director-tools';
-    Object.assign(container.style, {
-        position: 'absolute',
-        bottom: '10px',
-        left: '20px',
-        background: 'rgba(0,0,0,0.8)',
-        border: '1px solid #0055aa',
-        padding: '10px',
-        borderRadius: '5px',
-        fontFamily: 'monospace',
-        fontSize: '12px',
-        color: '#00aaff',
-        zIndex: '200'
-    });
+    container.hidden = true;
+    container.setAttribute('role', 'region');
+    container.setAttribute('aria-label', 'Director Mode camera readout');
+
+    const setVisible = (visible) => {
+        container.hidden = !visible;
+        const toggle = document.getElementById('director-mode-toggle');
+        if (toggle) toggle.checked = visible;
+    };
+    document.getElementById('director-mode-toggle')?.addEventListener('change', (e) => setVisible(e.target.checked));
+    if (new URLSearchParams(window.location.search).get('director') === '1') queueMicrotask(() => setVisible(true));
 
     const title = document.createElement('div');
-    title.textContent = "DIRECTOR MODE";
-    title.style.fontWeight = 'bold';
-    title.style.marginBottom = '5px';
-    title.style.color = '#fff';
+    title.className = 'director-title';
+    title.textContent = 'DIRECTOR MODE';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'director-close';
+    close.setAttribute('aria-label', 'Hide Director HUD');
+    close.textContent = '×';
+    close.addEventListener('click', () => setVisible(false));
+    title.appendChild(close);
     container.appendChild(title);
 
     const labels = {};
@@ -211,15 +220,9 @@ export function initDirectorTools(renderer, player) {
     });
 
     const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'director-copy';
     copyBtn.textContent = '📋 Copy State';
-    Object.assign(copyBtn.style, {
-        marginTop: '8px',
-        background: '#004488',
-        border: '1px solid #0066cc',
-        color: 'white',
-        cursor: 'pointer',
-        width: '100%'
-    });
 
     copyBtn.onclick = () => {
         if (player) {
@@ -270,7 +273,11 @@ export function initTooltips() {
         tooltip.style.left = `${left}px`;
     };
 
+    // Touch screens emulate a hover on tap; a tooltip then sits over the control
+    // the user just pressed. Hover-capable pointers only.
+    const canHover = !window.matchMedia || window.matchMedia('(hover: hover)').matches;
     const show = (target) => {
+        if (!canHover) return;
         const text = target.dataset.tooltip || target.title || '';
         if (!text) return;
         tooltip.textContent = text;

@@ -22,6 +22,9 @@ npm run preview
 # Production smoke test (drives the built app in Chromium; any URL: npm run smoke:prod -- <url>)
 npm run build && npm run smoke:prod
 
+# UI audit: screenshot matrix (5 styles × 4 viewports × 2 backends) + loading/error states
+npm run build && npm run ui:audit
+
 # Full visual verification suite (WebGL fallback, Playwright-based)
 python3 verification/verify_suite.py
 

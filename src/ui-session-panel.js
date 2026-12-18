@@ -2,6 +2,7 @@
 import { SessionRecorder } from './session-recorder.js';
 import { SessionPlayer } from './session-player.js';
 import { analyzeSession, sessionAnalysisToCsv } from './session-analysis.js';
+import { showToast, describeMediaError, describeBadFile, userFacingMessage } from './ui/toast.js';
 
 const byId = (id) => document.getElementById(id);
 
@@ -132,7 +133,11 @@ export function setupSessionPanel(renderer, tensorPlayer, bciSession, routinePla
             status.textContent = `Recording tensor${camera ? ' + camera' : ''}${audio ? ' + audio features' : ''}…`;
         } catch (error) {
             byId('btn-session-record').disabled = false;
-            status.textContent = `Recording not started: ${error.message}`;
+            const device = camera && audio ? 'camera and microphone' : camera ? 'camera' : 'microphone';
+            const message = error?.name === 'Error' ? userFacingMessage(error, 'Recording could not start.') : describeMediaError(error, device);
+            status.textContent = `Recording not started: ${message}`;
+            if (camera || audio) showToast({ kind: 'error', reason: 'session-media', title: 'Recording not started', message });
+            console.warn('[Session] Recording not started:', error);
         }
     });
     byId('btn-session-record-stop').addEventListener('click', stopRecording);
@@ -167,7 +172,12 @@ export function setupSessionPanel(renderer, tensorPlayer, bciSession, routinePla
             scrubber.disabled = false;
             ['btn-session-play', 'btn-session-pause', 'btn-session-stop'].forEach((id) => { byId(id).disabled = false; });
             status.textContent = `Loaded ${parsed.chunks.length} synchronized chunks`;
-        } catch (error) { status.textContent = `Import rejected: ${error.message}`; }
+        } catch (error) {
+            console.warn('[Session] Import rejected:', error);
+            const message = userFacingMessage(error, describeBadFile(file.name, 'a Neuro-Weaver session (.nwsession)'));
+            status.textContent = `Import rejected: ${message}`;
+            showToast({ kind: 'error', reason: 'session-import', title: 'Session not loaded', message });
+        }
         event.target.value = '';
     });
     byId('btn-session-play').addEventListener('click', () => player.isPlaying ? player.pause() : player.play());

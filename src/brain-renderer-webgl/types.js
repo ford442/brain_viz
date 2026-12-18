@@ -41,6 +41,7 @@
  * @property {() => void} syncAutoFrame - Attached by applyCameraFramingMethods() (src/camera-framing.js).
  * @property {() => void} updateCameraState
  * @property {() => Float32Array} updateMatrices - Returns the MVP for the current camera.
+ * @property {(mvp: Float32Array|number[], lit: boolean) => void} setMeshUniforms - Mesh-program uniforms; `lit` = Organic shading (draw.js).
  * @property {(mvp: Float32Array, wireframe?: boolean, vao?: WebGLVertexArrayObject|null) => void} drawMesh
  * @property {(mvp: Float32Array) => void} drawBridges
  * @property {(mvp: Float32Array) => void} drawFibers

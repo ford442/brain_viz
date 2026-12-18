@@ -27,6 +27,14 @@
         </div>
     </div>
     <canvas id="canvas"></canvas>
+    <!-- Boot card: on screen before any JS runs, so the wait for WebGPU is never a black page.
+         src/ui/loading-status.js takes it over and moves it to the status stack once drawing. -->
+    <div id="loading-overlay" class="boot visible" role="status" aria-live="polite">
+        <div class="loading-row" data-task="boot">
+            <div class="loading-head"><span class="loading-label">Starting Neuro-Weaver…</span><span class="loading-detail"></span></div>
+            <div class="loading-bar indeterminate"><span></span></div>
+        </div>
+    </div>
     <script type="module" src="src/main.js"></script>
 </body>
 </html>

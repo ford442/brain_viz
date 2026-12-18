@@ -19,14 +19,14 @@ export function renderExchangeTab() {
                     <div class="control-group">
                         <label>Bundled Library</label>
                         <div style="display:flex;gap:6px;margin-top:4px;">
-                            <select id="exchange-library-select" style="flex:1;">
+                            <select id="exchange-library-select" style="flex:1;min-width:0;">
                                 <option value="altitude_simulation.json">Altitude Simulation</option>
                                 <option value="deep_thought.json">Deep Thought</option>
                                 <option value="synaptix_hallucination.json">SynaptiX Hallucination</option>
                                 <option value="synaptix_resonance.json">SynaptiX Resonance</option>
                                 <option value="synaptix_multi_brain.json">SynaptiX Multi-Brain</option>
                             </select>
-                            <button id="btn-exchange-load-bundled" type="button">Load</button>
+                            <button id="btn-exchange-load-bundled" type="button" style="flex:0 0 auto;width:auto;padding-left:16px;padding-right:16px;">Load</button>
                         </div>
                     </div>
                 </div>

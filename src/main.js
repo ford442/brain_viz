@@ -24,7 +24,10 @@ import { setupTrainingIntegration } from './main-training-integration.js';
 import { setupLiveInputIntegration } from './main-live-input-integration.js';
 import { startMainUpdateLoop } from './main-update-loop.js';
 import { announceBuild } from './build-info.js';
-import { showErrorCard } from './ui/error-card.js';
+import { showErrorCard, switchToWebGLAction } from './ui/error-card.js';
+import { setupPanelLayout, makeSectionHeadersAccessible, showRendererBadge } from './ui/panel-layout.js';
+import { beginLoading, updateLoading, endLoading, leaveBootPosition, formatMB } from './ui/loading-status.js';
+import { showToast, statusStack } from './ui/toast.js';
 import { watchRenderHealth } from './render-watchdog.js';
 
 let isInitialized = false;
@@ -42,6 +45,9 @@ async function init() {
     // Initializing UI and backend connections
     mountControlsShell();
     initTabSwitching();
+    makeSectionHeadersAccessible();
+    setupPanelLayout();
+    statusStack();
 
     const canvas = document.getElementById('canvas');
     const filterOverlay = new FilterUIOverlay(canvas);
@@ -49,7 +55,10 @@ async function init() {
     const { inputs, labels } = collectInputsAndLabels();
 
     try {
+        beginLoading('gpu', 'Starting the renderer…');
         const { renderer, rendererInfo } = await setupRendererBackend(canvas);
+        endLoading('gpu');
+        showRendererBadge(rendererInfo);
         const modeSelector = setupModeSelector(renderer);
 
         // Initialize Routine Engine subsystems (RoutinePlayer, AudioReactor).
@@ -77,9 +86,27 @@ async function init() {
                 ['k', 'Long-Term Potentiation'], ['c', 'Cellular Senescence'], ['b', 'Collaborative Brain Storming'],
                 ['U', 'Eureka Moment'], ['X', 'SynaptiX Showcase'], ['m', 'Cellular Memory'],
             ];
-            const entry = document.createElement('div');
-            entry.innerHTML = HOTKEY_LEGEND.map(([key, label]) => `<b>${key}</b> : ${label}`).join('<br>');
-            legendPanel.appendChild(entry);
+            // Same markup as the panel's own sections, first after the heading.
+            const section = document.createElement('div');
+            section.className = 'legend-section';
+            const heading = document.createElement('div');
+            heading.className = 'legend-section-title';
+            heading.textContent = 'Modes & Demos';
+            const row = document.createElement('div');
+            row.className = 'legend-row';
+            for (const [key, label] of HOTKEY_LEGEND) {
+                const item = document.createElement('div');
+                item.className = 'legend-item';
+                const k = document.createElement('span');
+                k.className = 'legend-key';
+                k.textContent = key;
+                const l = document.createElement('span');
+                l.textContent = label;
+                item.append(k, l);
+                row.appendChild(item);
+            }
+            section.append(heading, row);
+            legendPanel.querySelector('h3')?.after(section);
         }
 
         if (player) {
@@ -157,29 +184,67 @@ async function init() {
 , player, inputs, labels, tensorPlayer, synaptixEngine,
             inferenceEngine, audioReactor, transport, directorLabels, modeSelector, aiPromptRef, trainingEngine, sessionController, sonificationEngine, reactivityRouter, liveInputBus, personalityController);
 
-        // Ensure InferenceEngine is valid before initialization
-        if (inferenceEngine) {
-            await inferenceEngine.initialize();
-            const liveSourceStatus = document.getElementById('live-source-status');
-            if (liveSourceStatus) liveSourceStatus.textContent = `status: ${inferenceEngine.status}`;
-        }
-
+        // Draw first, then load the AI model in the background: the 5 MB model and
+        // ORT's 25 MB WASM used to hold the first frame back with nothing on screen.
         renderer.start();
         console.log('Renderer started');
+        leaveBootPosition();
         // Initialised is not rendering: replace a silently blank canvas with the error card.
         watchRenderHealth(renderer);
+
+        if (inferenceEngine) {
+            void loadInferenceModel(inferenceEngine);
+        }
     } catch (error) {
+        // The raw error stays in the console; the card says what to do about it.
         console.error('Failed to initialize:', error);
+        endLoading('gpu');
         const noRenderer = error?.name === 'NoRendererError';
         showErrorCard(noRenderer ? {
             title: 'Neural Interface Offline — No Supported Renderer',
-            message: `Neuro-Weaver needs WebGPU (Chrome/Edge 113+) or WebGL2. ${error.message}`,
+            message: 'Neuro-Weaver needs WebGPU (Chrome or Edge 113+) or WebGL2, and this browser could not start either. '
+                + 'Update the browser, or turn on hardware acceleration in its settings, then reload.',
+            actions: [{ id: 'reload', label: 'Reload', onClick: () => window.location.reload() }],
             reason: 'no-renderer',
         } : {
             title: 'Neural Interface Failed to Start',
-            message: `Something went wrong while starting Neuro-Weaver: ${error?.message ?? error}. Reloading the page may help.`,
-            actions: [{ id: 'reload', label: 'Reload', onClick: () => window.location.reload() }],
+            message: 'Something went wrong while starting Neuro-Weaver. Reloading usually fixes it; '
+                + 'if it keeps happening, try the WebGL2 renderer. Technical details are in the browser console.',
+            actions: [{ id: 'reload', label: 'Reload', onClick: () => window.location.reload() }, switchToWebGLAction()],
             reason: 'init-failed',
+        });
+    }
+}
+
+/**
+ * Load the SqueezeNet model (AI dreaming) behind the loading card, and say so
+ * when it falls back to synthetic activations instead of failing silently.
+ * @param {import('./inference-engine.js').InferenceEngine} inferenceEngine
+ */
+async function loadInferenceModel(inferenceEngine) {
+    beginLoading('model', 'Loading AI model', { fraction: 0 });
+    const ok = await inferenceEngine.initialize(undefined, {
+        onProgress: ({ phase, loaded, total }) => {
+            if (phase === 'model') {
+                // content-length is the encoded size: under gzip `loaded` can pass it.
+                const known = total > 0 && loaded <= total;
+                updateLoading('model', known ? loaded / total : null, known ? `${formatMB(loaded)} / ${formatMB(total)}` : formatMB(loaded));
+            } else if (phase === 'runtime') {
+                endLoading('model');
+                beginLoading('runtime', 'Starting ONNX Runtime', { detail: '25 MB WASM' });
+            }
+        },
+    });
+    endLoading('model');
+    endLoading('runtime');
+    const liveSourceStatus = document.getElementById('live-source-status');
+    if (liveSourceStatus) liveSourceStatus.textContent = `status: ${inferenceEngine.status}`;
+    if (!ok) {
+        showToast({
+            kind: 'warn',
+            reason: 'onnx-fallback',
+            title: 'AI model unavailable',
+            message: 'AI dreaming is using synthetic activations instead of SqueezeNet. Everything else works normally.',
         });
     }
 }

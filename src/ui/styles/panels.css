@@ -1,32 +1,301 @@
 /* [Neuro-Weaver] Panel containers, overlays, toasts, and tooltip. */
+
+/* ---- Control panel (#controls) -----------------------------------------
+   Desktop >= 1280: a column on the left. Tablet 768-1279: a narrower column
+   (--panel-width in tokens.css). Phone < 768: a bottom sheet, collapsed to
+   its header by default (src/ui/panel-layout.js). On every size the header's
+   toggle hides the body, so the brain can always be got back. */
 #controls {
-    position: absolute; top: 10px; left: 10px;
+    position: absolute; top: var(--edge); left: var(--edge);
+    box-sizing: content-box;
     background: var(--panel-bg);
-    padding: 20px;
+    padding: var(--panel-padding);
     border: 1px solid var(--color-border-soft);
     border-radius: var(--radius-lg);
     pointer-events: auto;
-    max-height: 90vh; overflow-y: auto;
-    width: 280px;
+    max-height: calc(100vh - 2 * var(--edge) - 2 * var(--panel-padding) - 2px);
+    max-height: calc(100dvh - 2 * var(--edge) - 2 * var(--panel-padding) - 2px);
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    width: var(--panel-width);
+    z-index: 100;
     backdrop-filter: blur(var(--blur-panel));
     -webkit-backdrop-filter: blur(var(--blur-panel));
     box-shadow: 0 8px 32px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.05);
 }
-#controls h2 {
+.controls-header {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
     margin: 0 0 15px 0;
+}
+/* Line break: title + toggle on the first row, the renderer badge on the second. */
+.controls-header::after { content: ''; order: 2; flex-basis: 100%; height: 0; }
+#controls h2 {
+    margin: 0;
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-family: var(--font-sans);
     font-weight: 700;
     font-size: 18px;
     color: var(--color-cyan);
     letter-spacing: 0.5px;
     text-transform: uppercase;
+    white-space: nowrap;
 }
+#controls h2 .controls-version {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--color-text-secondary);
+}
+.renderer-badge {
+    order: 3;
+    flex: 0 0 auto;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--color-cyan-glow-mid);
+    color: var(--color-cyan);
+    background: var(--color-cyan-glow-soft);
+}
+.renderer-badge[data-renderer="webgl"] {
+    border-color: rgba(255, 204, 102, 0.45);
+    color: var(--color-warn);
+    background: rgba(255, 204, 102, 0.1);
+}
+.renderer-badge[hidden] { display: none; }
+/* `#controls button` rules are full-width; the toggle is a compact icon button. */
+#controls .panel-toggle {
+    flex: 0 0 auto;
+    width: 30px;
+    height: 30px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border-radius: var(--radius-md);
+    background: rgba(255,255,255,0.04);
+    border: 1px solid var(--color-border-soft);
+    color: var(--color-cyan);
+}
+.panel-toggle-text { display: none; font-size: 12px; font-weight: 600; letter-spacing: 0.3px; }
+.panel-toggle-icon {
+    width: 8px; height: 8px;
+    border-left: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: translateX(2px) rotate(45deg); /* chevron left: collapse the column */
+}
+#controls.collapsed .panel-toggle-icon { transform: translateX(-2px) rotate(-135deg); }
+#controls.collapsed {
+    width: auto;
+    overflow: hidden;
+}
+#controls.collapsed > :not(.controls-header) { display: none !important; }
+#controls.collapsed .controls-header { margin: 0; }
+#controls.collapsed .renderer-badge { display: none; }
+
+@media (max-width: 1279px) {
+    #controls h2 { font-size: 15px; }
+    .tab-bar .tab-btn { font-size: 10px; padding: 5px 6px; }
+}
+/* Tablet: the panel column takes a third of the width, so the canvas starts at
+   its edge and the camera centres the brain in the space that is left (both
+   backends size from clientWidth; picking uses getBoundingClientRect). On
+   desktop the brain already clears the column; on phones the sheet collapses. */
+@media (min-width: 768px) and (max-width: 1279px) {
+    body:not(.controls-collapsed) #canvas {
+        position: fixed;
+        top: 0;
+        left: var(--panel-offset);
+        width: calc(100vw - var(--panel-offset));
+    }
+}
+
+/* Phone: bottom sheet. */
+@media (max-width: 767px) {
+    #controls {
+        top: auto;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        width: auto;
+        box-sizing: border-box;
+        padding: 0 14px calc(14px + env(safe-area-inset-bottom));
+        max-height: 70vh;
+        max-height: 70dvh;
+        border-radius: 16px 16px 0 0;
+        border-bottom: none;
+    }
+    #controls.collapsed { width: auto; padding-bottom: env(safe-area-inset-bottom); }
+    .controls-header {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        min-height: var(--sheet-header-height);
+        margin: 0 -14px 10px;
+        padding: 10px 14px 6px;
+        box-sizing: border-box;
+        background: rgba(10, 15, 25, 0.96);
+        cursor: pointer;
+        flex-wrap: nowrap;
+    }
+    /* Grab handle */
+    .controls-header::before {
+        content: '';
+        position: absolute;
+        top: 5px; left: 50%;
+        width: 36px; height: 4px;
+        margin-left: -18px;
+        border-radius: 2px;
+        background: rgba(170, 204, 255, 0.35);
+    }
+    .controls-header::after { display: none; }
+    #controls h2 { font-size: 14px; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .renderer-badge { order: 0; }
+    #controls .panel-toggle { width: auto; height: 36px; padding: 0 12px; }
+    .panel-toggle-text { display: inline; }
+    .panel-toggle-icon { transform: translateY(2px) rotate(-45deg) scale(-1, -1); } /* chevron down: close the sheet */
+    #controls.collapsed .panel-toggle-icon { transform: translateY(-1px) rotate(135deg) scale(-1, -1); } /* chevron up: open */
+    /* Thirteen tabs: one scrollable row, never a page-wide horizontal scroll. */
+    .tab-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+    .tab-bar::-webkit-scrollbar { display: none; }
+    #controls .tab-bar .tab-btn { flex: 0 0 auto; width: auto; padding: 6px 12px; }
+    #mode-selector { overflow-x: auto; }
+    /* Comfortable touch targets. */
+    #controls button, #controls select { min-height: 36px; }
+    #controls input[type="range"] { height: 28px; }
+}
+
+/* ---- Director HUD (hidden until Director Mode is switched on) ------------ */
+#director-tools {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    min-width: 150px;
+    z-index: 200;
+    background: rgba(0, 0, 0, 0.8);
+    border: 1px solid #0055aa;
+    padding: 10px;
+    border-radius: var(--radius-md);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: #00aaff;
+}
+#director-tools[hidden] { display: none; }
+#director-tools .director-title { display: flex; justify-content: space-between; align-items: center; font-weight: bold; margin-bottom: 5px; color: #fff; }
+#director-tools .director-close { width: 22px; height: 22px; padding: 0; margin: 0 0 0 8px; border: none; background: transparent; color: #8899aa; font-size: 16px; line-height: 1; cursor: pointer; }
+#director-tools .director-copy { margin-top: 8px; width: 100%; background: #004488; border: 1px solid #0066cc; color: #fff; cursor: pointer; }
+@media (max-width: 767px) {
+    /* The help button owns the phone's top-right corner. */
+    #director-tools { top: 12px; right: auto; left: 12px; }
+}
+
+/* ---- Status stack: loading card + toasts --------------------------------
+   Bottom-centre of the canvas area (right of the panel column), clear of the
+   help button; above the collapsed sheet on phones. Never takes clicks except
+   on a toast's close button. */
+#nw-status-stack {
+    position: fixed;
+    bottom: 20px;
+    left: calc(var(--panel-offset) + (100vw - var(--panel-offset)) / 2);
+    transform: translateX(-50%);
+    width: min(420px, calc(100vw - var(--panel-offset) - 140px));
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 600;
+    pointer-events: none;
+}
+@media (max-width: 767px) {
+    #nw-status-stack {
+        bottom: calc(var(--sheet-header-height) + 12px + env(safe-area-inset-bottom));
+        width: calc(100vw - 24px);
+    }
+    body:not(.controls-collapsed) #nw-status-stack { bottom: calc(70dvh + 12px); }
+}
+#loading-overlay {
+    display: none;
+    padding: 10px 14px;
+    background: var(--panel-bg);
+    border: 1px solid var(--color-border-soft);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    backdrop-filter: blur(var(--blur-panel));
+    -webkit-backdrop-filter: blur(var(--blur-panel));
+    pointer-events: none;
+}
+#loading-overlay.visible { display: block; }
+/* Before the renderer is up: centred on the (still black) page. */
+#loading-overlay.boot {
+    position: fixed;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(360px, calc(100vw - 32px));
+    box-sizing: border-box;
+    z-index: 600;
+}
+.loading-row + .loading-row { margin-top: 8px; }
+.loading-head { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; margin-bottom: 5px; }
+.loading-label { color: var(--color-text-accent); font-weight: 600; }
+.loading-detail { color: var(--color-text-secondary); font-family: var(--font-mono); font-size: 11px; white-space: nowrap; }
+.loading-bar { position: relative; height: 3px; border-radius: 2px; overflow: hidden; background: rgba(100, 150, 200, 0.15); }
+.loading-bar > span { display: block; height: 100%; width: 0; background: var(--color-cyan); transition: width 0.2s ease; }
+.loading-bar.indeterminate > span { position: absolute; width: 35%; animation: loading-slide 1.2s ease-in-out infinite; }
+@keyframes loading-slide { from { left: -35%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) {
+    .loading-bar.indeterminate > span { animation: none; width: 100%; opacity: 0.5; }
+}
+
+.nw-toast {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    background: rgba(8, 14, 24, 0.95);
+    border: 1px solid var(--color-border-soft);
+    border-left: 3px solid var(--color-cyan);
+    border-radius: var(--radius-md);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    color: #dde8f4;
+    font-size: 12px;
+    line-height: 1.45;
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity 0.25s ease, transform 0.25s ease;
+    pointer-events: auto;
+}
+.nw-toast.show { opacity: 1; transform: translateY(0); }
+.nw-toast[data-kind="warn"] { border-left-color: var(--color-warn); }
+.nw-toast[data-kind="error"] { border-left-color: var(--color-error); }
+.nw-toast[data-kind="ok"] { border-left-color: var(--color-ok); }
+.nw-toast-body { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.nw-toast-title { font-weight: 700; margin-bottom: 2px; color: #fff; }
+.nw-toast-close {
+    flex: 0 0 auto;
+    width: 24px; height: 24px;
+    margin: -2px -4px 0 0; padding: 0;
+    background: transparent; border: none;
+    color: #8899aa; font-size: 18px; line-height: 1;
+    cursor: pointer;
+}
+.nw-toast-close:hover { color: #fff; background: transparent; }
 
 #session-playback-overlay {
     position: fixed;
     right: 18px;
     top: 18px;
-    width: 320px;
+    width: min(320px, calc(100vw - 36px));
     pointer-events: none;
     z-index: 240;
     padding: 8px;
@@ -239,7 +508,7 @@
     bottom: 66px;
     right: 20px;
     width: 320px;
-    max-height: 400px;
+    max-height: min(400px, calc(100vh - 100px));
     overflow-y: auto;
     background: var(--panel-bg);
     border: 1px solid var(--color-border-soft);
@@ -258,6 +527,20 @@
     opacity: 1;
     transform: translateY(0);
     pointer-events: auto;
+}
+@media (max-width: 1279px) {
+    /* Never over the panel column. */
+    .legend-panel { width: min(320px, calc(100vw - var(--panel-offset) - 40px)); }
+}
+@media (max-width: 767px) {
+    /* The bottom edge belongs to the sheet: help lives in the top-right corner. */
+    .fab-help { top: 12px; bottom: auto; right: 12px; width: 40px; height: 40px; }
+    .legend-panel {
+        top: 62px; bottom: auto; right: 8px; left: 8px;
+        width: auto;
+        max-height: calc(100dvh - 62px - var(--sheet-header-height) - 20px);
+        transform: translateY(-10px);
+    }
 }
 .legend-panel h3 {
     margin: 0 0 10px 0;

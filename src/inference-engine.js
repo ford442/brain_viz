@@ -18,6 +18,38 @@ const hardwareConcurrencyCount = navigator.hardwareConcurrency || 1;
 const preferredThreadCount = Math.max(1, Math.min(hardwareConcurrencyCount, MAX_WORKER_THREADS));
 ort.env.wasm.numThreads = globalThis.crossOriginIsolated ? preferredThreadCount : 1;
 
+/**
+ * GET `url` into a Uint8Array, reporting progress. Falls back to a plain
+ * arrayBuffer() when the body cannot be streamed.
+ * @param {string} url
+ * @param {(loaded: number, total: number) => void} onProgress
+ */
+async function fetchWithProgress(url, onProgress) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
+    const total = Number(response.headers.get('content-length')) || 0;
+    if (!response.body?.getReader) {
+        const buf = new Uint8Array(await response.arrayBuffer());
+        onProgress(buf.byteLength, total || buf.byteLength);
+        return buf;
+    }
+    const reader = response.body.getReader();
+    const chunks = [];
+    let loaded = 0;
+    onProgress(0, total);
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        loaded += value.byteLength;
+        onProgress(loaded, total);
+    }
+    const out = new Uint8Array(loaded);
+    let offset = 0;
+    for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.byteLength; }
+    return out;
+}
+
 export class InferenceEngine {
     constructor() {
         this.session = null;
@@ -38,22 +70,31 @@ export class InferenceEngine {
         this.status = 'idle';
     }
 
-    async initialize(modelPath = DEFAULT_MODEL_PATH) {
+    /**
+     * @param {string} [modelPath]
+     * @param {{ onProgress?: (p: { phase: 'model'|'runtime', loaded: number, total: number }) => void }} [opts]
+     *   `model`: bytes of the .onnx fetched so far; `runtime`: the model is in
+     *   memory and ONNX Runtime is fetching/compiling its WASM (no byte count).
+     */
+    async initialize(modelPath = DEFAULT_MODEL_PATH, opts = {}) {
         if (this.initializingPromise) {
             return this.initializingPromise;
         }
 
-        this.initializingPromise = this.createSession(modelPath).finally(() => {
+        this.initializingPromise = this.createSession(modelPath, opts.onProgress).finally(() => {
             this.initializingPromise = null;
         });
 
         return this.initializingPromise;
     }
 
-    async createSession(modelPath) {
+    async createSession(modelPath, onProgress) {
         try {
             const resolvedModelPath = new URL(modelPath, window.location.href).toString();
-            this.session = await ort.InferenceSession.create(resolvedModelPath, {
+            // Fetch the model ourselves (not by URL inside ORT) so the loading card can show bytes.
+            const modelBytes = await fetchWithProgress(resolvedModelPath, (loaded, total) => onProgress?.({ phase: 'model', loaded, total }));
+            onProgress?.({ phase: 'runtime', loaded: 0, total: 0 });
+            this.session = await ort.InferenceSession.create(modelBytes, {
                 executionProviders: ['wasm']
             });
 

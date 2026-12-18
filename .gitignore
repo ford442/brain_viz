@@ -28,3 +28,4 @@ verification/__pycache__/
 # Machine-specific absolute paths, so it is generated, not committed.
 compile_commands.json
 smoke-out/
+ui-audit-out/

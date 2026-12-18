@@ -15,6 +15,7 @@ import { renderSessionTab } from './tab-session.js';
 import { renderLiveTab } from './tab-live.js';
 import { renderExchangeTab } from './tab-exchange.js';
 import { renderPersonalityTab } from './tab-personality.js';
+import { BUILD_INFO } from '../../build-info.js';
 
 const TABS = [
     { id: 'tab-activity', label: 'Activity', render: renderActivityTab },
@@ -34,16 +35,36 @@ const TABS = [
 
 function renderTabBar() {
     const buttons = TABS.map(({ id, label }, i) =>
-        `<button class="tab-btn${i === 0 ? ' active' : ''}" data-tab="${id}">${label}</button>`
+        `<button type="button" class="tab-btn${i === 0 ? ' active' : ''}" data-tab="${id}" role="tab" aria-controls="${id}">${label}</button>`
     ).join('\n            ');
-    return `<div class="tab-bar">
+    return `<div class="tab-bar" role="tablist" aria-label="Control panels">
             ${buttons}
+        </div>`;
+}
+
+/** Escape text for the template literal markup below (the build label is ours, but keep it honest). */
+function escapeHtml(text) {
+    return String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
+/**
+ * The panel header: title, the build's version (#440's unified BUILD_INFO, never
+ * a hand-typed number), the active renderer badge, and the collapse toggle that
+ * turns the panel into a bottom sheet handle on phones (src/ui/panel-layout.js).
+ */
+function renderHeader() {
+    const version = escapeHtml(`v${BUILD_INFO.version}`);
+    const label = escapeHtml(BUILD_INFO.label);
+    return `<div class="controls-header">
+            <h2 id="controls-title"><span class="controls-title-text">Neuro-Weaver</span> <span class="controls-version" title="Build ${label}">${version}</span> <span id="routine-status-dot" class="routine-dot"></span></h2>
+            <span id="renderer-badge" class="renderer-badge" hidden></span>
+            <button type="button" id="controls-toggle" class="panel-toggle" aria-controls="controls" aria-expanded="true" aria-label="Hide controls" title="Hide controls"><span class="panel-toggle-icon" aria-hidden="true"></span><span class="panel-toggle-text">Controls</span></button>
         </div>`;
 }
 
 function renderControlsShell() {
     const panes = TABS.map((tab) => tab.render()).join('\n\n            ');
-    return `<h2>NEURO-WEAVER V2.6 <span id="routine-status-dot" class="routine-dot"></span></h2>
+    return `${renderHeader()}
 
         ${renderModeSelector()}
 

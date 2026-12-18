@@ -1,6 +1,7 @@
 // @ts-nocheck — checkJs backlog; see the comment in jsconfig.json before removing.
 // audio-reactor.js
 // Handles Web Audio API integration for reactive brain visualization
+import { showToast, describeMediaError } from './ui/toast.js';
 export class AudioReactor {
     constructor() {
         this.audioContext = null;
@@ -57,9 +58,11 @@ export class AudioReactor {
             this.isActive = true;
             console.log("[AudioReactor] Started listening to microphone.");
         } catch (error) {
-            console.error("[AudioReactor] Failed to start audio:", error);
-            alert("Microphone access denied or not supported.");
+            console.warn("[AudioReactor] Failed to start audio:", error);
+            showToast({ kind: 'error', reason: 'microphone', title: 'Audio reactivity is off', message: describeMediaError(error, 'microphone') });
             this.isActive = false;
+            try { this.audioContext?.close(); } catch { /* already closed */ }
+            this.audioContext = null;
         }
     }
 

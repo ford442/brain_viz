@@ -33,7 +33,7 @@ export const GL_RESOURCE_KEYS = Object.freeze({
     geometry: Object.freeze({
         vaos: Object.freeze(['meshVao', 'partnerMeshVao', 'wireVao', 'fiberVao', 'somaVao']),
         buffers: Object.freeze([
-            'position', 'color', 'partnerPosition', 'partnerColor', 'index', 'wireIndex',
+            'position', 'color', 'partnerPosition', 'partnerColor', 'normal', 'index', 'wireIndex',
             'fiberPosition', 'fiberColor', 'somaPosition', 'somaColorSize',
         ]),
     }),

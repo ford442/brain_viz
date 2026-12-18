@@ -1,5 +1,6 @@
 // @ts-nocheck — checkJs backlog; see the comment in jsconfig.json before removing.
 import { exportEditedRoutine } from './ui-nwroutine-gallery.js';
+import { showToast } from './ui/toast.js';
 
 export class TimelineEditor {
     constructor(player) {
@@ -337,7 +338,7 @@ export class TimelineEditor {
                     Object.assign(evt, parsed);
                     this.renderTimeline(); // in case duration changed
                 } catch (err) {
-                    alert('Invalid JSON params');
+                    showToast({ kind: 'error', reason: 'timeline-params', message: 'Those event parameters are not valid JSON, so they were not applied. Check for a missing quote or comma.' });
                 }
             };
 

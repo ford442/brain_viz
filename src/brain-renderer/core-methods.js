@@ -1,6 +1,7 @@
 // @ts-check
 import { createGPUContext, configureCanvas, destroyGPUResources, GPUTimer } from './gpu-context.js';
 import { pendingCapabilities } from '../renderer-capabilities.js';
+import { attachOrbitInput } from '../camera-orbit-input.js';
 
 export function applyCoreMethods(Target) {
     /**
@@ -13,23 +14,8 @@ export function applyCoreMethods(Target) {
         if (this._inputAbort) this._inputAbort.abort();
         this._inputAbort = new AbortController();
         const { signal } = this._inputAbort;
-        let isDragging = false;
-        let lastX = 0;
-        let lastY = 0;
-        this.canvas.addEventListener('mousedown', (e) => { isDragging = true; lastX = e.clientX; lastY = e.clientY; }, { signal });
-        this.canvas.addEventListener('mousemove', (e) => {
-    if (isDragging) {
-        this.targetRotation.y += (e.clientX - lastX) * 0.01;
-        this.targetRotation.x += (e.clientY - lastY) * 0.01;
-        this.targetRotation.x = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, this.targetRotation.x));
-        lastX = e.clientX; lastY = e.clientY;
-    }
-        }, { signal });
-        this.canvas.addEventListener('mouseup', () => { isDragging = false; }, { signal });
-        this.canvas.addEventListener('wheel', (e) => {
-    e.preventDefault();
-    this.targetZoom = Math.max(2, Math.min(10, this.targetZoom + e.deltaY * 0.01));
-        }, { signal, passive: false });
+        // Drag / wheel / pinch: shared with the WebGL backend (src/camera-orbit-input.js).
+        attachOrbitInput(this, this.canvas, signal);
     };
 
     /**

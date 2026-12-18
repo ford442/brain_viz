@@ -35,6 +35,7 @@
     "knip": "knip --include files --no-progress",
     "check:bundle": "node scripts/check-bundle-size.mjs",
     "smoke:prod": "node scripts/smoke-prod.mjs",
+    "ui:audit": "node scripts/ui-audit.mjs",
     "verify:webgpu-routine": "node verification/verify_routine_webgpu.mjs",
     "verify:webgpu-styles": "node verification/verify_styles_webgpu.mjs",
     "verify:isolation": "node verification/verify_isolation.mjs",

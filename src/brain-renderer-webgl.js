@@ -18,6 +18,7 @@ import { applyContextMethods, releaseGLResources, webglContextAttributes } from 
 import { pendingCapabilities } from './renderer-capabilities.js';
 import { DEFAULT_VOXEL_DIM, voxelCountFor } from './voxel-dim.js';
 import { BRIDGE_MAX_VERTICES } from './multi-brain-layout.js';
+import { attachOrbitInput } from './camera-orbit-input.js';
 
 /**
  * WebGL2 fallback/debug renderer. Implements the shared `BrainRendererFacade`
@@ -50,6 +51,8 @@ export class BrainRendererWebGL {
         this._contextAbort = null;
 
         this.rotation = { x: 0, y: 0 };
+        /** Last model (rotation) matrix, for the lit mesh shader. @type {Float32Array|null} */
+        this.modelMatrix = null;
         this.targetRotation = { x: 0.3, y: 0 };
         this.zoom = 3.5;
         this.targetZoom = 3.5;
@@ -106,7 +109,9 @@ export class BrainRendererWebGL {
         this.paintModeActive = false;
         this.debugOptions = {
             wireframe: false,
-            tensorField: true,
+            // Off by default so Organic matches the WebGPU look; the Activity tab's
+            // "tensor field" debug checkbox (webgl-debug-tensor) turns it on.
+            tensorField: false,
             isolate: 'all'
         };
 
@@ -181,28 +186,8 @@ export class BrainRendererWebGL {
         if (this._inputAbort) this._inputAbort.abort();
         this._inputAbort = new AbortController();
         const { signal } = this._inputAbort;
-        let isDragging = false;
-        let lastX = 0;
-        let lastY = 0;
-        this.canvas.addEventListener('mousedown', (e) => {
-            if (this.paintModeActive) return;
-            isDragging = true; lastX = e.clientX; lastY = e.clientY;
-        }, { signal });
-        this.canvas.addEventListener('mousemove', (e) => {
-            if (this.paintModeActive) return;
-            if (isDragging) {
-                this.targetRotation.y += (e.clientX - lastX) * 0.01;
-                this.targetRotation.x += (e.clientY - lastY) * 0.01;
-                this.targetRotation.x = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, this.targetRotation.x));
-                lastX = e.clientX;
-                lastY = e.clientY;
-            }
-        }, { signal });
-        this.canvas.addEventListener('mouseup', () => { isDragging = false; }, { signal });
-        this.canvas.addEventListener('wheel', (e) => {
-            e.preventDefault();
-            this.targetZoom = Math.max(2, Math.min(10, this.targetZoom + e.deltaY * 0.01));
-        }, { signal, passive: false });
+        // Drag / wheel / pinch, and the Paint Energy guard: src/camera-orbit-input.js.
+        attachOrbitInput(this, this.canvas, signal);
     }
 
     /**
