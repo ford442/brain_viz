@@ -51,6 +51,7 @@ def verify() -> None:
             page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
 
             page.goto(APP_URL, wait_until="domcontentloaded")
+            page.wait_for_function("() => document.documentElement.dataset.nwFeatures === 'ready'", timeout=60000)
             page.wait_for_selector("#canvas", state="attached", timeout=10000)
             page.wait_for_timeout(2000)
 

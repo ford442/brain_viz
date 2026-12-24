@@ -34,6 +34,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchBrowser } from './lib/chromium.mjs';
+import { ON_DEMAND } from './lib/on-demand.mjs';
 import { serveDist } from './lib/serve-dist.mjs';
 import { analyzeFrame, changedFraction, decodePng, MIN_CHANGED_FRACTION } from './lib/pixels.mjs';
 
@@ -247,7 +248,7 @@ class Leg {
 
     summary() {
         const failed = this.steps.filter((s) => !s.ok);
-        return { name: this.name, ok: failed.length === 0, steps: this.steps, events: this.events, warnings: this.warnings, network: this.network };
+        return { name: this.name, ok: failed.length === 0, steps: this.steps, events: this.events, warnings: this.warnings, firstLoad: /** @type {any} */ (this).firstLoad ?? null, network: this.network };
     }
 }
 
@@ -257,6 +258,8 @@ class Leg {
 /** @param {string} base @param {string} leg */
 function legUrl(base, leg) {
     const u = new URL(base);
+    // A software adapter never meets a real-time budget; keep the resolution the test picked.
+    u.searchParams.set('autoResolution', '0');
     if (leg === 'webgl') u.searchParams.set('renderer', 'webgl');
     else if (leg === 'webgpu') u.searchParams.set('renderer', 'webgpu');
     return u.toString();
@@ -287,6 +290,21 @@ async function loadApp(leg, url, { expectBackend, expectSha }) {
         return `${state.backend}, crossOriginIsolated`;
     });
     if (!loaded) return false;
+
+    // Everything the app fetches without being asked has arrived once the feature chunks have. The
+    // 25 MB AI path must not be among it (docs/performance.md); check:bundle budgets the rest.
+    await leg.step('first-load-network', async () => {
+        await leg.page.waitForFunction(() => document.documentElement.dataset.nwFeatures, null, { timeout: 60_000 });
+        const features = await leg.page.evaluate(() => document.documentElement.dataset.nwFeatures);
+        if (features !== 'ready') throw new Error(`feature chunks did not all load: ${features}`);
+        const files = await leg.page.evaluate(() => /** @type {PerformanceResourceTiming[]} */ (performance.getEntriesByType('resource'))
+            .filter((e) => new URL(e.name).origin === location.origin)
+            .map((e) => ({ path: new URL(e.name).pathname, bytes: e.encodedBodySize })));
+        const early = files.filter((f) => ON_DEMAND.test(f.path));
+        if (early.length) throw new Error(`fetched on first load but should wait for its feature: ${early.map((f) => f.path).join(', ')}`);
+        /** @type {any} */ (leg).firstLoad = files;
+        return `${files.length} same-origin files, ${(files.reduce((n, f) => n + f.bytes, 0) / 1000).toFixed(0)} kB as sent by this host; no ONNX Runtime, no model`;
+    });
 
     await leg.step('error-card-hidden', async () => {
         const visible = await leg.page.evaluate(() => getComputedStyle(document.getElementById('error')).display !== 'none');
@@ -333,6 +351,7 @@ async function freshStart(leg, url) {
     await leg.step('fresh-start', async () => {
         await leg.page.goto(url, { waitUntil: 'load', timeout: 120_000 });
         await leg.page.waitForFunction(() => window.__routineDebug?.renderer?.isRunning === true, null, { timeout: 180_000, polling: 250 });
+        await leg.page.waitForFunction(() => document.documentElement.dataset.nwFeatures === 'ready', null, { timeout: 60_000 });
         await leg.framesAdvance(3);
         leg.lastFrame = null;
     });
@@ -411,10 +430,17 @@ async function flowStimulus(leg) {
         await page.click('#stim-reset');
         await leg.framesAdvance(5);
         await leg.assertDrawn({ label: 'before-pulse' });
+        // Frontal only: it faces the camera. The renderer holds one stimulus at a time, so a second
+        // click on Occipital (the far side) before the next frame would replace this pulse. Pulse
+        // until the capture is taken: that can outlast a single pulse on a software adapter.
         await page.click('#stim-frontal');
-        await page.click('#stim-occipital');
-        await leg.framesAdvance(8);
-        return leg.assertDrawn({ mustChange: true, label: 'after-pulse' });
+        const pulsing = await page.evaluate(() => window.setInterval(() => document.getElementById('stim-frontal')?.click(), 200));
+        await leg.framesAdvance(4);
+        try {
+            return await leg.assertDrawn({ mustChange: true, label: 'after-pulse' });
+        } finally {
+            await page.evaluate((id) => window.clearInterval(id), pulsing);
+        }
     });
 }
 

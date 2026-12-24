@@ -102,6 +102,12 @@ always taken `dim` as a parameter. It resamples the field and the region
 atlas, resizes the three arrays, rebuilds the geometry, and releases/rebuilds
 the `dim³` debug point grid.
 
+**Automatic step-down.** When frames stay over budget for eight seconds at 48³ or
+64³, `src/resolution-governor.js` steps the field down one level, carries the live
+field over and says so in a toast. It never steps up, and a resolution picked again
+after that is kept. `?autoResolution=0` or the checkbox under the selector turns it
+off. See [`performance.md`](performance.md) § When it cannot keep up.
+
 ## 4. How the dimension reaches the shaders
 
 `const VOXEL_DIM: u32 = 32u` is gone from `src/shaders/render-shared.js`. The

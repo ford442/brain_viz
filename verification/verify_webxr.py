@@ -108,6 +108,7 @@ def verify() -> None:
             page.on("pageerror", lambda exc: errors.append(str(exc)))
             page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
             page.goto(APP_URL, wait_until="domcontentloaded")
+            page.wait_for_function("() => document.documentElement.dataset.nwFeatures === 'ready'", timeout=60000)
             page.wait_for_function("() => window.__xrDebug?.getState().support.vr === true", timeout=10000)
             assert page.locator("#tab-xr.active").count() == 1
             page.click("#btn-xr-enter-vr")

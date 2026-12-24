@@ -109,6 +109,8 @@ All of these appear in the Routine tab's Neuro-Script gallery
 
 The SynaptiX tab accepts `.bin`, `.npy`, and `.csv` tensors, ONNX inference, callbacks through `window.setPartnerFrame(Float32Array)`, and WebSocket frames. The normalized WebSocket contract is one binary, little-endian Float32 frame containing exactly `32 × 32 × 32` values (131072 bytes). Invalid frames are ignored. A disconnect leaves the last valid partner frame visible and does not reconnect automatically.
 
+The **Live Source** switch runs the built-in SqueezeNet: turning it on for the first time downloads ONNX Runtime and the model (17 MB raw, about 8 MB gzipped), and synthetic activations stand in until they arrive or if they cannot. A page that defines `window.setSynaptiXLiveSource(engine)` before that supplies its own source instead.
+
 This binary feed is the extension point for BCI + BCI: the existing BCI session owns avatar A, while an external bridge projects the second device into normalized partner frames. Remote rooms and relay-server behavior remain separate follow-up work ([`ROADMAP.md`](ROADMAP.md) → *Open Items*).
 
 ## Recording Your Own Activations

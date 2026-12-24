@@ -1,0 +1,48 @@
+# Response headers for the brain_viz deployment on Apache 2.4: caching,
+# cross-origin isolation, module MIME types and compression. The policy is in
+# docs/performance.md § Caching; the nginx versions are nginx-cache.conf and
+# nginx-isolation.conf.
+#
+# Install it as `.htaccess` in the folder that serves the app (…/brain-viz/), or
+# paste it into that folder's <Directory> block. It is not part of dist/ and
+# deploy.py does not upload it: on a host that does not allow these directives
+# in .htaccess (AllowOverride FileInfo Indexes) the whole folder would answer
+# 500, so put it there once, by hand, and look at the page.
+#
+# Then check the deployed site:
+#
+#     npm run verify:cache -- https://test.1ink.us/brain-viz/
+
+# A server-wide mod_expires rule would otherwise add its own max-age (the host
+# sent max-age=172800 for every file, version.json included).
+<IfModule mod_expires.c>
+    ExpiresActive Off
+</IfModule>
+
+<IfModule mod_headers.c>
+    # Stored but revalidated on every use, unless the name carries a content hash.
+    Header always unset Cache-Control
+    Header set Cache-Control "no-cache"
+    Header set Cache-Control "public, max-age=31536000, immutable" "expr=%{REQUEST_URI} =~ m#/assets/[^/]+-[A-Za-z0-9_-]{8}\.[a-z0-9]+$#"
+
+    # crossOriginIsolated: on every response, worker scripts included.
+    Header always set Cross-Origin-Opener-Policy "same-origin"
+    Header always set Cross-Origin-Embedder-Policy "require-corp"
+</IfModule>
+
+<IfModule mod_mime.c>
+    AddType application/javascript .js .mjs
+    AddType application/wasm .wasm
+    AddCharset utf-8 .html .js .mjs .css .json
+</IfModule>
+
+# Brotli where the server has it, gzip otherwise. ONNX Runtime's .wasm shrinks
+# to about a quarter; the model (.onnx) is dense float data and is left alone.
+<IfModule mod_filter.c>
+    <IfModule mod_brotli.c>
+        AddOutputFilterByType BROTLI_COMPRESS text/html text/css application/javascript application/json application/wasm image/svg+xml
+    </IfModule>
+    <IfModule mod_deflate.c>
+        AddOutputFilterByType DEFLATE text/html text/css application/javascript application/json application/wasm image/svg+xml
+    </IfModule>
+</IfModule>
