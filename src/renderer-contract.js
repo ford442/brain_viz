@@ -135,6 +135,7 @@
  * @property {GPUDevice|null} [device] - WebGPU only; null after dispose().
  * @property {boolean} [isContextLost] - True while the GPU context is gone. WebGPU: once the device was lost, until reinitialize(). WebGL2: between 'webglcontextlost' and the automatic rebuild on 'webglcontextrestored'.
  * @property {boolean} [isDestroyed] - Set once destroy() has run.
+ * @property {((error: unknown) => void)|null} [onRenderFailed] - App hook, both backends: the render loop threw on every frame and was stopped (src/frame-guard.js), or a WebGL context restore failed. main-gpu-recovery.js shows the error card.
  * @property {number} [framesRendered] - Frames submitted/drawn since construction. render-watchdog.js reads it: a backend whose init succeeded but whose count never advances is shown the error card instead of a blank canvas.
  * @property {Object|null} [xrSession] - WebGL2 only (WebXR).
  * @property {boolean} [xrPresenting] - WebGL2 only (WebXR).

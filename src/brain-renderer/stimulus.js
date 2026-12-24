@@ -178,7 +178,7 @@ export function applyStimulusMethods(Target) {
         // Instantly clear the volumetric tensor data
         const emptyData = new Float32Array(this.voxelCount);
         this._lastHumanTensor.fill(0);
-        this.device.queue.writeBuffer(this.tensorBuffer, 0, emptyData);
+        if (this.device && !this.isContextLost) this.device.queue.writeBuffer(this.tensorBuffer, 0, emptyData);
         // Also reset WASM engine buffer so both paths stay in sync
         if (this.wasmEngine.available) this.wasmEngine.reset();
     };

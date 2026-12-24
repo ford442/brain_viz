@@ -1,11 +1,34 @@
 {
-  "total": 1197472,
+  "limits": {
+    "entryBytes": 400000,
+    "firstLoadGzipBytes": 260000
+  },
+  "total": 964315,
   "chunks": {
-    "index.js": 727254,
-    "inference-engine.js": 407327,
-    "timeline-editor.js": 7730,
-    "ui-personality-panel.js": 28227,
-    "ui-timeline-editor.js": 7250,
-    "wasm-engine-worker.js": 19684
+    "atlas-state.js": 3888,
+    "brain-renderer.js": 219339,
+    "brain-renderer-webgl.js": 40819,
+    "clipmap-controller.js": 44572,
+    "index.js": 365420,
+    "index.css": 24866,
+    "main-live-input-integration.js": 15735,
+    "main-reactivity-integration.js": 9196,
+    "main-sonification-integration.js": 8182,
+    "main-training-integration.js": 3247,
+    "onnx-runtime.js": 73109,
+    "ort-wasm-simd-threaded.wasm": 12361745,
+    "ort-wasm-simd-threaded.mjs": 24274,
+    "renderer-params.js": 1274,
+    "squeezenet1.1.onnx": 4956208,
+    "timeline-editor.js": 7970,
+    "training-engine.js": 5964,
+    "ui-bci-panel.js": 28970,
+    "ui-exchange-panel.js": 1788,
+    "ui-nwroutine-gallery.js": 20197,
+    "ui-personality-panel.js": 28545,
+    "ui-session-panel.js": 25552,
+    "ui-timeline-editor.js": 7486,
+    "ui-xr-panel.js": 8011,
+    "wasm-engine-worker.js": 20777
   }
 }

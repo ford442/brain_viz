@@ -10,6 +10,14 @@ import { resampleField } from './voxel-dim.js';
 import { METRICS as TRAINING_METRICS } from './training-engine.js';
 import { LiveMidiSource } from './live-midi-source.js';
 import { LiveHrSource } from './live-hr-source.js';
+import { setupLiveInputPanel } from './ui-live-input-panel.js';
+
+/** The bus and its Live tab, as src/main-features.js loads them. */
+export function setupLiveInput(...args) {
+    const bus = setupLiveInputIntegration(...args);
+    setupLiveInputPanel(bus);
+    return bus;
+}
 
 /**
  * @param {import('./brain-renderer.js').BrainRenderer} renderer

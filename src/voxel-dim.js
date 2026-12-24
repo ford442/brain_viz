@@ -206,3 +206,17 @@ export function resampleField(field, sourceDim, targetDim) {
     }
     return out;
 }
+
+/**
+ * A field made at one supported resolution, as the grid now needs it: loaded
+ * frames keep playing after `setVoxelDim()` instead of being refused for their
+ * size. Returns the field itself when it already fits, or fits no known grid.
+ *
+ * @param {Float32Array} field
+ * @param {number} targetDim
+ * @returns {Float32Array}
+ */
+export function fitField(field, targetDim) {
+    const sourceDim = inferVoxelDim(field, targetDim);
+    return field.length === voxelCountFor(sourceDim) ? resampleField(field, sourceDim, targetDim) : field;
+}

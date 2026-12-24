@@ -47,8 +47,16 @@ export class BrainRenderer {
         this.gpuFeatures = new Set();
         this.isContextLost = false;
         // Optional app-level hook invoked by handleDeviceLost() after the
-        // renderer has released its GPU objects (see main-routine-engine.js).
+        // renderer has released its GPU objects (see main-gpu-recovery.js).
         this.onDeviceLost = null;
+        /** @type {((error: unknown) => void)|null} Called when the render loop gave up (src/frame-guard.js). */
+        this.onRenderFailed = null;
+        /** @type {import('./frame-guard.js').FrameGuard|undefined} */
+        this._frameGuard = undefined;
+        /** Frames submitted to `device` that it has not finished (render-loop.js). @type {{ device: GPUDevice|null, frames: number }} */
+        this._inFlight = { device: null, frames: 0 };
+        /** @type {number|null} Pending requestAnimationFrame of the render loop. */
+        this.frameHandle = null;
         this.lastGPUError = null;
         // [Capabilities] What this device can run (src/renderer-capabilities.js).
         // Conservative until initialize() negotiates the device; frozen, and

@@ -247,7 +247,7 @@ export function validatePackage(pkg, options = {}) {
   }
 
   if (pkg.format !== NWROUTINE_FORMAT) {
-    errors.push(`package.format must be "${NWROUTINE_FORMAT}", got ${JSON.stringify(pkg.format)}`);
+    errors.push(`package.format must be "${NWROUTINE_FORMAT}", got ${JSON.stringify(pkg.format) ?? "nothing"}`);
   }
   if (typeof pkg.formatVersion !== 'string' || !SEMVER_PATTERN.test(pkg.formatVersion)) {
     errors.push('package.formatVersion must be a semver string like "1.0.0" or "1.0"');

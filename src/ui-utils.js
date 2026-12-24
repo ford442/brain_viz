@@ -346,42 +346,36 @@ export function initRangeTooltips(container) {
     });
     document.body.appendChild(tooltip);
 
-    const ranges = container.querySelectorAll('input[type="range"]');
-    ranges.forEach(range => {
-        const show = () => {
-            tooltip.textContent = range.value;
-            tooltip.style.display = 'block';
-            tooltip.style.opacity = '1';
-            positionTooltip(range);
-        };
-        const hide = () => {
-            tooltip.style.opacity = '0';
-            setTimeout(() => {
-                if (tooltip.style.opacity === '0') tooltip.style.display = 'none';
-            }, 150);
-        };
-        const positionTooltip = (r) => {
-            const rect = r.getBoundingClientRect();
-            const min = parseFloat(r.min || 0);
-            const max = parseFloat(r.max || 100);
-            const val = parseFloat(r.value || 0);
-            const percent = max === min ? 0 : (val - min) / (max - min);
-            const thumbWidth = 14;
-            const thumbCenter = percent * (rect.width - thumbWidth) + thumbWidth / 2;
-            const tooltipRect = tooltip.getBoundingClientRect();
-            const top = rect.top + window.scrollY - tooltipRect.height - 6;
-            const left = rect.left + window.scrollX + thumbCenter - (tooltipRect.width / 2);
-            tooltip.style.top = `${top}px`;
-            tooltip.style.left = `${left}px`;
-        };
-
-        range.addEventListener('input', () => {
-            show();
-            positionTooltip(range);
-        });
-        range.addEventListener('mouseenter', show);
-        range.addEventListener('mouseleave', hide);
-        range.addEventListener('focus', show);
-        range.addEventListener('blur', hide);
-    });
+    const positionTooltip = (r) => {
+        const rect = r.getBoundingClientRect();
+        const min = parseFloat(r.min || 0);
+        const max = parseFloat(r.max || 100);
+        const val = parseFloat(r.value || 0);
+        const percent = max === min ? 0 : (val - min) / (max - min);
+        const thumbWidth = 14;
+        const thumbCenter = percent * (rect.width - thumbWidth) + thumbWidth / 2;
+        const tooltipRect = tooltip.getBoundingClientRect();
+        const top = rect.top + window.scrollY - tooltipRect.height - 6;
+        const left = rect.left + window.scrollX + thumbCenter - (tooltipRect.width / 2);
+        tooltip.style.top = `${top}px`;
+        tooltip.style.left = `${left}px`;
+    };
+    const show = (range) => {
+        tooltip.textContent = range.value;
+        tooltip.style.display = 'block';
+        tooltip.style.opacity = '1';
+        positionTooltip(range);
+    };
+    const hide = () => {
+        tooltip.style.opacity = '0';
+        setTimeout(() => {
+            if (tooltip.style.opacity === '0') tooltip.style.display = 'none';
+        }, 150);
+    };
+    // Delegated, so sliders added later (src/main-features.js) are covered too.
+    const onRange = (handler) => (evt) => {
+        if (evt.target instanceof HTMLInputElement && evt.target.type === 'range') handler(evt.target);
+    };
+    for (const type of ['input', 'mouseover', 'focusin']) container.addEventListener(type, onRange(show));
+    for (const type of ['mouseout', 'focusout']) container.addEventListener(type, onRange(hide));
 }

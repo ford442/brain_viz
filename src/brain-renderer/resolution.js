@@ -77,9 +77,9 @@ export function applyResolutionMethods(Target) {
 
         const previousDim = this.voxelDim;
 
-        // Before the device exists this is just bookkeeping — initialize()
-        // will size everything from the new value.
-        if (!this.device) {
+        // Before the device exists (or while a lost one is being replaced) this
+        // is just bookkeeping — initialize() will size everything from the new value.
+        if (!this.device || this.isContextLost) {
             this.regionAtlas = regionAtlasAt(this.regionAtlas, dim);
             this.voxelDim = dim;
             this.voxelCount = voxelCountFor(dim);

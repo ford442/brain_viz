@@ -11,23 +11,23 @@
  */
 
 import { FilterUIOverlay, initUIControls, initDirectorTools, initTooltips, initRangeTooltips } from './ui-utils.js';
-import { mountControlsShell, initTabSwitching, setupLegendPanel, setupOverlays, setupRoutineTransport, setupBciPanel, setupXrPanel, setupNeuromodulatorPanel, setupSessionPanel, setupPathwayPanel, setupLiveInputPanel, setupClipmapPanel, setupGpuDiagnosticsPanel, setupExchangePanel } from './ui-panels.js';
+import { mountControlsShell, initTabSwitching, setupLegendPanel, setupOverlays, setupRoutineTransport, setupNeuromodulatorPanel, setupPathwayPanel, setupClipmapPanel, setupGpuDiagnosticsPanel } from './ui-panels.js';
 import { setupModeSelector } from './ui-mode-selector.js';
 import { collectInputsAndLabels } from './main-dom.js';
 import { setupRendererBackend } from './main-renderer-setup.js';
 import { setupRoutineEngine } from './main-routine-engine.js';
 import { setupPaintIntegration } from './main-paint-integration.js';
-import { setupSonificationIntegration } from './main-sonification-integration.js';
-import { setupReactivityIntegration } from './main-reactivity-integration.js';
 import { setupSynaptiXIntegration } from './main-synaptix-integration.js';
-import { setupTrainingIntegration } from './main-training-integration.js';
-import { setupLiveInputIntegration } from './main-live-input-integration.js';
+import { loadFeatures } from './main-features.js';
+import { InferenceEngine } from './inference-engine.js';
+import { preloadBrainRenderer } from './brain-renderer-factory.js';
+import { installErrorBoundary, watchForErrors, showStartFailedCard } from './error-boundary.js';
 import { startMainUpdateLoop } from './main-update-loop.js';
 import { announceBuild } from './build-info.js';
-import { showErrorCard, switchToWebGLAction } from './ui/error-card.js';
+import { showErrorCard } from './ui/error-card.js';
 import { setupPanelLayout, makeSectionHeadersAccessible, showRendererBadge } from './ui/panel-layout.js';
-import { beginLoading, updateLoading, endLoading, leaveBootPosition, formatMB } from './ui/loading-status.js';
-import { showToast, statusStack } from './ui/toast.js';
+import { beginLoading, endLoading, leaveBootPosition } from './ui/loading-status.js';
+import { statusStack } from './ui/toast.js';
 import { watchRenderHealth } from './render-watchdog.js';
 
 let isInitialized = false;
@@ -63,7 +63,7 @@ async function init() {
 
         // Initialize Routine Engine subsystems (RoutinePlayer, AudioReactor).
         // Safely injected without breaking existing renderer initialization flow.
-        const { player, audioReactor } = setupRoutineEngine(renderer, canvas, modeSelector, rendererInfo);
+        const { player, audioReactor } = setupRoutineEngine(renderer, modeSelector);
 
         if (player) {
             console.log('[Routine Engine] RoutinePlayer sequencer initialized successfully.');
@@ -113,12 +113,17 @@ async function init() {
             setupOverlays(player, filterOverlay, inputs, labels);
         }
         const controls = document.getElementById('controls');
-        const sonificationEngine = setupSonificationIntegration(renderer, player, audioReactor, controls);
-        const reactivityRouter = setupReactivityIntegration(renderer, player, audioReactor, controls);
+        // Panels whose code arrives after the first frame keep their place in #controls.
+        const slot = () => {
+            const el = document.createElement('div');
+            controls.appendChild(el);
+            return el;
+        };
+        const slots = { sonification: slot(), reactivity: slot() };
         const transport = setupRoutineTransport(player, controls);
-        // Ensuring RoutineTransport logic satisfies core timing UI controls
+        slots.gallery = transport.gallerySlot;
 
-        const { InferenceEngine } = await import('./inference-engine.js');
+        // Synthetic until AI dreaming is used: that is what fetches the model.
         const inferenceEngine = new InferenceEngine();
         const aiPromptRef = { value: 'visual cortex resonance prompt' };
 
@@ -126,30 +131,10 @@ async function init() {
             renderer, player, controls, inputs, labels, inferenceEngine, aiPromptRef, rendererInfo
         );
 
-        const bciSession = setupBciPanel(renderer, controls, tensorPlayer, player);
-        const sessionController = setupSessionPanel(renderer, tensorPlayer, bciSession, player, synaptixEngine);
-        setupXrPanel(renderer, player);
         setupNeuromodulatorPanel(renderer, controls);
         setupPathwayPanel(renderer, player, modeSelector);
         setupClipmapPanel(renderer);
         setupGpuDiagnosticsPanel(renderer);
-        setupExchangePanel(player);
-        // [Personality] Persona tab + an embedding hook for the_jokesters /
-        // weeks_on_fire: visualizerAPI.loadPersonality(json, 'human'|'partner').
-        // Loaded as its own chunk, like the inference engine above.
-        const { setupPersonalityPanel, recordsFromAnyJson } = await import('./ui-personality-panel.js');
-        const personalityController = setupPersonalityPanel(renderer, synaptixEngine);
-        if (window.visualizerAPI) {
-            window.visualizerAPI.personality = personalityController;
-            window.visualizerAPI.loadPersonality = (json, side = 'human') => {
-                const { records, errors } = recordsFromAnyJson(typeof json === 'string' ? JSON.parse(json) : json);
-                if (!records.length) throw new Error(errors[0] ?? '[Personality] no record');
-                return side === 'partner' ? personalityController.loadPartner(records[0]) : Boolean(personalityController.loadHuman(records[0]));
-            };
-        }
-        const trainingEngine = setupTrainingIntegration(renderer, player, audioReactor, synaptixEngine, bciSession);
-        const liveInputBus = setupLiveInputIntegration(renderer, player, audioReactor, bciSession, trainingEngine, synaptixEngine);
-        setupLiveInputPanel(liveInputBus);
 
         initUIControls(renderer, inputs, labels, paintController);
 
@@ -180,74 +165,43 @@ async function init() {
             }
         };
 
-        startMainUpdateLoop(renderer
-, player, inputs, labels, tensorPlayer, synaptixEngine,
-            inferenceEngine, audioReactor, transport, directorLabels, modeSelector, aiPromptRef, trainingEngine, sessionController, sonificationEngine, reactivityRouter, liveInputBus, personalityController);
+        const features = {};
+        startMainUpdateLoop({
+            renderer, player, inputs, labels, tensorPlayer, synaptixEngine, inferenceEngine,
+            audioReactor, transport, directorLabels, modeSelector, aiPromptRef, features,
+        });
 
-        // Draw first, then load the AI model in the background: the 5 MB model and
-        // ORT's 25 MB WASM used to hold the first frame back with nothing on screen.
         renderer.start();
         console.log('Renderer started');
         leaveBootPosition();
         // Initialised is not rendering: replace a silently blank canvas with the error card.
         watchRenderHealth(renderer);
+        watchForErrors(renderer);
 
-        if (inferenceEngine) {
-            void loadInferenceModel(inferenceEngine);
-        }
+        // The brain is on screen; now fetch everything that did not hold it up.
+        const featuresReady = loadFeatures({ renderer, player, audioReactor, synaptixEngine, tensorPlayer, slots }, features);
+        if (window.visualizerAPI) window.visualizerAPI.featuresReady = featuresReady;
+        const { failed } = await featuresReady;
+        document.documentElement.dataset.nwFeatures = failed.length ? `failed:${failed.join(',')}` : 'ready';
     } catch (error) {
         // The raw error stays in the console; the card says what to do about it.
         console.error('Failed to initialize:', error);
         endLoading('gpu');
-        const noRenderer = error?.name === 'NoRendererError';
-        showErrorCard(noRenderer ? {
+        if (error?.name !== 'NoRendererError') {
+            showStartFailedCard();
+            return;
+        }
+        showErrorCard({
             title: 'Neural Interface Offline — No Supported Renderer',
             message: 'Neuro-Weaver needs WebGPU (Chrome or Edge 113+) or WebGL2, and this browser could not start either. '
                 + 'Update the browser, or turn on hardware acceleration in its settings, then reload.',
             actions: [{ id: 'reload', label: 'Reload', onClick: () => window.location.reload() }],
             reason: 'no-renderer',
-        } : {
-            title: 'Neural Interface Failed to Start',
-            message: 'Something went wrong while starting Neuro-Weaver. Reloading usually fixes it; '
-                + 'if it keeps happening, try the WebGL2 renderer. Technical details are in the browser console.',
-            actions: [{ id: 'reload', label: 'Reload', onClick: () => window.location.reload() }, switchToWebGLAction()],
-            reason: 'init-failed',
         });
     }
 }
 
-/**
- * Load the SqueezeNet model (AI dreaming) behind the loading card, and say so
- * when it falls back to synthetic activations instead of failing silently.
- * @param {import('./inference-engine.js').InferenceEngine} inferenceEngine
- */
-async function loadInferenceModel(inferenceEngine) {
-    beginLoading('model', 'Loading AI model', { fraction: 0 });
-    const ok = await inferenceEngine.initialize(undefined, {
-        onProgress: ({ phase, loaded, total }) => {
-            if (phase === 'model') {
-                // content-length is the encoded size: under gzip `loaded` can pass it.
-                const known = total > 0 && loaded <= total;
-                updateLoading('model', known ? loaded / total : null, known ? `${formatMB(loaded)} / ${formatMB(total)}` : formatMB(loaded));
-            } else if (phase === 'runtime') {
-                endLoading('model');
-                beginLoading('runtime', 'Starting ONNX Runtime', { detail: '25 MB WASM' });
-            }
-        },
-    });
-    endLoading('model');
-    endLoading('runtime');
-    const liveSourceStatus = document.getElementById('live-source-status');
-    if (liveSourceStatus) liveSourceStatus.textContent = `status: ${inferenceEngine.status}`;
-    if (!ok) {
-        showToast({
-            kind: 'warn',
-            reason: 'onnx-fallback',
-            title: 'AI model unavailable',
-            message: 'AI dreaming is using synthetic activations instead of SqueezeNet. Everything else works normally.',
-        });
-    }
-}
-
+installErrorBoundary();
+preloadBrainRenderer();
 announceBuild();
 init();

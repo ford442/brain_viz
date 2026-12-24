@@ -30,6 +30,10 @@ export function applyCoreMethods(Target) {
         this.isRunning = false;
         if (this._inputAbort) { this._inputAbort.abort(); this._inputAbort = null; }
         this.dispose();
+        // Its Worker (and SharedArrayBuffer) would outlive the renderer. Not in
+        // dispose(): a device-loss recovery keeps the engine and its field.
+        this.wasmMode = false;
+        this.wasmEngine?.dispose?.();
     };
 
     // Camera contract (must stay behaviourally identical to the WebGL2 fallback in
@@ -195,7 +199,10 @@ export function applyCoreMethods(Target) {
     Target.prototype.reinitialize = async function() {
         this.dispose();
         await this.initialize();
-        this.isContextLost = false;
+        // The field and the partner survive on the CPU side: put them back
+        // instead of restarting from an empty volume.
+        this.device.queue.writeBuffer(this.tensorBuffer, 0, this._lastHumanTensor);
+        this.device.queue.writeBuffer(this.aiTensorBuffer, 0, this._lastAITensor);
         return this;
     };
 
@@ -299,11 +306,12 @@ export function applyCoreMethods(Target) {
     return;
         }
         this._lastHumanTensor.set(float32Array);
+        if (!this.device || this.isContextLost) return; // reinitialize() uploads the CPU copy
         this.device.queue.writeBuffer(this.tensorBuffer, 0, float32Array);
     };
 
     Target.prototype.getVoxelDataSnapshot = async function() {
-        if (this.tensorPlaybackMode || (this.wasmMode && this.wasmEngine?.available)) {
+        if (!this.device || this.isContextLost || this.tensorPlaybackMode || (this.wasmMode && this.wasmEngine?.available)) {
             return new Float32Array(this._lastHumanTensor);
         }
         const size = this.voxelCount * 4;
@@ -328,6 +336,7 @@ export function applyCoreMethods(Target) {
     return false;
         }
         this._lastAITensor.set(float32Array);
+        if (!this.device || this.isContextLost) return true; // reinitialize() uploads the CPU copy
         this.device.queue.writeBuffer(this.aiTensorBuffer, 0, float32Array);
         return true;
     };
@@ -364,11 +373,18 @@ export function applyCoreMethods(Target) {
     };
 
     Target.prototype.start = function() {
- this.isRunning = true; this.render(); 
+        // Nothing to draw with until reinitialize(): main-gpu-recovery.js starts the loop then.
+        if (!this.device || this.isContextLost) return;
+        this.isRunning = true;
+        this.render();
     };
 
     Target.prototype.stop = function() {
- this.isRunning = false; 
+        this.isRunning = false;
+        if (this.frameHandle) {
+            cancelAnimationFrame(this.frameHandle);
+            this.frameHandle = null;
+        }
     };
 
 }

@@ -5,7 +5,8 @@
 // Supports: built-in synthetic patterns, binary files (.bin), numpy (.npy), CSV series.
 // Future: WebSocket for real-time BCI devices.
 
-import { normalizeVoxelDim, voxelCountFor } from './voxel-dim.js';
+import { fitField, normalizeVoxelDim, voxelCountFor } from './voxel-dim.js';
+import { readBinTensor, readNpyTensor, readRegionSeries, splitFrames } from './tensor-file.js';
 
 const BRAIN_RANGE = 1.6; // World-space brain radius
 
@@ -225,39 +226,12 @@ export class TensorPlayer {
     // Load raw binary: sequence of Float32Arrays packed contiguously
     // Format: [frame0: voxelDim³ floats][frame1: voxelDim³ floats]... (32768 at the default 32³)
     async loadBinary(file) {
-        const VOXEL_DIM = this.voxelDim; // [Field Resolution] was a module const 32
-        const VOXEL_COUNT = voxelCountFor(VOXEL_DIM);
-        const buffer = await file.arrayBuffer();
-        const all = new Float32Array(buffer);
-        const numFrames = Math.floor(all.length / VOXEL_COUNT);
-        const frames = [];
-        for (let i = 0; i < numFrames; i++) {
-            frames.push(all.slice(i * VOXEL_COUNT, (i + 1) * VOXEL_COUNT));
-        }
-        return frames;
+        return splitFrames(await readBinTensor(file), this.voxelDim, file.name);
     }
 
-    // Load NumPy .npy file (float32, shape [N, D, D, D] or [N, D³], D = this.voxelDim)
+    // Load NumPy .npy file (float32 or float64, shape [N, D, D, D] or [N, D³], D = this.voxelDim)
     async loadNPY(file) {
-        const VOXEL_DIM = this.voxelDim; // [Field Resolution] was a module const 32
-        const VOXEL_COUNT = voxelCountFor(VOXEL_DIM);
-        const buffer = await file.arrayBuffer();
-        const view = new DataView(buffer);
-        // NPY magic: \x93NUMPY
-        if (view.getUint8(0) !== 0x93) throw new Error('Not a valid .npy file');
-        const majorVersion = view.getUint8(6);
-        const headerLen = majorVersion >= 2
-            ? view.getUint32(8, true)
-            : view.getUint16(8, true);
-        const dataOffset = 10 + headerLen;
-        const dataBuffer = buffer.slice(dataOffset);
-        const all = new Float32Array(dataBuffer);
-        const numFrames = Math.floor(all.length / VOXEL_COUNT);
-        const frames = [];
-        for (let i = 0; i < numFrames; i++) {
-            frames.push(all.slice(i * VOXEL_COUNT, (i + 1) * VOXEL_COUNT));
-        }
-        return frames;
+        return splitFrames(await readNpyTensor(file), this.voxelDim, file.name);
     }
 
     // Load the existing fmri.csv format: time, frontal, parietal, occipital, temporal, deep
@@ -265,16 +239,7 @@ export class TensorPlayer {
     async loadCSVSeries(file) {
         const VOXEL_DIM = this.voxelDim; // [Field Resolution] was a module const 32
         const VOXEL_COUNT = voxelCountFor(VOXEL_DIM);
-        const text = await file.text();
-        const lines = text.trim().split('\n');
-        const headers = lines[0].split(',').map(h => h.trim());
-        const rows = lines.slice(1).map(line => {
-            const vals = line.split(',');
-            const row = {};
-            headers.forEach((h, i) => { row[h] = parseFloat(vals[i]); });
-            return row;
-        });
-        if (rows.length < 2) throw new Error('CSV needs at least 2 time points');
+        const rows = await readRegionSeries(file, this.fps, VOXEL_DIM);
 
         const totalDuration = rows[rows.length - 1].time;
         const numFrames = Math.ceil(totalDuration * this.fps);
@@ -357,7 +322,7 @@ export class TensorPlayer {
     seek(frameIndex) {
         this.currentFrame = Math.max(0, Math.min(this.frames.length - 1, frameIndex));
         if (this.frames.length && this.renderer.tensorPlaybackMode) {
-            this.renderer.setVoxelData(this.frames[this.currentFrame]);
+            this.renderer.setVoxelData(fitField(this.frames[this.currentFrame], this.voxelDim));
         }
         this.onFrameChange?.(this.currentFrame, this.frames.length);
     }
@@ -372,7 +337,7 @@ export class TensorPlayer {
         const elapsed = timestamp - this.lastFrameTime;
         const frameInterval = 1000 / (this.fps * this.playbackSpeed);
         if (elapsed >= frameInterval) {
-            this.renderer.setVoxelData(this.frames[this.currentFrame]);
+            this.renderer.setVoxelData(fitField(this.frames[this.currentFrame], this.voxelDim));
             this.currentFrame = (this.currentFrame + 1) % this.frames.length;
             this.lastFrameTime = timestamp;
             this.onFrameChange?.(this.currentFrame, this.frames.length);

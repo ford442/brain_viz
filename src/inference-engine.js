@@ -1,22 +1,9 @@
 // @ts-nocheck — checkJs backlog; see the comment in jsconfig.json before removing.
-import * as ort from 'onnxruntime-web';
-import ortWasmModuleUrl from 'onnxruntime-web/ort-wasm-simd-threaded.jsep.mjs?url';
-import ortWasmBinaryUrl from 'onnxruntime-web/ort-wasm-simd-threaded.jsep.wasm?url';
-
-const MODEL_FILE_NAME = 'squeezenet1.1.onnx';
-const DEFAULT_MODEL_PATH = `${import.meta.env.BASE_URL}${MODEL_FILE_NAME}`;
-const MAX_WORKER_THREADS = 4;
+// The ONNX Runtime glue, its WASM and the model live in src/onnx-runtime.js,
+// which is import()ed on first use (ensureReady()): this module is small enough
+// to ship with the app and works without them, on synthetic activations.
 const DEFAULT_LAYER_COUNT = 12;
 const TOKEN_TRACE_LENGTH = 8;
-
-ort.env.wasm.wasmPaths = {
-    mjs: ortWasmModuleUrl,
-    wasm: ortWasmBinaryUrl
-};
-
-const hardwareConcurrencyCount = navigator.hardwareConcurrency || 1;
-const preferredThreadCount = Math.max(1, Math.min(hardwareConcurrencyCount, MAX_WORKER_THREADS));
-ort.env.wasm.numThreads = globalThis.crossOriginIsolated ? preferredThreadCount : 1;
 
 /**
  * GET `url` into a Uint8Array, reporting progress. Falls back to a plain
@@ -53,6 +40,8 @@ async function fetchWithProgress(url, onProgress) {
 export class InferenceEngine {
     constructor() {
         this.session = null;
+        /** The src/onnx-runtime.js module, once loaded. */
+        this.runtime = null;
         this.isRunning = false;
         this.inputName = null;
         this.outputName = null;
@@ -71,12 +60,23 @@ export class InferenceEngine {
     }
 
     /**
-     * @param {string} [modelPath]
+     * Load the model and ONNX Runtime if they are not loaded yet. Safe to call
+     * on every use: a ready session resolves at once, a load in progress is
+     * shared, and only a failed load is tried again.
+     * @param {{ onProgress?: (p: { phase: 'model'|'runtime', loaded: number, total: number }) => void }} [opts]
+     */
+    async ensureReady(opts = {}) {
+        if (this.session) return true;
+        return this.initialize(undefined, opts);
+    }
+
+    /**
+     * @param {string} [modelPath] Defaults to the bundled SqueezeNet.
      * @param {{ onProgress?: (p: { phase: 'model'|'runtime', loaded: number, total: number }) => void }} [opts]
      *   `model`: bytes of the .onnx fetched so far; `runtime`: the model is in
      *   memory and ONNX Runtime is fetching/compiling its WASM (no byte count).
      */
-    async initialize(modelPath = DEFAULT_MODEL_PATH, opts = {}) {
+    async initialize(modelPath, opts = {}) {
         if (this.initializingPromise) {
             return this.initializingPromise;
         }
@@ -90,16 +90,19 @@ export class InferenceEngine {
 
     async createSession(modelPath, onProgress) {
         try {
-            const resolvedModelPath = new URL(modelPath, window.location.href).toString();
+            this.status = 'loading';
+            onProgress?.({ phase: 'model', loaded: 0, total: 0 });
+            const runtime = await import('./onnx-runtime.js');
+            const resolvedModelPath = new URL(modelPath ?? runtime.DEFAULT_MODEL_URL, window.location.href).toString();
             // Fetch the model ourselves (not by URL inside ORT) so the loading card can show bytes.
             const modelBytes = await fetchWithProgress(resolvedModelPath, (loaded, total) => onProgress?.({ phase: 'model', loaded, total }));
             onProgress?.({ phase: 'runtime', loaded: 0, total: 0 });
-            this.session = await ort.InferenceSession.create(modelBytes, {
-                executionProviders: ['wasm']
-            });
+            const session = await runtime.createInferenceSession(modelBytes);
 
-            this.inputName = this.session.inputNames[0];
-            this.outputName = this.session.outputNames[0];
+            this.runtime = runtime;
+            this.session = session;
+            this.inputName = session.inputNames[0];
+            this.outputName = session.outputNames[0];
             this.isRunning = true;
             this.mode = 'onnx';
             this.status = 'onnx-ready';
@@ -123,7 +126,7 @@ export class InferenceEngine {
             const phase = tokenSeed * 0.17 + i * 0.00031;
             data[i] = 0.5 + 0.5 * Math.sin(phase) * Math.cos(phase * 0.61);
         }
-        return new ort.Tensor('float32', data, [1, 3, 224, 224]);
+        return this.runtime.createFloatTensor(data, [1, 3, 224, 224]);
     }
 
     async captureActivations(prompt = 'neuro-weaver', tokenIndex = 0) {

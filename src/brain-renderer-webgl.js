@@ -45,6 +45,12 @@ export class BrainRendererWebGL {
         this.onContextLost = null;
         /** @type {(() => void)|null} */
         this.onContextRestored = null;
+        /** @type {((error: unknown) => void)|null} Called when the loop gave up, or a context restore failed (main-gpu-recovery.js). */
+        this.onRenderFailed = null;
+        /** @type {import('./frame-guard.js').FrameGuard|undefined} */
+        this._frameGuard = undefined;
+        /** Largest drawing-buffer side the GPU allows; read in buildGLResources(). */
+        this.maxCanvasDimension = 4096;
         /** Whether the loop was running when the context was lost (resume on restore). */
         this._resumeAfterRestore = false;
         /** @type {AbortController|null} Removes the context-loss listeners on destroy(). */
@@ -115,7 +121,6 @@ export class BrainRendererWebGL {
             isolate: 'all'
         };
 
-        this.geometry = null;
         this.baseVertices = null;
         this.baseNormals = null;
         this.baseIndices = null;

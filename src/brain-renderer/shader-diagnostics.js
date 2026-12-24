@@ -83,7 +83,6 @@ export function shaderChecksEnabled() {
     let dev = false;
     try {
         // Written literally so Vite can replace it; undefined in plain Node.
-        // @ts-expect-error import.meta.env is Vite's (no vite/client types here).
         dev = Boolean(import.meta.env?.DEV);
     } catch {
         dev = false;

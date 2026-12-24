@@ -29,3 +29,5 @@ verification/__pycache__/
 compile_commands.json
 smoke-out/
 ui-audit-out/
+hardening-out/
+soak-out/

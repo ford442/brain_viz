@@ -63,6 +63,7 @@
  * @property {() => void} updateTensorSimulation
  *
  * @property {() => void} _updateTms
+ * @property {() => void} renderFrame - One frame; render() wraps it in the FrameGuard and schedules the next.
  * @property {(timestamp: number) => void} beginXRFrame
  * @property {(mvp: Float32Array, viewport: {x: number, y: number, width: number, height: number}) => void} drawXRView
  *
