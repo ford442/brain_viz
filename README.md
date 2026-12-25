@@ -91,6 +91,7 @@ npm run build            # web-only production build (default, no toolchain need
 npm run build:full       # web + optional C++ WASM hybrid engine (requires Emscripten)
 npm run preview
 npm run smoke:prod       # production-build smoke test in Chromium (any URL: -- <url>)
+npm run verify:hardening # every kind of failure ends in a recovery or a designed message (docs/performance.md)
 python3 verification/verify_synaptix.py
 python3 verification/verify_bci_device.py
 python3 verification/verify_webxr.py
@@ -126,7 +127,7 @@ The WebGL2 path shares the same geometry generator, tensor buffers, camera state
 2. `npm test` — headless Node assertions (uniform layout, shaders, and the neural-field golden fixture).
 3. `npm run test:golden` — compiles the C++ neural-field engine with the runner's own C++17 compiler (no Emscripten) and compares it against the same fixture.
 4. `npm run build` (equivalent to `npx vite build`) — frontend-only production build. CI does not provision an Emscripten SDK, so it never runs `build:full`/`build:wasm`; the WASM engine is optional at runtime (see [docs/wasm-engine.md](docs/wasm-engine.md)).
-5. `npm run smoke:prod` — production-build smoke test in a real browser (gating legs: static, WebGL2, unsupported browser; the WebGPU leg is reported, not gating). See [docs/smoke-prod.md](docs/smoke-prod.md).
+5. `npm run smoke:prod` — production-build smoke test in a real browser (gating legs: static, WebGL2, unsupported browser; the WebGPU leg is reported, not gating) and `npm run verify:hardening` (gating). See [docs/smoke-prod.md](docs/smoke-prod.md) and [docs/performance.md](docs/performance.md).
 6. `pip install playwright` + `playwright install chromium` — sets up the Python Playwright runtime used by the verification scripts.
 7. `python3 verification/verify_suite.py` — runs the Playwright-based visual verification suite against the `?renderer=webgl` fallback (WebGPU/SwiftShader is too unreliable for headless CI).
 

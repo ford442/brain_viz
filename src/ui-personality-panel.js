@@ -7,12 +7,10 @@
 
 import { PersonalityController } from './personality/controller.js';
 import { BUILTIN_PERSONALITIES } from './personality/library.js';
-import { parsePersonalityJson } from './personality/adapters.js';
+import { parsePersonalityJson, recordsFromAnyJson } from './personality/adapters.js';
 import { encodePersonalityVolume, resolveNeuromodulatorProfile } from './personality/expand.js';
 import { PERSONALITY_FORMAT, PERSONALITY_VERSION, normalizePersonality } from './personality/schema.js';
 
-// Re-exported so main.js can lazy-load this panel and the importer as one chunk.
-export { recordsFromAnyJson } from './personality/adapters.js';
 
 /** @typedef {Readonly<import('./personality/schema.js').PersonalityRecord>} PersonalityRecord */
 
@@ -64,11 +62,31 @@ function downloadJson(filename, data) {
 }
 
 /**
+ * The Persona tab plus its embedding hook for the_jokesters / weeks_on_fire:
+ * visualizerAPI.loadPersonality(json, 'human'|'partner').
+ * @param {any} renderer
+ * @param {any} synaptixEngine
+ */
+export function setupPersonality(renderer, synaptixEngine) {
+    const controller = setupPersonalityPanel(renderer, synaptixEngine);
+    const api = /** @type {any} */ (window).visualizerAPI;
+    if (api) {
+        api.personality = controller;
+        api.loadPersonality = (/** @type {unknown} */ json, side = 'human') => {
+            const { records, errors } = recordsFromAnyJson(typeof json === 'string' ? JSON.parse(json) : json);
+            if (!records.length) throw new Error(errors[0] ?? '[Personality] no record');
+            return side === 'partner' ? controller.loadPartner(records[0]) : Boolean(controller.loadHuman(records[0]));
+        };
+    }
+    return controller;
+}
+
+/**
  * @param {import('./personality/controller.js').PersonalityRenderer} renderer
  * @param {import('./personality/controller.js').PersonalitySynaptiX|null} synaptixEngine
  * @returns {PersonalityController}
  */
-export function setupPersonalityPanel(renderer, synaptixEngine) {
+function setupPersonalityPanel(renderer, synaptixEngine) {
     const controller = new PersonalityController(renderer, synaptixEngine);
 
     const byId = (/** @type {string} */ id) => document.getElementById(id);

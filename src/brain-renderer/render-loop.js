@@ -1,10 +1,58 @@
 // @ts-check
 import { isMultiBrainActive } from '../multi-brain-layout.js';
+import { FrameGuard } from '../frame-guard.js';
+import { clampCanvasSize } from '../canvas-size.js';
+
+/**
+ * Frames the GPU may be behind. The queue itself has no limit: a GPU that needs
+ * 500 ms per frame was handed 60 a second, so input lag and queued memory grew
+ * for as long as the tab was open while the frame rate still looked fine.
+ */
+export const MAX_FRAMES_IN_FLIGHT = 2;
 
 export function applyRenderLoopMethods(Target) {
+    /**
+     * [V2.3] Draw one frame now and schedule the next. Always draws: checks step
+     * the field by calling it in a row. A frame that throws costs that frame; one
+     * that throws every time stops the loop and calls onRenderFailed
+     * (src/frame-guard.js).
+     */
     Target.prototype.render = function() {
-        // [V2.3] Main Render Loop
         if (!this.isRunning) return;
+        this._frameGuard ??= new FrameGuard('BrainRenderer', (error) => {
+            this.stop();
+            this.onRenderFailed?.(error);
+        });
+        if (this._frameGuard.run(() => this.renderFrame())) this._scheduleFrame();
+    };
+
+    /** The loop: the next animation frame, or the first one the GPU has caught up by. */
+    Target.prototype._scheduleFrame = function() {
+        // The handle is replaced, never added to: start() while a frame is pending
+        // must not leave two loops running.
+        if (this.frameHandle) cancelAnimationFrame(this.frameHandle);
+        this.frameHandle = this.isRunning
+            ? requestAnimationFrame(() => { if (this._gpuIsBehind()) this._scheduleFrame(); else this.render(); })
+            : null;
+    };
+
+    /** Whether to sit this animation frame out until the GPU has caught up. */
+    Target.prototype._gpuIsBehind = function() {
+        return this._inFlight.device === this.device && this._inFlight.frames >= MAX_FRAMES_IN_FLIGHT;
+    };
+
+    /** Count the frame just submitted until the GPU has finished it. */
+    Target.prototype._trackSubmittedFrame = function() {
+        // Per device: work of a lost device must not hold up its successor.
+        if (this._inFlight.device !== this.device) this._inFlight = { device: this.device, frames: 0 };
+        const inFlight = this._inFlight;
+        inFlight.frames++;
+        const done = () => { inFlight.frames--; };
+        this.device.queue.onSubmittedWorkDone().then(done, done);
+    };
+
+    /** Step the field and draw one frame. */
+    Target.prototype.renderFrame = function() {
         const frameStartedAt = performance.now();
 
         if (this.tms) {
@@ -33,8 +81,10 @@ export function applyRenderLoopMethods(Target) {
         const load = Math.max(0, Math.min(1, this.params.cognitiveLoad));
         const scale = Math.max(0.1, 1.0 - load); // Stronger load = more aggressive downscaling
 
-        const targetWidth = Math.max(1, Math.floor(this.canvas.clientWidth * scale));
-        const targetHeight = Math.max(1, Math.floor(this.canvas.clientHeight * scale));
+        // Never more than the device can allocate: an 8K wall or a browser zoomed
+        // out would otherwise fail createTexture() on every frame.
+        const { width: targetWidth, height: targetHeight } = clampCanvasSize(
+            this.canvas.clientWidth * scale, this.canvas.clientHeight * scale, this.device.limits.maxTextureDimension2D);
 
         if (Math.abs(this.canvas.width - targetWidth) > 20 || Math.abs(this.canvas.height - targetHeight) > 20) {
     this.canvas.width = targetWidth;
@@ -233,9 +283,9 @@ export function applyRenderLoopMethods(Target) {
         if (this.gpuTimer) this.gpuTimer.resolve(commandEncoder);
         this.device.queue.submit([commandEncoder.finish()]);
         this.framesRendered++;
+        this._trackSubmittedFrame();
         if (this.gpuTimer) this.gpuTimer.readback();
         this.observeClipmapFrame(frameStartedAt);
-        requestAnimationFrame(() => this.render());
     };
 
     Target.prototype.getSynaptiXPerformanceStats = function() {

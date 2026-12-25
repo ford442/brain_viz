@@ -13,7 +13,6 @@ export function assetUrl(path) {
     try {
         // Written literally so Vite replaces it at build time (a cast or a destructured
         // `import.meta` is not rewritten and reads undefined in production); undefined in plain Node.
-        // @ts-expect-error import.meta.env is Vite's (no vite/client types here).
         base = import.meta.env?.BASE_URL ?? '/';
     } catch {
         base = '/';

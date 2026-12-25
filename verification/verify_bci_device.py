@@ -128,6 +128,7 @@ def run_device(browser, athena: bool) -> None:
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
     page.goto(APP_URL, wait_until="domcontentloaded")
+    page.wait_for_function("() => document.documentElement.dataset.nwFeatures === 'ready'", timeout=60000)
     page.wait_for_selector("#canvas", state="attached", timeout=10000)
     page.wait_for_timeout(1500)
     # Keep the deterministic input-rate assertion independent from software WebGL draw cost.
@@ -179,6 +180,7 @@ def run_openbci(browser) -> None:
     try:
         time.sleep(0.5)
         page.goto(APP_URL, wait_until="domcontentloaded")
+        page.wait_for_function("() => document.documentElement.dataset.nwFeatures === 'ready'", timeout=60000)
         page.wait_for_timeout(1500)
         page.evaluate("() => window.__bciDebug?.session.renderer.stop()")
         page.click('.tab-btn[data-tab="tab-bci"]')

@@ -70,7 +70,7 @@ const crossOriginIsolationHeaders = {
 export default defineConfig(({ command, isPreview }) => ({
   // Deployed under test.1ink.us/brain-viz/ (see deploy.py). Without this,
   // Vite emits all asset URLs (including the ONNX Runtime .mjs/.wasm
-  // dynamic imports in src/inference-engine.js) at host-root '/assets/'
+  // files behind src/onnx-runtime.js) at host-root '/assets/'
   // instead of '/brain-viz/assets/', 404ing them in production and
   // forcing InferenceEngine to fall back to synthetic activations. Only
   // applied to `build` — the dev server (and

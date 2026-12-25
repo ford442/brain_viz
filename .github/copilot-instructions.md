@@ -72,7 +72,8 @@ npm run check:facade
 
 - **`tensor-player.js`** — Generates synthetic BCI patterns and loads pre-recorded tensor series (.bin, .npy, .csv).
 
-- **`inference-engine.js`** — ONNX Runtime integration for SqueezeNet inference (AI dreaming mode).
+- **`inference-engine.js`** — SqueezeNet inference (AI dreaming mode). ONNX Runtime and the model load on first use, through **`onnx-runtime.js`** only.
+- **`main-features.js`** — Features loaded as separate chunks after the first frame. A feature the first frame does not need gets an entry in `FEATURES`, never a static import from `main.js` (entry chunk ≤ 400 kB, `npm run check:bundle`). Failure handling, caching and budgets: `docs/performance.md`.
 
 - **`audio-reactor.js`** — Web Audio API microphone input for real-time audio reactivity.
 

@@ -71,8 +71,9 @@ jobs:
       - name: Build frontend (vite, no WASM)
         run: npm run build
 
-      # Fails if any dist/assets/*.js chunk, or the total, grew >10% over
-      # scripts/bundle-budget.json. Intended growth: `node
+      # Fails if the entry chunk is over 400 kB, a first visit downloads more than its
+      # gzip budget, or any .js/.css/.wasm/.onnx in dist/assets/ (or the JS total) grew
+      # >10% over scripts/bundle-budget.json. Intended growth: `node
       # scripts/check-bundle-size.mjs --update` and commit the budget.
       - name: Bundle-size budget
         run: npm run check:bundle
@@ -114,6 +115,13 @@ jobs:
       # that stops drawing. (Replaces scripts/test_run.py.)
       - name: Production smoke test (static + WebGL2 + unsupported browser + stalled renderer)
         run: npm run smoke:prod -- --legs static,webgl,unsupported,stalled --out smoke-out/gating
+
+      # Breaks the built app one way per case — lost device, lost WebGL context,
+      # uncaught errors, throwing frames, malformed files, offline, a missing chunk — and
+      # asserts a recovery or a designed message (docs/performance.md). WebGPU cases SKIP
+      # without an adapter.
+      - name: Failure handling (production build)
+        run: npm run verify:hardening -- --out smoke-out/hardening
 
       # The same flows on the primary renderer (WebGPU on SwiftShader). Reported, not
       # gating, while headless SwiftShader WebGPU is flaky — but it never SKIPs a blank

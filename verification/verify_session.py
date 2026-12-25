@@ -39,6 +39,7 @@ def verify() -> None:
             page.on("pageerror", lambda exc: errors.append(str(exc)))
             page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
             page.goto(APP_URL, wait_until="domcontentloaded")
+            page.wait_for_function("() => document.documentElement.dataset.nwFeatures === 'ready'", timeout=60000)
             page.wait_for_selector("#tab-session.active", timeout=15000)
             page.wait_for_function("window.__sessionDebug !== undefined", timeout=15000)
 

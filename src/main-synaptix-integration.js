@@ -5,6 +5,8 @@ import { assetUrl } from './asset-url.js';
 import { TensorPlayer } from './tensor-player.js';
 import { WEBGPU_ONLY_NOTE, applyVoxelDimCapabilities } from './ui-backend-capabilities.js';
 import { showToast, describeBadFile, userFacingMessage } from './ui/toast.js';
+import { changeVoxelDim } from './main-auto-resolution.js';
+import { loadInferenceModel } from './ui/inference-loading.js';
 
 export function setupSynaptiXIntegration(renderer, player, controls, inputs, labels, inferenceEngine, aiPromptRef, rendererInfo) {
     const styleSynaptix = document.getElementById('style-mode-synaptix');
@@ -194,11 +196,11 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
             voxelDimStatus.textContent = `${unavailableDims.map((d) => `${d}³`).join(', ')} unavailable: this GPU's limits are too small (Activity → GPU Diagnostics).`;
         }
         voxelDimSelect.value = String(renderer.voxelDim);
-        voxelDimSelect.addEventListener('change', () => {
+        voxelDimSelect.addEventListener('change', async () => {
             const dim = Number(voxelDimSelect.value);
             const previous = renderer.voxelDim;
             try {
-                renderer.setVoxelDim(dim);
+                await changeVoxelDim(renderer, dim);
                 if (voxelDimStatus) {
                     voxelDimStatus.textContent = rendererInfo.usingWebGL
                         ? `Field at ${dim}³. The WebGL2 fallback steps the field on the CPU — expect a frame-rate cost above 32³.`
@@ -301,7 +303,10 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
 
     if (synaptixShowcaseButton) {
         synaptixShowcaseButton.addEventListener('click', () => {
-            runSynaptiXShowcase();
+            runSynaptiXShowcase().catch((error) => {
+                console.warn('[SynaptiX] Showcase not loaded:', error);
+                showToast({ kind: 'error', reason: 'routine-bundled', title: 'Showcase not loaded', message: 'The showcase routine could not be downloaded. Check the connection, then try again.' });
+            });
         });
     }
 
@@ -417,19 +422,21 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
         if (partnerWsStatus) partnerWsStatus.textContent = 'status: disconnected; showing last frame';
     });
 
-    // [SynaptiX] Wire Live Source toggle skeleton
+    // [SynaptiX] Live Source: an external feed if the host page defines
+    // window.setSynaptiXLiveSource(engine), else the built-in AI dreaming —
+    // SqueezeNet activations, stepped by src/main-update-loop.js. Turning it on
+    // is what downloads the model and ONNX Runtime; until they are ready (or if
+    // they cannot be had) it runs on synthetic activations.
     const liveSourceStatus = document.getElementById('live-source-status');
     if (inputs.liveSourceEnable) {
         inputs.liveSourceEnable.addEventListener('change', (evt) => {
             if (evt.target.checked) {
-                // Skeleton: user provides callback via window.setSynaptiXLiveSource
-                if (window.setSynaptiXLiveSource && typeof window.setSynaptiXLiveSource === 'function') {
+                if (typeof window.setSynaptiXLiveSource === 'function') {
                     window.setSynaptiXLiveSource(synaptixEngine);
                     if (liveSourceStatus) liveSourceStatus.textContent = 'status: connected (callback)';
                 } else {
-                    console.warn('[SynaptiX] No live source callback found. Define window.setSynaptiXLiveSource(engine) to connect.');
-                    if (liveSourceStatus) liveSourceStatus.textContent = 'status: no callback defined';
-                    evt.target.checked = false;
+                    if (liveSourceStatus) liveSourceStatus.textContent = 'status: loading AI model';
+                    void loadInferenceModel(inferenceEngine);
                 }
             } else {
                 synaptixEngine.setLiveCallback(null);
@@ -461,6 +468,7 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
 
     window.runSynaptiXHallucinationDemo = async () => {
         aiPromptRef.value = 'hallucination uncanny conflict prompt';
+        await loadInferenceModel(inferenceEngine);
         const result = await inferenceEngine.stepSynaptiX(synaptixEngine, renderer, {
             prompt: aiPromptRef.value,
             tokenIndex: inferenceEngine.tokenCounter

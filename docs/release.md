@@ -13,6 +13,8 @@ One path: `npm ci && npm run build && DEPLOY_TOKEN=… DEPLOY_TARGET=test npm ru
 - **Preview** serves at `http://localhost:4173/brain-viz/`, the same paths as production.
 - `deploy.py` refuses a dirty tree, a `dist/` not built from `HEAD`, or an `index.html` that is not UTF-8 /
   whose assets are not under `/brain-viz/`, then checks the live `version.json` SHA.
+- **Caching and headers** are the host's: `deploy/apache.htaccess` or `deploy/nginx-cache.conf`, installed once by hand.
+  Check with `npm run verify:cache -- https://test.1ink.us/brain-viz/` ([`performance.md`](performance.md) § Caching).
 
 ## Preventing the UTF-16 / `./brain-viz/` staging breakage
 The bad `index.html` (BOM `ff fe`, `./brain-viz/assets/…`) is what a Windows PowerShell 5 rewrite produces

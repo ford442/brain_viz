@@ -35,6 +35,21 @@
             <div class="loading-bar indeterminate"><span></span></div>
         </div>
     </div>
+    <!-- Until the app's own error boundary (src/error-boundary.js) takes over: an entry chunk that
+         does not arrive, or fails to evaluate, must end in the error card, not in this boot card for ever. -->
+    <script>
+        window.addEventListener('error', function (event) {
+            var target = event.target;
+            var entryMissing = target && target.tagName === 'SCRIPT' && target.type === 'module';
+            if (window.__nwBoundary || !(entryMissing || target === window)) return;
+            document.getElementById('loading-overlay').classList.remove('visible');
+            document.querySelector('#error .error-title').textContent = 'Neural Interface Failed to Start';
+            document.getElementById('error-message').textContent = 'Neuro-Weaver could not be loaded. Check the connection, then reload the page.';
+            var card = document.getElementById('error');
+            card.dataset.reason = 'entry-failed';
+            card.classList.add('visible');
+        }, true);
+    </script>
     <script type="module" src="src/main.js"></script>
 </body>
 </html>

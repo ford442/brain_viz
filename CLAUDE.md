@@ -15,7 +15,11 @@ npm run test:all               # npm test + npm run test:golden
 npm run test:wgsl              # WGSL compute shader vs the JS reference on SwiftShader WebGPU (needs a Playwright Chromium)
 npm run typecheck              # tsc --noEmit, checkJs on for src/ minus the @ts-nocheck backlog (see §3b)
 npm run lint                   # ESLint: eslint:recommended + JSDoc tag validity + bare-32 / routine-clock rules, no formatting rules
-npm run check:bundle           # After build: dist/assets/*.js within 10% of scripts/bundle-budget.json
+npm run check:bundle           # After build: entry chunk ≤ 400 kB, first-visit budget, dist/assets/* within 10% of scripts/bundle-budget.json
+npm run verify:hardening       # After build: device loss, uncaught errors, bad files, offline, … each end in a recovery or a designed message
+npm run verify:cache -- <url>  # A deployed host's Cache-Control vs docs/performance.md
+npm run bench:frames           # After build: frame-time p50/p95 per style × voxelDim × clipmap
+npm run soak                   # After build: 30-minute leak check on both backends (soak-out/)
 npm run verify:webgpu-routine  # WebGPU (SwiftShader) routine playback check
 npm run verify:webgpu-styles   # WebGPU (SwiftShader) per-style screenshots vs verification/goldens/ (-- --update)
 npm run verify:gpu-context     # WebGPU/WebGL context hardening: capabilities, reduced adapter, lazy pipelines, shader diagnostics, HDR, WebGL context loss
@@ -47,7 +51,7 @@ python3 verification/verify_clipmap_webgpu.py  # Optional WebGPU-only clipmap ch
 - **`brain-renderer-webgl.js`** / **`brain-renderer-factory.js`** — WebGL2 fallback/debug renderer and backend-selection bootstrap (`?renderer=webgpu` vs `?renderer=webgl`). See `docs/webgl-fallback.md`.
 - **`routine-player.js`** — Orchestrates timed events (stimulus, camera movement, animations, audio, text, branching). Handlers: `src/routine-handlers/` (one per type); phenomenon presets: `src/phenomena/`; clock/lerp internals: `src/routine-engine/`.
 - **`tensor-player.js`** — Synthesizes BCI patterns and loads pre-recorded tensor series (.bin, .npy, .csv).
-- **`inference-engine.js`** — ONNX Runtime integration for SqueezeNet inference (AI dreaming mode).
+- **`inference-engine.js`** — SqueezeNet inference (AI dreaming mode). ONNX Runtime and the model load on first use, through `onnx-runtime.js` only.
 - **`audio-reactor.js`** — Web Audio API microphone input for real-time audio reactivity.
 - **`synaptix-engine.js`** — AI tensor projection, phantom generation, frame playback, and resonance metrics for comparative mode.
 - **`src/multi-brain-layout.js`** — The two-cortex SynaptiX layout and bridge geometry, shared by both backends (multi-brain rendering goes here, not into `synaptix-engine.js`).
@@ -333,6 +337,26 @@ allows four storage buffers per stage and none in the vertex stage.
 4. Atlas-driven visuals are **illustrative, not diagnostic**
    (`docs/SCIENTIFIC_ACCURACY_REPORT.md`). Never present one as clinical.
 
+### 3g. Small First Load, Designed Failures
+**The Issue:** every tab's code, ONNX Runtime (25 MB) and the model loaded before
+the first frame, and one throw in a frame loop left a frozen canvas.
+
+**How it is handled:** `docs/performance.md`. `src/main-features.js` loads what the
+first frame does not need as separate chunks; `src/frame-guard.js`,
+`src/error-boundary.js` and `src/main-gpu-recovery.js` turn failures into a recovery,
+a toast or the error card; `src/resolution-governor.js` steps the field down when
+frames stay over budget.
+
+**Action:**
+1. A feature the first frame does not need gets an entry in `FEATURES`, never a
+   static import from `main.js`. `npm run check:bundle` caps the entry chunk at 400 kB.
+2. Only `src/onnx-runtime.js` imports ONNX Runtime or the model.
+3. A `requestAnimationFrame` loop runs its body through `FrameGuard`. A download or
+   a file import ends in `showToast()` / `showErrorCard()` with a designed message.
+4. Measure frames drawn (`renderer.framesRendered`), not animation-frame callbacks:
+   those keep coming at 60 Hz while the GPU is behind.
+5. A script that measures or screenshots a resolution opens `?autoResolution=0`.
+
 ### 4. Minimal Automated Tests
 `npm test` runs headless Node assertions (`tests/test_uniform_layout.js`,
 `tests/test_shader.js`, `tests/test_tensor_physics.js`, `tests/test_region_atlas.js`,
@@ -441,6 +465,7 @@ npm run dev
 - **docs/tensor-physics.md** — The neural-field specification (normative; read before changing any field code)
 - **docs/field-resolution.md** — How the field's grid resolution is carried and changed (`voxelDim`), the clipmap fine brick (Phase B) and recursive-zoom cortical patch (Phase C)
 - **docs/webgl-fallback.md** / **docs/wasm-engine.md** — WebGL2 fallback and WASM hybrid engine details
+- **docs/performance.md** — First-load and bundle budgets, caching policy, frame-time table, soak test, what happens on each kind of failure
 - **docs/nwroutine.md** — `.nwroutine` packages, the built-in gallery, the import sandbox and fork lineage
 - **docs/anatomy.md** — Anatomy as data: the region atlas (labels + table), the procedural default, and the phase plan for loaded atlases, meshes and tractography
 - **docs/personality.md** — Personality records (Weeks on Fire characters, Jokesters impersonations): schema, adapters, the Persona tab and the seed/sustain loader

@@ -16,6 +16,7 @@ This file is a map of "where to look" — the repo has grown a lot of documentat
 | Immersive VR/AR setup, controls, routine integration | [`docs/webxr.md`](docs/webxr.md) |
 | Module-by-module architecture | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
 | Complexity hotspots, dependency flows, gotchas | [`docs/DEVELOPER_CONTEXT.md`](docs/DEVELOPER_CONTEXT.md) |
+| Load time, caching, frame-time budgets, soak test, failure handling | [`docs/performance.md`](docs/performance.md) |
 | Scientific accuracy of physiological models | [`docs/SCIENTIFIC_ACCURACY_REPORT.md`](docs/SCIENTIFIC_ACCURACY_REPORT.md) |
 | SynaptiX comparative mode | [`docs/synaptix.md`](docs/synaptix.md), [`docs/SYNAPTIX_SPEC.md`](docs/SYNAPTIX_SPEC.md) |
 | Neuro-Script `.nwroutine` packages, gallery, fork lineage | [`docs/nwroutine.md`](docs/nwroutine.md) |
@@ -60,7 +61,8 @@ Run these before opening a PR; CI (`.github/workflows/ci.yml`) runs all of them.
 | `npm run typecheck` | `tsc --noEmit` with `checkJs` on for all of `src/`, minus files still marked `// @ts-nocheck — checkJs backlog` (see `jsconfig.json`). JSDoc only — no `.ts` files. Part of `npm test` |
 | `npm run test:golden` | The C++ engine against the same fixtures as the JS reference (needs a host C++ compiler) |
 | `npm run test:wgsl` | The WGSL compute shader against the CPU reference on SwiftShader (reported in CI, not gating) |
-| `npm run check:bundle` | After `npm run build`: every `dist/assets/*.js` chunk and the total within 10% of `scripts/bundle-budget.json` (`--update` to accept) |
+| `npm run check:bundle` | After `npm run build`: entry chunk ≤ 400 kB, the first-visit budget, and every `.js`/`.css`/`.wasm`/`.onnx` in `dist/assets/` within 10% of `scripts/bundle-budget.json` (`--update` to accept) |
+| `npm run verify:hardening` | After `npm run build`: breaks the app 15 ways in a browser (device loss, context loss, uncaught errors, bad files, offline, …); each must end in a recovery or a designed message |
 | `npm run verify:webgpu-routine` | WebGPU on SwiftShader: a routine keeps playing and its clock advances (reported in CI, not gating) |
 | `npm run verify:webgpu-styles` | WebGPU on SwiftShader: each style vs `verification/goldens/` with pixelmatch; `-- --update` rewrites goldens (reported in CI, not gating) |
 | `npm run verify:gpu-context` | WebGPU on SwiftShader + WebGL2: `renderer.capabilities`, a reduced-limits adapter (64³ disabled and refused), lazy pipeline groups, a broken WGSL edit naming itself, HDR output, WebGL context loss → restore |

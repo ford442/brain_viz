@@ -2,6 +2,7 @@
 import { BrainGeometry } from '../brain-geometry.js';
 import { BRAIN_RANGE } from './constants.js';
 import { releaseGLResources } from './context.js';
+import { clampCanvasSize } from '../canvas-size.js';
 
 /** @param {import('./types.js').WebGLRendererClass} Klass */
 export function applyGeometryMethods(Klass) {
@@ -30,23 +31,25 @@ export function applyGeometryMethods(Klass) {
         buildAndUploadGeometry() {
             const gl = this.gl;
             const startedAt = typeof performance !== 'undefined' ? performance.now() : 0;
-            this.geometry = this.buildGeometry();
-            this.baseVertices = this.geometry.getVertexData();
-            const paddedNormals = this.geometry.getNormalData();
+            // Local on purpose: its plain-number arrays are over 100 MB, and only the
+            // typed copies below are used afterwards.
+            const geometry = /** @type {any} */ (this.buildGeometry()); // getters come from mixins
+            this.baseVertices = geometry.getVertexData();
+            const paddedNormals = geometry.getNormalData();
             this.baseNormals = new Float32Array(paddedNormals.length / 4 * 3);
             for (let i = 0, j = 0; i < paddedNormals.length; i += 4, j += 3) {
                 this.baseNormals[j + 0] = paddedNormals[i + 0];
                 this.baseNormals[j + 1] = paddedNormals[i + 1];
                 this.baseNormals[j + 2] = paddedNormals[i + 2];
             }
-            this.baseIndices = this.geometry.getIndexData();
-            this.baseFiberVertices = this.geometry.getFiberData();
-            this.baseFiberPaths = this.geometry.getFiberPathData();
-            this.baseFiberMeta = this.geometry.getFiberDataWithMetadata();
-            this.basePathwayMeta = this.geometry.getPathwayMetadata();
-            this.pathwaySelections = this.geometry.getPathwaySelections();
-            this.baseSomaInstances = this.geometry.getSomaInstanceData();
-            this.fiberAffinityData = this.geometry.getFiberAffinityData();
+            this.baseIndices = geometry.getIndexData();
+            this.baseFiberVertices = geometry.getFiberData();
+            this.baseFiberPaths = geometry.getFiberPathData();
+            this.baseFiberMeta = geometry.getFiberDataWithMetadata();
+            this.basePathwayMeta = geometry.getPathwayMetadata();
+            this.pathwaySelections = geometry.getPathwaySelections();
+            this.baseSomaInstances = geometry.getSomaInstanceData();
+            this.fiberAffinityData = geometry.getFiberAffinityData();
             // [Tensor Physics] Tract directions are normalised once per geometry
             // build, not once per frame — see docs/tensor-physics.md §7.1.
             this.prepareFiberAffinities();
@@ -240,8 +243,8 @@ export function applyGeometryMethods(Klass) {
             const gl = this.gl;
             const load = Math.max(0, Math.min(1, this.params.cognitiveLoad));
             const scale = Math.max(0.1, 1.0 - load);
-            const targetWidth = Math.max(1, Math.floor(this.canvas.clientWidth * scale));
-            const targetHeight = Math.max(1, Math.floor(this.canvas.clientHeight * scale));
+            const { width: targetWidth, height: targetHeight } = clampCanvasSize(
+                this.canvas.clientWidth * scale, this.canvas.clientHeight * scale, this.maxCanvasDimension);
             if (this.canvas.width !== targetWidth || this.canvas.height !== targetHeight) {
                 this.canvas.width = targetWidth;
                 this.canvas.height = targetHeight;

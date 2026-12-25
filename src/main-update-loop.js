@@ -1,31 +1,45 @@
 // @ts-nocheck — checkJs backlog; see the comment in jsconfig.json before removing.
 // main-update-loop.js — RAF loop syncing UI, SynaptiX, audio reactivity, and routine transport
-export function startMainUpdateLoop(renderer, player, inputs, labels, tensorPlayer, synaptixEngine, inferenceEngine, audioReactor, transport, directorLabels, modeSelector, aiPromptRef, trainingEngine, sessionController, sonificationEngine, reactivityRouter, liveInputBus, personalityController) {
+import { FrameGuard } from './frame-guard.js';
+import { showControlsFailedCard } from './error-boundary.js';
+import { setupAutoResolution } from './main-auto-resolution.js';
+
+/**
+ * `features` starts empty and fills up as src/main-features.js loads each chunk,
+ * so everything read from it is optional.
+ */
+export function startMainUpdateLoop({ renderer, player, inputs, labels, tensorPlayer, synaptixEngine, inferenceEngine, audioReactor, transport, directorLabels, modeSelector, aiPromptRef, features }) {
     let lastAIStep = 0;
+    let aiStepPending = false;
     let lastTrainingTime = 0;
     let lastBusTime = 0;
     const liveSourceStatus = document.getElementById('live-source-status');
+    const autoResolution = setupAutoResolution(renderer);
 
-    const updateLoop = (timestamp) => {
-        if (sessionController?.player.active) sessionController.updatePlayback(timestamp);
+    const step = (timestamp) => {
+        autoResolution(timestamp);
+        const { session, training, personality, sonification, reactivity, liveInput } = features;
+        if (session?.player.active) session.updatePlayback(timestamp);
         else tensorPlayer.update(timestamp);
 
-        if (trainingEngine) {
+        if (training) {
             // Training objectives represent wall-clock hold durations. Keep a
             // guard against huge resume jumps without under-counting on slow
             // software renderers or overloaded mobile devices.
             const dt = lastTrainingTime > 0 ? Math.min(0.5, (timestamp - lastTrainingTime) / 1000) : 0;
             lastTrainingTime = timestamp;
-            trainingEngine.update(dt);
+            training.update(dt);
         }
 
         if (synaptixEngine) synaptixEngine.update(timestamp);
         // [Personality] Sustain driver + field-resolution follow (src/personality/controller.js).
-        personalityController?.update(timestamp);
+        personality?.update(timestamp);
 
         if (timestamp - lastAIStep >= (1000 / Math.max(1, inferenceEngine.liveFrameRate))) {
             lastAIStep = timestamp;
-            if (inputs.liveSourceEnable?.checked) {
+            // One step at a time: a SqueezeNet run can take longer than the interval.
+            if (inputs.liveSourceEnable?.checked && !synaptixEngine.liveCallback && !aiStepPending) {
+                aiStepPending = true;
                 inferenceEngine.stepSynaptiX(synaptixEngine, renderer, {
                     prompt: aiPromptRef.value,
                     tokenIndex: inferenceEngine.tokenCounter
@@ -36,7 +50,7 @@ export function startMainUpdateLoop(renderer, player, inputs, labels, tensorPlay
                     }
                 }).catch((err) => {
                     console.warn('[SynaptiX] Live inference step failed:', err);
-                });
+                }).finally(() => { aiStepPending = false; });
             }
         }
 
@@ -48,7 +62,7 @@ export function startMainUpdateLoop(renderer, player, inputs, labels, tensorPlay
             // Router matrix (src/reactivity-router.js), defaulting to the
             // 'classic' preset that reproduces the old fixed bass/energy/
             // brightness mapping. See src/main-reactivity-integration.js.
-            reactivityRouter?.apply(renderer);
+            reactivity?.apply(renderer);
 
             if (features.onset > 0.6 && Math.random() > 0.6) {
                 const r = 1.0 + Math.random() * 0.3;
@@ -61,17 +75,17 @@ export function startMainUpdateLoop(renderer, player, inputs, labels, tensorPlay
             }
         }
 
-        if (sonificationEngine?.isActive) {
-            sonificationEngine.update(renderer, player, synaptixEngine, timestamp);
+        if (sonification?.isActive) {
+            sonification.update(renderer, player, synaptixEngine, timestamp);
         }
 
-        if (liveInputBus) {
+        if (liveInput) {
             // Live Input Bus mapping matrix (src/live-input-bus.js): one shared
             // tick for every registered source (audio/BCI/training), instead of
             // each live-data panel sampling and applying its own mapping.
             const dt = lastBusTime > 0 ? Math.min(0.5, (timestamp - lastBusTime) / 1000) : 0;
             lastBusTime = timestamp;
-            liveInputBus.tick(dt, timestamp);
+            liveInput.tick(dt, timestamp);
         }
 
         if (inputs.amplitude) inputs.amplitude.value = renderer.params.amplitude;
@@ -163,9 +177,12 @@ export function startMainUpdateLoop(renderer, player, inputs, labels, tensorPlay
 
         // Capture after live inputs have updated, using this RAF timestamp as the
         // shared origin for tensor, thumbnail, and audio feature samples.
-        sessionController?.updateRecording(timestamp);
+        session?.updateRecording(timestamp);
+    };
 
-        requestAnimationFrame(updateLoop);
+    const guard = new FrameGuard('UI update loop', showControlsFailedCard);
+    const updateLoop = (timestamp) => {
+        if (guard.run(() => step(timestamp))) requestAnimationFrame(updateLoop);
     };
 
     requestAnimationFrame(updateLoop);

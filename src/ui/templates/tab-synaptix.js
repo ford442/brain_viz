@@ -160,7 +160,7 @@ export function renderSynaptixTab() {
                         <label>Live Source</label>
                         <div style="display:flex;gap:6px;align-items:center;">
                             <input type="checkbox" id="live-source-enable" style="width:auto;">
-                            <label for="live-source-enable" style="margin:0;cursor:pointer;font-size:11px;">Enable callback feed</label>
+                            <label for="live-source-enable" style="margin:0;cursor:pointer;font-size:11px;">Dream with the built-in AI (or a connected feed)</label>
                         </div>
                         <div id="live-source-status" style="margin-top:4px;font-size:10px;color:#667788;font-family:'JetBrains Mono',monospace;">status: disconnected</div>
                     </div>

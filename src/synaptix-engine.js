@@ -1,5 +1,6 @@
 import { SynaptiXCouplingModel, SYNAPTIX_REGIONS } from './synaptix-coupling.js';
-import { DEFAULT_VOXEL_DIM, normalizeVoxelDim, voxelCountFor } from './voxel-dim.js';
+import { DEFAULT_VOXEL_DIM, fitField, normalizeVoxelDim, voxelCountFor } from './voxel-dim.js';
+import { readBinTensor, readCsvValues, readNpyTensor } from './tensor-file.js';
 
 /**
  * [SynaptiX] AITensorProjector — Maps transformer/ViT activation tensors into the voxelDim³ brain volume.
@@ -212,29 +213,15 @@ export class SynaptiXEngine {
     }
 
     async loadBinary(file) {
-        const buffer = await file.arrayBuffer();
-        return this._parseTensorPayload(new Float32Array(buffer));
+        return this._parseTensorPayload(await readBinTensor(file));
     }
 
     async loadNPY(file) {
-        const buffer = await file.arrayBuffer();
-        const view = new DataView(buffer);
-        if (view.getUint8(0) !== 0x93) throw new Error('Not a valid .npy file');
-        const majorVersion = view.getUint8(6);
-        const headerLen = majorVersion >= 2 ? view.getUint32(8, true) : view.getUint16(8, true);
-        const dataOffset = 10 + headerLen;
-        return this._parseTensorPayload(new Float32Array(buffer.slice(dataOffset)));
+        return this._parseTensorPayload(await readNpyTensor(file));
     }
 
     async loadCSV(file) {
-        const text = await file.text();
-        const lines = text.split(/\r?\n/).filter(l => l.trim().length > 0);
-        const values = [];
-        for (const line of lines) {
-            const parts = line.split(',').map(s => parseFloat(s.trim())).filter(n => !isNaN(n));
-            values.push(...parts);
-        }
-        return this._parseTensorPayload(new Float32Array(values));
+        return this._parseTensorPayload(await readCsvValues(file));
     }
 
     // [SynaptiX] Project an external activation tensor into the voxelDim³ volume
@@ -279,10 +266,10 @@ export class SynaptiXEngine {
     scrubToFrame(index) {
         if (this.frameSequence.length === 0) return;
         this.frameIndex = Math.max(0, Math.min(this.frameSequence.length - 1, Math.floor(index)));
-        this.setPartnerTensorData(this.frameSequence[this.frameIndex], this.avatarFrameSequence.length ? 'paired-phantom' : 'sequence');
+        this.setPartnerTensorData(fitField(this.frameSequence[this.frameIndex], this.voxelDim), this.avatarFrameSequence.length ? 'paired-phantom' : 'sequence');
         if (this.avatarFrameSequence[this.frameIndex]) {
             this.renderer.tensorPlaybackMode = true;
-            this.renderer.setVoxelData(this.avatarFrameSequence[this.frameIndex]);
+            this.renderer.setVoxelData(fitField(this.avatarFrameSequence[this.frameIndex], this.voxelDim));
         }
     }
 

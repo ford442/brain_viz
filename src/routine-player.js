@@ -134,8 +134,9 @@ export class RoutinePlayer {
     }
 
     emitEvent(event) {
-        if (typeof this.onEvent === 'function') this.onEvent(event);
-        for (const callback of this.eventSubscribers) {
+        // A failing listener (an overlay, a panel) must not stop the timeline.
+        for (const callback of [this.onEvent, ...this.eventSubscribers]) {
+            if (typeof callback !== 'function') continue;
             try { callback(event); } catch (error) { console.error('[Routine] Event subscriber failed:', error); }
         }
     }
@@ -238,18 +239,20 @@ export class RoutinePlayer {
         this.activePackage = pkg;
     }
 
+    /**
+     * Fetch and load a routine. Rejects when it cannot (offline, 404, not a
+     * routine), leaving the current routine loaded: the caller tells the user,
+     * and must not start playback as if the new one had arrived.
+     * @param {string} url
+     * @param {boolean} [loop]
+     */
     async loadRoutineFromFile(url, loop = false) {
-        try {
-            console.log(`[Routine] Fetching routine from: ${url}`);
-            const response = await fetch(url);
-            if (!response.ok) {
-                throw new Error(`Failed to load routine: ${response.statusText}`);
-            }
-            const routineData = await response.json();
-            this.loadRoutine(routineData, loop);
-        } catch (error) {
-            console.error('[Routine] Error loading routine file:', error);
-        }
+        console.log(`[Routine] Fetching routine from: ${url}`);
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`Routine not found (HTTP ${response.status}).`);
+        const routineData = await response.json();
+        if (!Array.isArray(routineData)) throw new Error('The file is not a routine: expected a list of events.');
+        this.loadRoutine(routineData, loop);
     }
 
     // Data Integration: CSV Parser
@@ -351,8 +354,23 @@ export class RoutinePlayer {
      * The main execution loop for the timeline sequencer.
      * Utilizes performance.now() and delta-time compensation to ensure drift-free sequencing.
      * Safely halts execution if the WebGPU context is lost or the renderer is destroyed.
+     *
+     * An exception ends the routine, not the page: the player stops (it used to
+     * stay "playing" with no tick scheduled) and subscribers get a `routine_error`
+     * event. The render loop is separate and never notices.
      */
     tick() {
+        try {
+            this.advance();
+        } catch (error) {
+            console.error('[Routine Engine] Playback stopped by an error:', error);
+            this.stop();
+            this.emitEvent({ type: 'routine_error', error });
+        }
+    }
+
+    /** One step of the timeline; schedules the next tick unless playback ended. */
+    advance() {
         if (!this.isPlaying || this.routine.length === 0) return;
         if (!this.renderer || this.renderer.isDestroyed) {
             this.stop();

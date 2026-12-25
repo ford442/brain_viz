@@ -2,8 +2,8 @@
 // ui-routine-transport.js
 // TimelineEditor / setupTimelineEditor are dynamically imported on first use
 // (see btnEditor.onclick below) to keep the editor UI out of the initial bundle.
-import { setupNwroutineGallery } from './ui-nwroutine-gallery.js';
 import { assetUrl } from './asset-url.js';
+import { showToast } from './ui/toast.js';
 
 export function setupRoutineTransport(player, controls) {
     // --- UI FOR ROUTINE ---
@@ -153,9 +153,11 @@ export function setupRoutineTransport(player, controls) {
     speedDiv.appendChild(speedSlider);
     routineContainer.appendChild(speedDiv);
 
-    // [Neuro-Script] Gallery + file import (.nwroutine / .json / .csv). Every
-    // file from disk goes through the .nwroutine validator and its sandbox.
-    setupNwroutineGallery(player, routineContainer);
+    // [Neuro-Script] Gallery + file import (.nwroutine / .json / .csv), filled in by
+    // src/main-features.js. Every file from disk goes through the .nwroutine
+    // validator and its sandbox.
+    const gallerySlot = document.createElement('div');
+    routineContainer.appendChild(gallerySlot);
 
     // --- GUI Timeline Editor (lazy-loaded: modules are only fetched on first open) ---
     let timelineEditorReady = null;
@@ -187,8 +189,13 @@ export function setupRoutineTransport(player, controls) {
                 btnEditor.textContent = originalLabel;
             });
         }
-        const timelineEditor = await timelineEditorReady;
-        timelineEditor.open();
+        try {
+            (await timelineEditorReady).open();
+        } catch (error) {
+            timelineEditorReady = null; // The next click tries again.
+            console.warn('[Timeline Editor] Not loaded:', error);
+            showToast({ kind: 'error', reason: 'timeline-editor', title: 'Timeline Editor not loaded', message: 'Its code could not be downloaded. Check the connection, then try again.' });
+        }
     };
 
     routineContainer.appendChild(btnEditor);
@@ -202,11 +209,18 @@ export function setupRoutineTransport(player, controls) {
             player.pause();
         } else {
             if (player.routine.length === 0) {
+                 if (state.isLoading) return;
                  state.isLoading = true;
                  btnPlay.innerHTML = "⏳";
-                 await player.loadRoutineFromFile(assetUrl('routines/deep_thought.json'), state.loopActive);
-                 state.isLoading = false;
-                 player.play();
+                 try {
+                     await player.loadRoutineFromFile(assetUrl('routines/deep_thought.json'), state.loopActive);
+                     player.play();
+                 } catch (error) {
+                     console.warn('[Routine] Default routine not loaded:', error);
+                     showToast({ kind: 'error', reason: 'routine-bundled', title: 'Routine not loaded', message: 'The default routine could not be downloaded. Check the connection, then try again.' });
+                 } finally {
+                     state.isLoading = false;
+                 }
             } else {
                 if (player.lastPauseTime > 0) {
                     player.resume();
@@ -256,6 +270,6 @@ export function setupRoutineTransport(player, controls) {
 
     controls.appendChild(routineContainer);
 
-    return { btnPlay, statusDot, timeDisplay, progressFill, state };
+    return { btnPlay, statusDot, timeDisplay, progressFill, state, gallerySlot };
 }
 

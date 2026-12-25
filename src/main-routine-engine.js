@@ -5,9 +5,10 @@ import { AudioReactor } from './audio-reactor.js';
 import { MINI_ROUTINES } from './mini-routines.js';
 import { DOPAMINE_PATHWAY_DEMO } from './pathways.js';
 import { FIT_ZOOM } from './camera-framing.js';
-import { showErrorCard, hideErrorCard, switchToWebGLAction } from './ui/error-card.js';
+import { setupGpuRecovery } from './main-gpu-recovery.js';
+import { showToast } from './ui/toast.js';
 
-export function setupRoutineEngine(renderer, canvas, modeSelector, rendererInfo) {
+export function setupRoutineEngine(renderer, modeSelector) {
     // Setup Routine Engine integrating main UI with RoutinePlayer.
     // --- 1. SETUP ROUTINE PLAYER ---
     // Define explicit regions for easy scripting and better camera angles
@@ -64,64 +65,12 @@ export function setupRoutineEngine(renderer, canvas, modeSelector, rendererInfo)
 
     player.splineMap = explicitSplineMap;
 
-    // Ensure graceful WebGPU degradation handler is wired.
-    // The renderer owns the GPU lifecycle (device loss, disposal, re-creation —
-    // see BrainRenderer.handleDeviceLost/reinitialize). This layer only reacts:
-    // pause the timeline, offer recovery, resume the timeline.
-    const attachDeviceLostHandler = (rndr, plyr) => {
-        rndr.onDeviceLost = (info) => {
-            const telemetryData = {
-                event: "WebGPU_Context_Lost",
-                timestamp: performance.now(),
-                timelinePosition: plyr.currentTime,
-                reason: info?.reason,
-                message: info?.message
-            };
-            console.warn(`[Telemetry] WebGPU Context Lost:`, telemetryData);
-
-            plyr._deviceLost = true;
-            plyr.stop();
-
-            const recover = async () => {
-                try {
-                    console.log("[Telemetry] Attempting WebGPU Context Recovery...");
-                    hideErrorCard();
-
-                    // reinitialize() disposes the old buffers/pipelines/textures
-                    // before allocating a new set, so recovery does not leak.
-                    await rndr.reinitialize();
-                    console.log("[Telemetry] Renderer re-initialized.");
-
-                    // The new device needs the same loss handler attached.
-                    attachDeviceLostHandler(rndr, plyr);
-
-                    rndr.start();
-                    plyr._deviceLost = false;
-                    if (plyr.routine && plyr.routine.length > 0) {
-                        plyr.resume();
-                    }
-                    console.log(`[Telemetry] Timeline restored at position ${plyr.currentTime.toFixed(2)}s`);
-                } catch (e) {
-                    console.error("[Telemetry] Recovery failed:", e);
-                    showErrorCard({
-                        title: 'WebGPU Context Lost',
-                        message: `Recovery failed: ${e.message}`,
-                        actions: [switchToWebGLAction()],
-                        reason: 'device-lost',
-                    });
-                }
-            };
-            showErrorCard({
-                title: 'WebGPU Context Lost',
-                message: `The GPU connection was lost (Reason: ${info?.reason || 'unknown'}).`,
-                actions: [{ id: 'reconnect', label: 'Reconnect & Restore Timeline', onClick: recover }, switchToWebGLAction()],
-                reason: 'device-lost',
-            });
-        };
-    };
-    if (rendererInfo.usingWebGPU) {
-        attachDeviceLostHandler(renderer, player);
-    }
+    // Pause the timeline and recover when the GPU goes away, on either backend.
+    setupGpuRecovery(renderer, player);
+    player.subscribe((event) => {
+        if (event.type !== 'routine_error') return;
+        showToast({ kind: 'error', reason: 'routine-error', title: 'Routine stopped', message: 'An event in this routine failed, so playback was stopped. The view keeps running.' });
+    });
     console.log("[Neuro-Script Initialization Cycle] Routine Engine Instantiated.");
 
     window.playerState = player.state;

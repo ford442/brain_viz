@@ -3,6 +3,8 @@
 // localStorage/sessionStorage. Must run after mountControlsShell() has inserted
 // the tab/section markup into the DOM.
 export function initTabSwitching() {
+    // Reading storage throws where the browser blocks it (strict privacy settings).
+    const readStorage = (read) => { try { return read(); } catch { return null; } };
     const tabBtns = document.querySelectorAll('.tab-btn');
     const tabPanes = document.querySelectorAll('.tab-pane');
     const storageKey = 'neuro_weaver_active_tab';
@@ -23,7 +25,7 @@ export function initTabSwitching() {
     });
     const requestedTab = new URLSearchParams(window.location.search).get('openTab');
     const requestedTabId = requestedTab ? `tab-${requestedTab}` : null;
-    const savedTab = localStorage.getItem(storageKey);
+    const savedTab = readStorage(() => localStorage.getItem(storageKey));
     if (requestedTabId && document.getElementById(requestedTabId)) {
         activateTab(requestedTabId);
     } else if (savedTab && document.getElementById(savedTab)) {
@@ -51,7 +53,7 @@ export function initTabSwitching() {
     sectionHeaders.forEach(header => {
         const sectionId = header.dataset.section;
         if (!sectionId) return;
-        const saved = sessionStorage.getItem(sectionPrefix + sectionId);
+        const saved = readStorage(() => sessionStorage.getItem(sectionPrefix + sectionId));
         if (saved !== null) {
             if (saved === 'true') {
                 header.classList.add('expanded');

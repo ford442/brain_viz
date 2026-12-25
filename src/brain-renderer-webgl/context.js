@@ -124,6 +124,8 @@ export function applyContextMethods(Klass) {
          */
         buildGLResources() {
             const gl = /** @type {WebGL2RenderingContext} */ (this.gl);
+            // Read once: getParameter() every frame would stall the pipeline.
+            this.maxCanvasDimension = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
             gl.enable(gl.DEPTH_TEST);
             gl.enable(gl.BLEND);
             gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -167,6 +169,7 @@ export function applyContextMethods(Klass) {
                 this.buildGLResources();
             } catch (err) {
                 console.error('[BrainRendererWebGL] Context restore failed:', err);
+                this.onRenderFailed?.(err);
                 return;
             }
             this.isContextLost = false;

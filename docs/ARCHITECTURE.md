@@ -28,6 +28,10 @@ an exhaustive listing — use `Glob`/`Grep` or an Explore agent for that.
   `main-live-input-integration.js`) — application
   bootstrap, split by concern: DOM/control wiring, renderer construction and device-loss
   recovery, the `requestAnimationFrame` update loop, and per-feature integration glue.
+  **`src/main-features.js`** loads what the first frame does not need as separate chunks
+  ([`performance.md`](performance.md)).
+- **`src/error-boundary.js`**, **`src/frame-guard.js`**, **`src/main-gpu-recovery.js`** —
+  uncaught errors, throwing frames and GPU loss end in a recovery, a toast or the error card.
 
 ### Rendering core (shared by both backends)
 
@@ -106,7 +110,8 @@ an exhaustive listing — use `Glob`/`Grep` or an Explore agent for that.
 - **`src/synaptix-engine.js`** — AI tensor projection, phantom activations, frame
   playback, resonance metrics (see [`docs/SYNAPTIX_SPEC.md`](SYNAPTIX_SPEC.md)).
 - **`src/synaptix-coupling.js`** — human/AI regional coupling state.
-- **`src/inference-engine.js`** — ONNX Runtime SqueezeNet wrapper for AI "dreaming" mode.
+- **`src/inference-engine.js`** — SqueezeNet wrapper for AI "dreaming" mode; **`src/onnx-runtime.js`**
+  is the only module that imports ONNX Runtime and the model, and it loads on first use.
 
 ### Double Mirror sessions
 

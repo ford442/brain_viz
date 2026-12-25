@@ -23,6 +23,8 @@ Any of these, on any leg, during any step:
 
 - a console `error`, an uncaught `pageerror`, a `requestfailed`, or an HTTP 4xx/5xx
   response (console **warnings** are recorded but never fail);
+- ONNX Runtime, the model or another on-demand file requested on first load
+  (`scripts/lib/on-demand.mjs`), or a feature chunk that did not load;
 - `crossOriginIsolated !== true`, or the `#error` card showing on a supported browser;
 - a **blank canvas** (`scripts/lib/pixels.mjs`: fewer than 2 % of pixels differ from the
   frame's modal colour, measured with every overlay hidden) or a renderer whose
@@ -143,10 +145,10 @@ golden shows the same). Layout failures are never listed there.
 
 | State | How it is forced | Passes when |
 |---|---|---|
-| loading | the `.onnx` request is held open | the loading card shows the model row |
+| loading | Live Source is turned on and the `.onnx` request is held open | the loading card shows the model row |
 | touch (phone) | CDP touch events | one-finger drag rotates, pinch zooms, the bottom sheet opens and closes without horizontal scroll |
 | keyboard | `Tab` / `Enter` only | the panel toggle, a mode pill and an accordion section all work |
-| onnx-blocked | the `.onnx` request is aborted | a "synthetic activations" toast (`data-reason="onnx-fallback"`) |
+| onnx-blocked | Live Source is turned on and the `.onnx` request is aborted | a "synthetic activations" toast (`data-reason="onnx-fallback"`) |
 | no-webgpu | `navigator.gpu` deleted | WebGL2 starts and the header badge says "WebGL2 · debug renderer" |
 | unsupported | no WebGPU, no WebGL2 | the designed `#error` card names what is missing |
 | malformed-nwroutine | a truncated `.nwroutine` is imported | an error toast with a designed message (no parser text) |

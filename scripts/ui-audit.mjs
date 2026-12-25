@@ -221,6 +221,13 @@ async function runStates(browser, base, out, report, fail) {
         if (!ok) fail(`state ${name}: ${detail}`);
     };
 
+    // The model is fetched when AI dreaming is first turned on (SynaptiX tab, Live Source).
+    const startDreaming = (page) => page.evaluate(() => {
+        const toggle = /** @type {HTMLInputElement} */ (document.getElementById('live-source-enable'));
+        toggle.checked = true;
+        toggle.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
     // 1. Loading overlay: hold the ONNX model so the overlay is caught mid-load.
     {
         const { context, page } = await newPage();
@@ -229,6 +236,8 @@ async function runStates(browser, base, out, report, fail) {
         await page.route(/\.onnx(\?|$)/, async (route) => { await held; await route.continue(); });
         await page.goto(base, { waitUntil: 'domcontentloaded' });
         try {
+            await waitForApp(page);
+            await startDreaming(page);
             // The model row: the renderer is up and the (held) .onnx download is pending.
             await page.waitForSelector('#loading-overlay.visible [data-task="model"]', { timeout: 60_000 });
             await page.waitForTimeout(800);
@@ -313,6 +322,8 @@ async function runStates(browser, base, out, report, fail) {
         await page.route(/\.onnx(\?|$)/, (route) => route.abort('blockedbyclient'));
         await page.goto(base, { waitUntil: 'load' });
         try {
+            await waitForApp(page);
+            await startDreaming(page);
             await page.waitForSelector('.nw-toast.show[data-reason="onnx-fallback"]', { timeout: 60_000 });
             const text = await page.textContent('.nw-toast.show[data-reason="onnx-fallback"]');
             await shot(page, 'onnx-blocked-toast');

@@ -165,6 +165,7 @@ export function renderActivityTab() {
                             <option value="48">48³ — 110,592 voxels</option>
                             <option value="64">64³ — 262,144 voxels</option>
                         </select>
+                        <label class="session-check"><input id="voxel-dim-auto" type="checkbox" checked> Lower automatically when frames are slow</label>
                         <div id="voxel-dim-status" style="font-size:10px;color:#556677;margin-top:4px;"></div>
                     </div>
 

@@ -51,8 +51,7 @@ def verify() -> None:
 
             page.goto(APP_URL, wait_until="domcontentloaded")
             page.wait_for_selector("#canvas", state="attached", timeout=10000)
-            # ONNX Runtime init (or its synthetic fallback) takes a moment.
-            page.wait_for_timeout(3000)
+            page.wait_for_function("() => document.documentElement.dataset.nwFeatures === 'ready'", timeout=60000)
 
             overlay_visible = page.locator("#error.visible").count() > 0
             if overlay_visible:
@@ -65,21 +64,28 @@ def verify() -> None:
             assert status_text.startswith("status:"), f"Unexpected initial status: {status_text}"
             page.screenshot(path=str(output_dir / "ai_inference_initial.png"))
 
-            # No window.setSynaptiXLiveSource callback is defined in this smoke test,
-            # so enabling the toggle must fail closed: uncheck itself and report the reason.
-            page.evaluate(
-                "() => { const el = document.getElementById('live-source-enable'); "
-                "el.checked = true; el.dispatchEvent(new Event('change', { bubbles: true })); }"
+            # The model and ONNX Runtime wait until AI dreaming is used (docs/performance.md).
+            fetched = lambda: page.evaluate(
+                "() => performance.getEntriesByType('resource').map((e) => e.name)"
+                ".filter((n) => /\\.onnx|ort-wasm/.test(n) && !/[?&](url|import)/.test(n)).length"
             )
-            page.wait_for_timeout(300)
+            assert fetched() == 0, "The AI model or ONNX Runtime was fetched before it was needed"
 
-            status_after = page.locator("#live-source-status").text_content() or ""
-            assert "no callback defined" in status_after, (
-                f"Expected live source to fail closed without a callback, got: {status_after}"
+            # Without a window.setSynaptiXLiveSource callback the toggle runs the built-in SqueezeNet.
+            toggle = (
+                "(on) => { const el = document.getElementById('live-source-enable'); "
+                "el.checked = on; el.dispatchEvent(new Event('change', { bubbles: true })); }"
             )
-            checked = page.evaluate("() => document.getElementById('live-source-enable').checked")
-            assert checked is False, "Live source checkbox should auto-uncheck without a callback"
-            page.screenshot(path=str(output_dir / "ai_inference_no_callback.png"))
+            page.evaluate(toggle, True)
+            page.wait_for_function(
+                "() => /onnx-live token=/.test(document.getElementById('live-source-status').textContent)",
+                timeout=90000,
+            )
+            assert fetched() >= 2, "AI dreaming is live without having fetched the model and the runtime"
+            page.screenshot(path=str(output_dir / "ai_inference_live.png"))
+            page.evaluate(toggle, False)
+            status_after = page.locator("#live-source-status").text_content() or ""
+            assert "disconnected" in status_after, f"Expected the source to disconnect, got: {status_after}"
 
             if errors:
                 hard_errors = [

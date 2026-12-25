@@ -1,4 +1,6 @@
 // @ts-check
+import { FrameGuard } from '../frame-guard.js';
+
 /** @param {import('./types.js').WebGLRendererClass} Klass */
 export function applyLifecycleMethods(Klass) {
     Object.assign(Klass.prototype, /** @satisfies {import('./types.js').WebGLMixin} */ ({
@@ -43,8 +45,20 @@ export function applyLifecycleMethods(Klass) {
             this.drawScene(mvp);
         },
 
+        // Same contract as the WebGPU loop: a frame that throws costs that frame,
+        // one that throws every time stops the loop (src/frame-guard.js).
         render() {
             if (!this.isRunning || this.isContextLost) return;
+            this._frameGuard ??= new FrameGuard('BrainRendererWebGL', (error) => {
+                this.stop();
+                this.onRenderFailed?.(error);
+            });
+            const goOn = this._frameGuard.run(() => this.renderFrame());
+            if (this.frameHandle) cancelAnimationFrame(this.frameHandle);
+            this.frameHandle = goOn && this.isRunning ? requestAnimationFrame(() => this.render()) : null;
+        },
+
+        renderFrame() {
             // [Clipmap] Frame interval for getFrameTimings() (no GPU timestamps on WebGL2).
             const frameAt = performance.now();
             this._lastIntervalMs = this._lastRenderAt ? frameAt - this._lastRenderAt : null;
@@ -69,8 +83,6 @@ export function applyLifecycleMethods(Klass) {
 
             this.drawScene(mvp);
             this.framesRendered++;
-
-            this.frameHandle = requestAnimationFrame(() => this.render());
         },
 
         setVoxelData(float32Array) {
