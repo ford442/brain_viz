@@ -31,6 +31,7 @@
  * @typedef {Object} BrainRendererFacade
  * @property {HTMLCanvasElement} canvas
  * @property {boolean} isRunning
+ * @property {boolean} frameHeld - While true neither backend schedules animation frames; a check draws them with `renderFrame()` (src/frame-stepper.js).
  * @property {import('./types.js').RendererParams} params
  * @property {number} voxelDim - [Field Resolution] Current grid resolution; runtime, not a constant. Change it with `setVoxelDim()`.
  * @property {number} voxelCount
@@ -47,6 +48,7 @@
  * @property {() => void} start - Begin the render loop (sets `isRunning = true`).
  * @property {() => void} stop - Stop the render loop (sets `isRunning = false`).
  * @property {() => void} destroy - Permanently tear down: stop the loop, remove the canvas input listeners (one AbortController per renderer), set `isDestroyed`, and (WebGPU) free GPU resources. Idempotent. The factory calls it on a backend whose `initialize()` failed before falling back, so input is never handled twice.
+ * @property {() => void} renderFrame - Advance the field one step and draw it, scheduling nothing. Throws what the frame throws (`render()` guards it).
  * @property {() => void} render - Advance and draw one frame. Normally driven by `start()`'s internal `requestAnimationFrame` loop, not called directly by app code.
  *
  * @property {(newParams: Partial<import('./types.js').RendererParams>) => void} setParams - Merge params; flags `geometryDirty` when a geometry-affecting key changes.
@@ -136,6 +138,7 @@
  * @property {boolean} [isContextLost] - True while the GPU context is gone. WebGPU: once the device was lost, until reinitialize(). WebGL2: between 'webglcontextlost' and the automatic rebuild on 'webglcontextrestored'.
  * @property {boolean} [isDestroyed] - Set once destroy() has run.
  * @property {((error: unknown) => void)|null} [onRenderFailed] - App hook, both backends: the render loop threw on every frame and was stopped (src/frame-guard.js), or a WebGL context restore failed. main-gpu-recovery.js shows the error card.
+ * @property {number|null} [frameHandle] - The pending requestAnimationFrame of the render loop.
  * @property {number} [framesRendered] - Frames submitted/drawn since construction. render-watchdog.js reads it: a backend whose init succeeded but whose count never advances is shown the error card instead of a blank canvas.
  * @property {Object|null} [xrSession] - WebGL2 only (WebXR).
  * @property {boolean} [xrPresenting] - WebGL2 only (WebXR).

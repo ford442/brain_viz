@@ -41,6 +41,8 @@ export class RoutinePlayer {
         this.elapsedTime = 0; // Accumulated time in seconds
         this.playbackSpeed = 1.0;
         this.lastFrameTime = 0;
+        /** While true no tick is scheduled: only stepClock() moves the routine (src/frame-stepper.js). */
+        this.clockHeld = false;
 
         this.cursor = 0; // Index of the next event to fire
         this.loop = false;
@@ -359,9 +361,9 @@ export class RoutinePlayer {
      * stay "playing" with no tick scheduled) and subscribers get a `routine_error`
      * event. The render loop is separate and never notices.
      */
-    tick() {
+    tick(dt) {
         try {
-            this.advance();
+            this.advance(dt);
         } catch (error) {
             console.error('[Routine Engine] Playback stopped by an error:', error);
             this.stop();
@@ -369,8 +371,12 @@ export class RoutinePlayer {
         }
     }
 
-    /** One step of the timeline; schedules the next tick unless playback ended. */
-    advance() {
+    /**
+     * One step of the timeline; schedules the next tick unless playback ended.
+     * @param {number} [dt] Exact seconds to advance. Omitted: the wall-clock
+     *   time since the last tick (0 while the clock is held).
+     */
+    advance(dt) {
         if (!this.isPlaying || this.routine.length === 0) return;
         if (!this.renderer || this.renderer.isDestroyed) {
             this.stop();
@@ -383,7 +389,7 @@ export class RoutinePlayer {
         }
 
         const now = performance.now();
-        let deltaTime = this.calculateDriftFreeDeltaTime(now);
+        const deltaTime = dt ?? (this.clockHeld ? 0 : this.calculateDriftFreeDeltaTime(now));
         this.lastFrameTime = now;
 
         updateRespiration(this, deltaTime);
@@ -437,7 +443,30 @@ export class RoutinePlayer {
         this.scheduleTick();
     }
 
+    /** Take the timeline off wall time; only stepClock() moves it until releaseClock(). */
+    holdClock() {
+        this.clockHeld = true;
+        this.cancelScheduledTick();
+    }
+
+    /** Back to wall time, from now: the held interval is not caught up. */
+    releaseClock() {
+        if (!this.clockHeld) return;
+        this.clockHeld = false;
+        this.lastFrameTime = performance.now();
+        if (this.isPlaying) this.scheduleTick();
+    }
+
+    /**
+     * Advance a held timeline by exactly `dt` seconds (times playbackSpeed).
+     * @param {number} dt
+     */
+    stepClock(dt) {
+        if (this.clockHeld && this.isPlaying) this.tick(dt);
+    }
+
     scheduleTick() {
+        if (this.clockHeld) return;
         const xrSession = this.renderer?.xrSession;
         if (this.renderer?.xrPresenting && xrSession?.requestAnimationFrame) {
             this.timerSource = 'xr';

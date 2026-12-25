@@ -55,7 +55,7 @@ export function applyLifecycleMethods(Klass) {
             });
             const goOn = this._frameGuard.run(() => this.renderFrame());
             if (this.frameHandle) cancelAnimationFrame(this.frameHandle);
-            this.frameHandle = goOn && this.isRunning ? requestAnimationFrame(() => this.render()) : null;
+            this.frameHandle = goOn && this.isRunning && !this.frameHeld ? requestAnimationFrame(() => this.render()) : null;
         },
 
         renderFrame() {

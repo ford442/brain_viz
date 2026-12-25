@@ -10,6 +10,12 @@
 //   npm run smoke:prod -- http://localhost:4173/brain-viz/
 //   npm run smoke:prod -- https://test.1ink.us/brain-viz/
 //   npm run smoke:prod -- <url> --legs webgl,unsupported --out smoke-out
+//   npm run smoke:prod -- --cpu-throttle 4          # as on a machine 4× slower
+//
+// Nothing here may depend on how fast the machine draws. Wait for a condition
+// (framesRendered, elapsedTime, a field value), never for a length of time, and
+// where the number of frames matters, take the app off wall time and draw an exact
+// number of them (window.__routineDebug.frames, src/frame-stepper.js).
 //
 // Legs (default: all five):
 //   static       index.html is plain UTF-8, its entry script is served as JavaScript,
@@ -46,7 +52,7 @@ const ALL_LEGS = ['static', 'webgl', 'webgpu', 'unsupported', 'stalled'];
 // ---------------------------------------------------------------------------
 /** @param {string[]} argv */
 function parseArgs(argv) {
-    const opts = { url: '', legs: ALL_LEGS, out: join(ROOT, 'smoke-out'), requireWebgpu: false, expectSha: '', help: false };
+    const opts = { url: '', legs: ALL_LEGS, out: join(ROOT, 'smoke-out'), requireWebgpu: false, expectSha: '', cpuThrottle: 1, help: false };
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i];
         const value = () => {
@@ -58,6 +64,10 @@ function parseArgs(argv) {
         else if (a === '--out') opts.out = resolve(value());
         else if (a === '--expect-sha') opts.expectSha = value();
         else if (a === '--require-webgpu') opts.requireWebgpu = true;
+        else if (a === '--cpu-throttle') {
+            opts.cpuThrottle = Number(value());
+            if (!(opts.cpuThrottle >= 1)) throw new Error('--cpu-throttle needs a factor >= 1');
+        }
         else if (a === '-h' || a === '--help') opts.help = true;
         else if (a.startsWith('-')) throw new Error(`unknown option ${a}`);
         else if (!opts.url) opts.url = a;
@@ -246,6 +256,51 @@ class Leg {
         }
     }
 
+    /**
+     * Run `fn` with the app off wall time: no frame is drawn and no routine time
+     * passes until advanceFrames() is called.
+     * @template T @param {() => Promise<T>} fn @returns {Promise<T>}
+     */
+    async held(fn) {
+        await this.page.evaluate(() => window.__routineDebug.frames.hold());
+        try {
+            return await fn();
+        } finally {
+            await this.page.evaluate(() => window.__routineDebug?.frames.release()).catch(() => {});
+        }
+    }
+
+    /**
+     * Inside held(): draw exactly `n` frames (one field step each), advancing a
+     * playing routine by `dt` seconds before each.
+     * @param {number} [n] @param {number} [dt]
+     */
+    async advanceFrames(n = 1, dt = undefined) {
+        await this.page.evaluate(([frames, seconds]) => window.__routineDebug.frames.step(frames, seconds ?? undefined), [n, dt ?? null]);
+    }
+
+    /**
+     * The neural field: mean and peak magnitude, and the value of the voxel
+     * holding each world-space point (docs/tensor-physics.md §4).
+     * @param {number[][]} [points]
+     * @returns {Promise<{ mean: number, max: number, at: number[] }>}
+     */
+    field(points = []) {
+        return this.page.evaluate(async (pts) => {
+            const r = window.__routineDebug.renderer;
+            const data = await r.getVoxelDataSnapshot();
+            const d = r.voxelDim;
+            const axis = (w) => Math.min(d - 1, Math.max(0, Math.floor((w / 1.6 * 0.5 + 0.5) * d)));
+            let sum = 0;
+            let max = 0;
+            for (const v of data) {
+                sum += Math.abs(v);
+                max = Math.max(max, Math.abs(v));
+            }
+            return { mean: sum / data.length, max, at: pts.map(([x, y, z]) => data[axis(z) * d * d + axis(y) * d + axis(x)]) };
+        }, points);
+    }
+
     summary() {
         const failed = this.steps.filter((s) => !s.ok);
         return { name: this.name, ok: failed.length === 0, steps: this.steps, events: this.events, warnings: this.warnings, firstLoad: /** @type {any} */ (this).firstLoad ?? null, network: this.network };
@@ -402,6 +457,17 @@ async function flowStyles(leg, url) {
     });
 }
 
+// Where each region button injects (src/ui-utils.js).
+const REGION_BUTTONS = {
+    'stim-frontal': [0, 0, 1.2], 'stim-parietal': [0, 1.0, 0], 'stim-temporal': [1.0, 0, 0],
+    'stim-occipital': [0, 0, -1.2], 'stim-deep': [0, 0, 0],
+};
+// Field levels. One step of an idle field after a reset peaks near 0.002; one step
+// after a pulse peaks above 0.8 (electrical: everywhere; mercury: about 0.2).
+const PULSE_LEVEL = 0.5;
+const QUIET_LEVEL = 0.05;
+const MERCURY_LEVEL = 0.1;
+
 /** @param {Leg} leg */
 async function flowStimulus(leg) {
     const { page } = leg;
@@ -413,35 +479,48 @@ async function flowStimulus(leg) {
         ['stim-occipital', 'Occipital'], ['stim-deep', 'Deep brain'], ['stim-random', 'Random pulse'],
         ['stim-calm', 'Calm'], ['stim-reset', 'Reset'],
     ];
-    await leg.step('stimulus-buttons', async () => {
-        await page.evaluate(() => { /* start from a clean field */ document.getElementById('stim-reset')?.click(); });
-        await leg.framesAdvance(3);
+    await leg.step('stimulus-buttons', () => leg.held(async () => {
+        const levels = [];
         for (const [id, label] of buttons) {
             if (!(await page.locator(`#${id}`).count())) throw new Error(`button #${id} (${label}) is missing from the Stimulus tab`);
+            // A clean field for each, except for Reset itself, which must clear the pulse left here.
+            if (id !== 'stim-reset') await page.click('#stim-reset');
+            else {
+                await page.click('#stim-frontal');
+                await leg.advanceFrames(1);
+            }
             await page.click(`#${id}`);
-            await leg.framesAdvance(3);
+            await leg.advanceFrames(1);
+            const region = REGION_BUTTONS[id];
+            const f = await leg.field(region ? [region] : []);
+            const fail = (what) => { throw new Error(`${label}: ${what} (field peak ${f.max.toFixed(3)}, mean ${f.mean.toFixed(5)})`); };
+            if (region && !(f.at[0] > PULSE_LEVEL)) fail(`no pulse at [${region}], value ${f.at[0].toFixed(3)}`);
+            if ((id === 'stim-random' || id === 'stim-electrical') && !(f.max > PULSE_LEVEL)) fail('no pulse in the field');
+            if (id === 'stim-mercury' && !(f.max > MERCURY_LEVEL)) fail('no exposure in the field');
+            if ((id === 'stim-reset' || id === 'stim-calm') && !(f.max < QUIET_LEVEL)) fail('the field is not quiet');
+            levels.push(`${id.replace('stim-', '')} ${f.max.toFixed(2)}`);
             await leg.assertDrawn({ label: id });
         }
         await leg.shot('stimulus-after-reset');
-        return `${buttons.length} buttons`;
-    });
-    await leg.step('stimulus-changes-the-field', async () => {
-        // A region pulse must visibly change the frame (the field is lit), not just not throw.
+        return `${buttons.length} buttons, field peaks: ${levels.join(', ')}`;
+    }));
+    await leg.step('stimulus-changes-the-field', () => leg.held(async () => {
+        // A region pulse must light the field there and visibly change the frame.
+        // Frontal: it faces the camera. One click only: the renderers hold one
+        // stimulus at a time, so a second before the next frame replaces it.
+        const at = REGION_BUTTONS['stim-frontal'];
         await page.click('#stim-reset');
-        await leg.framesAdvance(5);
+        await leg.advanceFrames(3);
+        const before = (await leg.field([at])).at[0];
+        if (!(before < QUIET_LEVEL)) throw new Error(`the field is not quiet before the pulse (${before.toFixed(3)})`);
         await leg.assertDrawn({ label: 'before-pulse' });
-        // Frontal only: it faces the camera. The renderer holds one stimulus at a time, so a second
-        // click on Occipital (the far side) before the next frame would replace this pulse. Pulse
-        // until the capture is taken: that can outlast a single pulse on a software adapter.
         await page.click('#stim-frontal');
-        const pulsing = await page.evaluate(() => window.setInterval(() => document.getElementById('stim-frontal')?.click(), 200));
-        await leg.framesAdvance(4);
-        try {
-            return await leg.assertDrawn({ mustChange: true, label: 'after-pulse' });
-        } finally {
-            await page.evaluate((id) => window.clearInterval(id), pulsing);
-        }
-    });
+        await leg.advanceFrames(2);
+        const after = (await leg.field([at])).at[0];
+        if (!(after > PULSE_LEVEL)) throw new Error(`no pulse at [${at}] after clicking Frontal (${before.toFixed(3)} -> ${after.toFixed(3)})`);
+        const drawn = await leg.assertDrawn({ mustChange: true, label: 'after-pulse' });
+        return `frontal ${before.toFixed(3)} -> ${after.toFixed(3)}, ${drawn}`;
+    }));
 }
 
 /** @param {Leg} leg */
@@ -505,36 +584,49 @@ async function flowRoutines(leg, baseUrl) {
     await leg.step('routine-play-pause-resume', async () => {
         await page.click('.tab-btn[data-tab="tab-exchange"]');
         await page.selectOption('#exchange-library-select', 'deep_thought.json');
-        await page.click('#btn-exchange-load-bundled');
-        await page.waitForFunction(() => window.__routineDebug.player.routine.length > 0 && window.__routineDebug.player.isPlaying, null, { timeout: 30_000 });
         const t = () => page.evaluate(() => window.__routineDebug.player.elapsedTime);
-        const t0 = await t();
-        await page.waitForTimeout(5000);
-        const t1 = await t();
-        // Software rendering (SwiftShader) can give the routine clock well under real time; "advances" is the claim.
-        if (!(t1 > t0 + 0.25)) throw new Error(`routine clock did not advance over 5 s (${t0} -> ${t1})`);
-        await leg.assertDrawn({ label: 'routine-playing' });
-        await leg.shot('routine-playing');
+        const playing = (yes) => page.waitForFunction((v) => window.__routineDebug.player.isPlaying === v, yes, { timeout: 30_000 });
+        const DT = 0.05;
+        const near = (a, b) => Math.abs(a - b) < 1e-6;
 
-        // Pause via the transport's play/pause button, then resume.
-        await page.click('button[title="Play / Pause"]');
-        await page.waitForFunction(() => !window.__routineDebug.player.isPlaying, null, { timeout: 10_000 });
-        const p0 = await t();
-        await page.waitForTimeout(1200);
-        const p1 = await t();
-        if (Math.abs(p1 - p0) > 0.2) throw new Error(`routine kept running while paused (${p0} -> ${p1})`);
-        await page.click('button[title="Play / Pause"]');
-        await page.waitForFunction(() => window.__routineDebug.player.isPlaying, null, { timeout: 10_000 });
-        const r0 = await t();
-        // The clock moves at most 0.1 s per drawn frame (src/routine-engine/clock.js), and by now the
-        // routine is in Connectome, the slowest style: a fixed wait can see too few frames. Wait for the progress.
-        await page.waitForFunction((from) => window.__routineDebug.player.elapsedTime > from + 0.3, r0, { timeout: 30_000 }).catch(() => {});
-        const r1 = await t();
-        if (!(r1 > r0 + 0.3)) throw new Error(`routine did not resume (${r0} -> ${r1})`);
-        if (r0 < p1 - 0.5) throw new Error(`"resume" restarted the routine instead of continuing it (paused at ${p1.toFixed(1)} s, resumed at ${r0.toFixed(1)} s)`);
-        await leg.assertDrawn({ label: 'routine-resumed' });
+        // Held from before the load: routine time then moves only by the frames drawn here.
+        const summary = await leg.held(async () => {
+            await page.click('#btn-exchange-load-bundled');
+            await page.waitForFunction(() => window.__routineDebug.player.routine.length > 0 && window.__routineDebug.player.isPlaying, null, { timeout: 30_000 });
+            const start = await t();
+            if (start !== 0) throw new Error(`a held routine clock moved without a step (${start} s)`);
+            await leg.advanceFrames(44, DT);
+            const t1 = await t();
+            if (!near(t1, 44 * DT)) throw new Error(`44 frames of ${DT} s should be ${44 * DT} s of routine time, got ${t1}`);
+            // deep_thought.json stimulates the occipital lobe at 1.0, 1.5 and 2.0 s.
+            const lit = (await leg.field([REGION_BUTTONS['stim-occipital']])).at[0];
+            if (!(lit > QUIET_LEVEL * 4)) throw new Error(`the routine's occipital stimulus did not reach the field (${lit.toFixed(3)})`);
+            await leg.assertDrawn({ label: 'routine-playing' });
+            await leg.shot('routine-playing');
+
+            // Pause via the transport's play/pause button, then resume.
+            await page.click('button[title="Play / Pause"]');
+            await playing(false);
+            const p0 = await t();
+            await leg.advanceFrames(20, DT);
+            const p1 = await t();
+            if (p1 !== p0) throw new Error(`routine kept running while paused (${p0} -> ${p1})`);
+            await page.click('button[title="Play / Pause"]');
+            await playing(true);
+            const r0 = await t();
+            if (!near(r0, p1)) throw new Error(`"resume" did not continue from the pause (paused at ${p1} s, resumed at ${r0} s)`);
+            await leg.advanceFrames(20, DT);
+            const r1 = await t();
+            if (!near(r1, r0 + 20 * DT)) throw new Error(`routine did not resume (${r0} -> ${r1} over 20 frames of ${DT} s)`);
+            await leg.assertDrawn({ label: 'routine-resumed' });
+            return { r1, text: `clock 0.0 → ${t1.toFixed(1)} s, occipital ${lit.toFixed(2)}, paused, resumed → ${r1.toFixed(1)} s` };
+        });
+
+        // Released: the wall clock moves it again, at whatever rate this machine draws.
+        await page.waitForFunction((from) => window.__routineDebug.player.elapsedTime > from + 0.3, summary.r1, { timeout: 60_000 })
+            .catch(async () => { throw new Error(`routine clock stopped after release (${summary.r1} -> ${await t()})`); });
         await page.evaluate(() => window.__routineDebug.player.stop());
-        return `clock ${t0.toFixed(1)} → ${t1.toFixed(1)} s, paused, resumed → ${r1.toFixed(1)} s`;
+        return summary.text;
     });
 
     await leg.step('nwroutine-gallery-load', async () => {
@@ -711,7 +803,7 @@ async function runStalled(leg, url) {
 async function main() {
     const opts = parseArgs(process.argv.slice(2));
     if (opts.help) {
-        console.log('usage: npm run smoke:prod -- [url] [--legs static,webgl,webgpu,unsupported,stalled] [--out dir] [--expect-sha sha] [--require-webgpu]');
+        console.log('usage: npm run smoke:prod -- [url] [--legs static,webgl,webgpu,unsupported,stalled] [--out dir] [--expect-sha sha] [--require-webgpu] [--cpu-throttle factor]');
         return 0;
     }
     let server = null;
@@ -744,12 +836,16 @@ async function main() {
             console.error(`[smoke] FAIL: cannot launch a browser — ${reason}`);
             process.exit(1);
         }, extraArgs);
-        console.log(`[smoke] ${base}  (chromium ${browser.version()})`);
+        console.log(`[smoke] ${base}  (chromium ${browser.version()}${opts.cpuThrottle > 1 ? `, CPU throttled ${opts.cpuThrottle}×` : ''})`);
 
         for (const name of opts.legs) {
             console.log(`\n[smoke] leg: ${name}`);
             const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
             const page = await context.newPage();
+            if (opts.cpuThrottle > 1) {
+                const cdp = await context.newCDPSession(page);
+                await cdp.send('Emulation.setCPUThrottlingRate', { rate: opts.cpuThrottle });
+            }
             const leg = new Leg(name, page, join(opts.out, 'screenshots', name), allow, origin);
             /** @type {any} */ (leg).version = null;
             try {

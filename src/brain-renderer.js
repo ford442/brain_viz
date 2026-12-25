@@ -92,6 +92,8 @@ export class BrainRenderer {
         this.pathwayState = createPathwayState();
         this.pathwaySelections = [];
         this.isRunning = false;
+        /** True while a check steps frames by hand (src/frame-stepper.js): none are scheduled. */
+        this.frameHeld = false;
         /** Frames submitted to the GPU (render-watchdog.js reads it to tell "initialised" from "rendering"). */
         this.framesRendered = 0;
         this.tensorPlaybackMode = false; // [BCI] When true, compute shader skipped; TensorPlayer drives the voxel buffer
