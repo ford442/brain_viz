@@ -14,9 +14,10 @@ const MAX_MANIFEST_BYTES = 1024 * 1024;
 /** @public verification/verify_session.py imports this in the browser. */
 export const MAX_CHUNK_BYTES = 16 * 1024 * 1024;
 /**
- * Values in a default-resolution (32³) tensor chunk. Retained as a named
- * export for callers that only ever deal with the default grid; anything that
- * can see more than one resolution should use `tensorValueCountFor(dim)`.
+ * Values in a default-resolution (32³) tensor chunk, for callers that only ever
+ * deal with the default grid. A recording at another resolution declares it in
+ * the manifest's `tensor.shape` (read it with `manifestVoxelDim()`) and holds
+ * `voxelCountFor(dim)` values per chunk.
  *
  * @public verification/verify_session.py imports this in the browser.
  */

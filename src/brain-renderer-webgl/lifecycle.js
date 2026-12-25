@@ -118,7 +118,8 @@ export function applyLifecycleMethods(Klass) {
             this.isRunning = true;
             // While the context is lost, remember the request; restore resumes.
             if (this.isContextLost) { this._resumeAfterRestore = true; return; }
-            this.render();
+            // A held loop stays held across a context restore (src/frame-stepper.js).
+            if (!this.frameHeld) this.render();
         },
 
         stop() {
