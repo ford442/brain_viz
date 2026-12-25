@@ -38,7 +38,6 @@ Key capabilities:
 | **Deployment** | Manual: `npm run build && npm run deploy` (root `deploy.py`, bundle upload to the storage service; token from `DEPLOY_TOKEN`) |
 
 **Dependencies (`package.json`):**
-- `marked` — Markdown rendering (used in narrative overlays)
 - `onnxruntime-web` — ONNX inference in the browser
 - `playwright` — Browser automation (verification)
 - `vite` — Dev server and build

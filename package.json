@@ -56,14 +56,13 @@
     "globals": "^17.13.0",
     "knip": "^6.45.1",
     "pixelmatch": "^7.2.0",
+    "playwright": "^1.58.2",
     "pngjs": "^7.0.0",
     "typescript": "^7.0.2",
     "vite": "^5.4.21"
   },
   "dependencies": {
-    "marked": "^17.0.4",
     "onnxruntime-web": "^1.23.2",
-    "playwright": "^1.58.2",
-    "ws": "^8.18.3"
+    "ws": "^8.23.4"
   }
 }
