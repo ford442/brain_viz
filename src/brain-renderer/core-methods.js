@@ -376,7 +376,8 @@ export function applyCoreMethods(Target) {
         // Nothing to draw with until reinitialize(): main-gpu-recovery.js starts the loop then.
         if (!this.device || this.isContextLost) return;
         this.isRunning = true;
-        this.render();
+        // A held loop stays held across a device recovery (src/frame-stepper.js).
+        if (!this.frameHeld) this.render();
     };
 
     Target.prototype.stop = function() {

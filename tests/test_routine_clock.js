@@ -150,3 +150,16 @@ await test('a held clock moves only when stepped, by exactly the step, then resu
     assert.ok(Math.abs(player.elapsedTime - pausedAt - 0.52) < 1e-9, 'the held interval is not caught up');
     player.stop();
 });
+
+await test('start() on a held renderer, as after a context restore, draws nothing', async () => {
+    const { BrainRendererWebGL } = await import('../src/brain-renderer-webgl.js');
+    const { BrainRenderer } = await import('../src/brain-renderer.js');
+    for (const Backend of [BrainRendererWebGL, BrainRenderer]) {
+        for (const [frameHeld, expected] of [[true, 0], [false, 1]]) {
+            let drawn = 0;
+            const renderer = { frameHeld, device: {}, render: () => { drawn++; } };
+            Backend.prototype.start.call(/** @type {any} */ (renderer));
+            assert.equal(drawn, expected, `${Backend.name} frameHeld=${frameHeld}`);
+        }
+    }
+});

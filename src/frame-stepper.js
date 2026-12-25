@@ -23,7 +23,9 @@ export function createFrameStepper(renderer, player) {
 
         /**
          * Draw exactly `frames` frames, one field step each, advancing a playing
-         * routine by `dt` seconds before each one.
+         * routine by `dt` seconds before each one. In WASM hybrid mode a frame
+         * only requests a step from the Worker, so the field read back lags
+         * behind the frames drawn (docs/wasm-engine.md).
          * @param {number} [frames]
          * @param {number} [dt]
          * @returns {Promise<number>} `framesRendered` afterwards.
