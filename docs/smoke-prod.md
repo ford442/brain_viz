@@ -37,7 +37,7 @@ one `reason` each. Do not add an entry to make a failure go away — fix the fai
 
 | Leg | What it checks |
 |---|---|
-| `static` | `index.html` is plain UTF-8 with COOP/COEP headers; the entry script is served as JavaScript (not an SPA fallback); `version.json` parses (prints the SHA); the entry chunk name is written to the report so a deploy can be compared with the local `dist/index.html`. |
+| `static` | `index.html` is UTF-8 (a BOM is allowed, UTF-16 is not) with COOP/COEP headers; the entry script is served as JavaScript (not an SPA fallback); `version.json` parses (prints the SHA); the entry chunk name is written to the report so a deploy can be compared with the local `dist/index.html`. |
 | `webgl` | `?renderer=webgl`: the page loads isolated and drawing, then every core flow below. |
 | `webgpu` | The primary renderer on SwiftShader, same flows. **SKIP** only when no adapter exists (the app falls back to WebGL2 by design). When an adapter comes up and the canvas is blank or frames stop, it **fails** — it never skips. |
 | `stalled` | An init script starves `requestAnimationFrame` after start-up: the renderer stays "running" and reports no error, exactly the blank-canvas failure mode. The render watchdog (`src/render-watchdog.js`) must replace the page with the `Renderer Not Responding` card and a way forward. |

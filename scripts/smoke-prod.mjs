@@ -609,7 +609,12 @@ async function runStatic(leg, base, out) {
             if (!headers[h]) throw new Error(`missing response header ${h} (crossOriginIsolated needs COOP + COEP)`);
         }
         const body = await res.body();
-        if (body.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])) || body.subarray(0, 64).includes(0)) throw new Error('index.html is not plain UTF-8');
+        // A UTF-8 BOM is fine, and on the live hosts needed: deploy.py writes the directory
+        // index with one because the server labels that file charset=utf-16.
+        const bom = body.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]));
+        const utf16Bom = (body[0] === 0xff && body[1] === 0xfe) || (body[0] === 0xfe && body[1] === 0xff);
+        if (utf16Bom || body.subarray(0, 64).includes(0)) throw new Error('index.html is UTF-16, not UTF-8');
+        if (!bom && /charset=utf-16/i.test(headers['content-type'] ?? '')) throw new Error('index.html is served as charset=utf-16 with no UTF-8 BOM to override it');
         html = body.toString('utf8');
         return `COOP=${headers['cross-origin-opener-policy']} COEP=${headers['cross-origin-embedder-policy']}`;
     });

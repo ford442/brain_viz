@@ -10,12 +10,20 @@ Usage (the ONLY deploy command; there is no second script):
   DEPLOY_TOKEN=... DEPLOY_TARGET=test npm run deploy     # test.1ink.us/brain-viz/
   DEPLOY_TOKEN=... DEPLOY_TARGET=go   npm run deploy     # go.1ink.us/brain-viz/
 
+Rollback (docs/release.md, "Rolling back"):
+  DEPLOY_TARGET=go python3 deploy.py --archive prev.zip            # save what is live
+  DEPLOY_TOKEN=... DEPLOY_TARGET=go python3 deploy.py --rollback prev.zip
+
+The host's directory index is a file called 1ink.1ink, not index.html, so a
+deploy writes index.html to both names (see build_zip).
+
 Refuses to upload unless (see preflight()):
   * the git working tree is clean (no modified or untracked files),
   * dist/version.json exists, was built from the current HEAD on a clean tree,
   * dist/index.html is UTF-8 (no BOM / UTF-16) and every asset URL it
     references is under /brain-viz/ and exists in dist/.
-After upload it fetches <site>/brain-viz/version.json and checks the SHA.
+After upload it fetches <site>/brain-viz/version.json and checks the SHA, then
+<site>/brain-viz/ and checks that it loads the same entry script as dist/.
 `--skip-live-check` / DEPLOY_SKIP_LIVE_CHECK=1 turns off that last step only.
 
 Requirements:
@@ -46,6 +54,7 @@ Redirects — also server config, not something this script can ship:
   /brain-viz/. It has to be included in the test.1ink.us server block by hand.
 """
 
+import codecs
 import io
 import json
 import os
@@ -85,6 +94,39 @@ DEPLOY_TIMEOUT: int = int(os.getenv("DEPLOY_TIMEOUT", "600"))
 # drop them whenever the new content happens to have the same byte length
 # (version.json differs only in the sha/timestamp digits).
 ALWAYS_UPLOAD = {"index.html", "version.json"}
+
+# What the host serves for "<folder>/". It wins over index.html, so a deploy that
+# leaves it behind changes nothing a visitor sees.
+DIRECTORY_INDEX = "1ink.1ink"
+
+
+def _decode_html(raw: bytes) -> str:
+    """Decode a page the way a browser would when it starts with a BOM."""
+    if raw[:2] in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE):
+        return raw.decode("utf-16", errors="replace")
+    return raw.decode("utf-8-sig", errors="replace")
+
+
+def _asset_refs(html: str) -> list:
+    """Same-origin src/href values: no schemes, protocol-relative URLs or fragments."""
+    urls = re.findall(r'(?:src|href)="([^"]+)"', html)
+    return [u for u in urls if not re.match(r"^([a-zA-Z][a-zA-Z0-9+.-]*:|//|#)", u)]
+
+
+def _entry_script(html: str) -> Optional[str]:
+    match = re.search(r'<script type="module"[^>]*\ssrc="([^"]+)"', html)
+    return match.group(1) if match else None
+
+
+def site_url(target: str) -> str:
+    host = "go.1ink.us" if target == "go" else "test.1ink.us"
+    return f"https://{host}/{TARGET_FOLDER or PROJECT_NAME}/"
+
+
+def _get(url: str) -> "requests.Response":
+    return requests.get(
+        url, timeout=60, headers={"Cache-Control": "no-cache"}, allow_redirects=False
+    )
 
 
 def _git(*args: str) -> str:
@@ -147,16 +189,24 @@ def preflight(build_path: Path) -> list:
                 problems.append(f"dist/index.html is not valid UTF-8 ({exc})")
                 html = None
             if html is not None:
-                urls = re.findall(r'(?:src|href)="([^"]+)"', html)
-                # Only same-origin references matter: skip schemes (https:, data:, mailto:),
-                # protocol-relative URLs and fragments. Everything else (/x, ./x, x) is local.
-                local = [u for u in urls if not re.match(r"^([a-zA-Z][a-zA-Z0-9+.-]*:|//|#)", u)]
-                for u in local:
+                for u in _asset_refs(html):
                     if not u.startswith("/brain-viz/"):
                         problems.append(f"index.html references {u!r}, outside /brain-viz/")
                     elif not (build_path / u[len("/brain-viz/"):].split("?")[0].split("#")[0]).exists():
                         problems.append(f"index.html references {u}, which is not in dist/")
     return problems
+
+
+def directory_check(site: str, expected_entry: Optional[str]) -> bool:
+    """The URL people visit must load the build that was just uploaded."""
+    try:
+        got = _entry_script(_decode_html(_get(site).content))
+    except Exception as exc:
+        print(f"  ! live check failed: {site}: {exc}")
+        return False
+    ok = got is not None and got == expected_entry
+    print(f"  {'OK' if ok else 'MISMATCH'}: {site} loads {got} (expected {expected_entry})")
+    return ok
 
 
 def live_check(target_host: str, remote_folder: str, expected_sha: str) -> bool:
@@ -213,6 +263,12 @@ def build_zip(build_path: Path, skip_sizes=None) -> bytes:
                 continue
             zf.write(file, rel_s)
             print(f"  + {rel}")
+        index = build_path / "index.html"
+        if index.is_file():
+            # The host labels this file charset=utf-16 (it used to be a UTF-16 copy).
+            # A BOM outranks the header, so UTF-8 with a BOM decodes correctly.
+            zf.writestr(DIRECTORY_INDEX, codecs.BOM_UTF8 + index.read_bytes())
+            print(f"  + {DIRECTORY_INDEX} (copy of index.html)")
     return buf.getvalue()
 
 
@@ -226,6 +282,18 @@ def _print_partial_failures(data: dict) -> None:
 
 def deploy_bundle(build_path: Path) -> bool:
     """Zip the build and upload it as a single archive."""
+    target_folder = TARGET_FOLDER.strip()
+
+    print("Building zip archive...")
+    print("Checking remote file sizes...")
+    skip_sizes = fetch_remote_sizes(target_folder or PROJECT_NAME, DEPLOY_TARGET)
+    zip_bytes = build_zip(build_path, skip_sizes)
+    print(f"Archive size: {len(zip_bytes) / 1024:.1f} KB\n")
+    return upload_zip(zip_bytes)
+
+
+def upload_zip(zip_bytes: bytes) -> bool:
+    """Upload one archive to DEPLOY_TARGET, with retries."""
     url = f"{CONTABO_BASE_URL}/api/deploy/{PROJECT_NAME}/zip"
     headers = {}
     if DEPLOY_TOKEN:
@@ -235,21 +303,6 @@ def deploy_bundle(build_path: Path) -> bool:
     target_folder = TARGET_FOLDER.strip()
     if target_folder:
         form_data["target_folder"] = target_folder
-
-    print("Building zip archive...")
-    target_folder_for_sizes = globals().get("DEPLOY_FOLDER") or globals().get("TARGET_FOLDER") or PROJECT_NAME
-    if "target_folder" in locals() and target_folder:
-        target_folder_for_sizes = target_folder
-    target_site_for_sizes = globals().get("DEPLOY_TARGET", "test")
-    print("Checking remote file sizes...")
-    skip_sizes = fetch_remote_sizes(target_folder_for_sizes, target_site_for_sizes)
-    zip_bytes = build_zip(build_path, skip_sizes)
-    print(f"Archive size: {len(zip_bytes) / 1024:.1f} KB\n")
-
-    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as _zf:
-        if not _zf.namelist():
-            print("All files identical in size on the target; nothing to upload.")
-            return True
 
     for attempt in range(1, DEPLOY_MAX_RETRIES + 1):
         if attempt > 1:
@@ -300,7 +353,80 @@ def deploy_bundle(build_path: Path) -> bool:
     return False
 
 
+def archive_live(out: Path) -> bool:
+    """Save what DEPLOY_TARGET serves now, as an archive --rollback can upload."""
+    site = site_url(DEPLOY_TARGET)
+    listed = fetch_remote_sizes(TARGET_FOLDER, DEPLOY_TARGET)
+    names = set(listed) | {"index.html", DIRECTORY_INDEX, "version.json"}
+    required = {"index.html", DIRECTORY_INDEX}
+    for name in ("index.html", DIRECTORY_INDEX):
+        for ref in _asset_refs(_decode_html(_get(site + name).content)):
+            ref = ref.split("?")[0].split("#")[0]
+            prefix = f"/{TARGET_FOLDER}/"
+            ref = ref[len(prefix):] if ref.startswith(prefix) else re.sub(r"^\./", "", ref)
+            names.add(ref)
+            required.add(ref)
+
+    files = {}
+    for name in sorted(names):
+        response = _get(site + name)
+        if response.status_code == 200:
+            files[name] = response.content
+            print(f"  + {name} ({len(response.content)} bytes)")
+        else:
+            print(f"  - {name}: HTTP {response.status_code}")
+    missing = sorted(required - set(files))
+    if missing:
+        print(f"ERROR: the live site does not serve {', '.join(missing)}; nothing archived.")
+        return False
+    if not listed:
+        print("WARNING: the server listed no files; only what index.html names was archived.")
+    if "version.json" not in files:
+        # Without this, a rollback would leave the newer build's version.json live.
+        files["version.json"] = (json.dumps(
+            {"version": "pre-release archive", "sha": None, "rollback": True, "archivedFrom": site},
+            indent=2,
+        ) + "\n").encode()
+        print("  + version.json (marker: the archived site had none)")
+
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for name, content in sorted(files.items()):
+            zf.writestr(name, content)
+    print(f"Archived {len(files)} file(s) from {site} to {out}")
+    return True
+
+
+def rollback(archive: Path) -> bool:
+    """Upload an --archive file over DEPLOY_TARGET and check every file is served."""
+    with zipfile.ZipFile(archive) as zf:
+        files = {name: zf.read(name) for name in zf.namelist()}
+    missing = {"index.html", DIRECTORY_INDEX, "version.json"} - set(files)
+    if missing:
+        print(f"ERROR: {archive} is not a site archive; it lacks {', '.join(sorted(missing))}.")
+        return False
+    site = site_url(DEPLOY_TARGET)
+    print(f"Rolling {site} back to {archive} ({len(files)} files)")
+    if not upload_zip(archive.read_bytes()):
+        return False
+    ok = True
+    for name, content in sorted(files.items()):
+        # "" is the directory URL: what a visitor actually gets.
+        for path in ([name, ""] if name == DIRECTORY_INDEX else [name]):
+            same = _get(site + path).content == content
+            ok = ok and same
+            print(f"  {'OK' if same else 'MISMATCH'}: {site}{path}")
+    return ok
+
+
 def main():
+    for flag, action in (("--archive", archive_live), ("--rollback", rollback)):
+        if flag in sys.argv:
+            at = sys.argv.index(flag) + 1
+            if at >= len(sys.argv):
+                print(f"ERROR: {flag} needs a .zip path.")
+                sys.exit(2)
+            sys.exit(0 if action(Path(sys.argv[at])) else 1)
+
     target_host = "go.1ink.us" if DEPLOY_TARGET == "go" else "test.1ink.us"
     remote_folder = TARGET_FOLDER or PROJECT_NAME
     print(
@@ -343,8 +469,10 @@ def main():
     if success and not (
         "--skip-live-check" in sys.argv or os.getenv("DEPLOY_SKIP_LIVE_CHECK") == "1"
     ):
-        print("Verifying live version.json ...")
+        print("Verifying the live site ...")
         success = live_check(target_host, remote_folder, _git("rev-parse", "HEAD"))
+        entry = _entry_script((build_path / "index.html").read_text(encoding="utf-8"))
+        success = directory_check(site_url(DEPLOY_TARGET), entry) and success
 
     print(f"\n=== {'Deployment complete' if success else 'Deployment finished with errors'} ===")
     sys.exit(0 if success else 1)

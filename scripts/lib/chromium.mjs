@@ -28,19 +28,18 @@ function cachedChromiumBuilds() {
         .filter(existsSync);
 }
 
-// ANGLE must sit on the same Vulkan SwiftShader as Dawn. With
-// `--use-angle=swiftshader` (ANGLE's SwiftShader GL path) the GPU process has
-// no SharedImage backing for a WebGPU canvas swap chain ("Could not find
-// SharedImageBackingFactory … WebgpuSwapChainTexture"), so the first
-// getCurrentTexture() after a present loses the device with reason
-// 'destroyed' — compute-only work (the WGSL oracle) is unaffected, but every
-// canvas check dies after ~2 frames.
+// `--use-angle=swiftshader` is what keeps the canvas alive. With
+// `--use-angle=vulkan`, stock Chrome for Testing 145, 159 and 161 lose the
+// device ('destroyed') one to three frames after a WebGPU canvas first presents,
+// with no app code involved; compute-only work (the WGSL oracle) is unaffected.
+// A browser that is wrapped with extra switches can hide this, so test a change
+// here against an unmodified Chrome for Testing (CHROME_PATH=…).
 export const SOFTWARE_WEBGPU_ARGS = [
     '--enable-unsafe-webgpu',
     '--enable-features=Vulkan',
     '--use-vulkan=swiftshader',
     '--use-webgpu-adapter=swiftshader',
-    '--use-angle=vulkan',
+    '--use-angle=swiftshader',
     '--enable-unsafe-swiftshader',
     '--disable-gpu-watchdog',
 ];
