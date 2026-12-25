@@ -2,7 +2,7 @@ import { SESSION_CHUNK_TYPES, decodeAudioPayload, decodeNotePayload, decodeTenso
 import { getAnatomicalRegionMeans } from './synaptix-coupling.js';
 import { DEFAULT_VOXEL_DIM } from './voxel-dim.js';
 
-export function pearsonCorrelation(xs, ys) {
+function pearsonCorrelation(xs, ys) {
     if (xs.length !== ys.length || xs.length < 2) return 0;
     const mx = xs.reduce((sum, value) => sum + value, 0) / xs.length;
     const my = ys.reduce((sum, value) => sum + value, 0) / ys.length;

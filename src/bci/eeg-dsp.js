@@ -204,5 +204,3 @@ export class EEGProcessor {
         return clamp01((value - Math.log10(defaults[band] || 1) + 1.5) / 3.0);
     }
 }
-
-export { DEFAULT_BANDS };

@@ -87,7 +87,7 @@ export function describeGpuDiagnostics(renderer) {
  * The full plain-text report the "Copy diagnostics" button copies.
  * @param {any} renderer
  */
-export function gpuDiagnosticsReport(renderer) {
+function gpuDiagnosticsReport(renderer) {
     return formatDiagnosticsReport(renderer.capabilities, {
         userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
         pipelines: typeof renderer.getPipelineStatus === 'function' ? renderer.getPipelineStatus() : null,

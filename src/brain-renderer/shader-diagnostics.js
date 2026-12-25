@@ -79,7 +79,7 @@ export class ShaderCompilationError extends Error {
  * opened with `?gpuDebug` (so a user can produce a useful bug report from
  * production). Never true in Node.
  */
-export function shaderChecksEnabled() {
+function shaderChecksEnabled() {
     let dev = false;
     try {
         // Written literally so Vite can replace it; undefined in plain Node.

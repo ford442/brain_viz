@@ -68,7 +68,7 @@ brain_viz/
 │   ├── routine-player.js       # Timed sequence engine (extensible event system)
 │   ├── tensor-player.js        # BCI tensor frame playback + synthetic pattern generators
 │   ├── bci/                     # Live EEG adapters, DSP, tensor projection, recording/replay
-│   ├── tensor-utils.js         # Lightweight `Tensor` helper class (data + shape ops)
+│   ├── tensor-utils.js         # Per-lobe activity statistics of a field
 │   ├── webxr-manager.js        # XR session, stereo rig, navigation, ray stimuli
 │   ├── wasm-engine.js          # [Phase 1] JS loader + bridge for C++ BrainTensorEngine WASM module
 │   ├── inference-engine.js     # SqueezeNet wrapper for AI mode; loads onnx-runtime.js on first use
@@ -155,7 +155,7 @@ brain_viz/
 - **`routine-player.js`** — Orchestrates timed events (stimulus, camera, lerp, audio, text, choice/branching). Supports sub-routines, procedural generation, CSV parsing, and an extensible handler registry.
 - **`tensor-player.js`** — Generates synthetic BCI patterns (alpha waves, working memory, visual burst, seizure spread, meditation) and loads `.bin`, `.npy`, and `.csv` tensor series.
 - **`bci/`** — Normalizes Muse Classic/Athena and OpenBCI samples, derives alpha/beta/gamma features, projects them into the human tensor, and owns local `.nwbci` recording/replay.
-- **`tensor-utils.js`** — Lightweight `Tensor` helper class providing data validation, `reshape()`, and `normalize()` operations for Float32Array-based tensors.
+- **`tensor-utils.js`** — `computeLobeStats()`: mean and variance of the field per lobe, for sonification.
 - **`webxr-manager.js`** — Owns immersive VR/AR session lifecycle, per-eye WebGL matrices, controller/hand input, lobe viewpoints, and routine-driven XR rig state.
 - **`wasm-engine.js`** — [Phase 1] JavaScript loader and bridge for the C++ `BrainTensorEngine` WASM module. Provides `WasmTensorEngine` class with `init()`, `update()`, `injectStimulus()`, `getTensorData()`, `benchmark()`, and `dispose()`. Gracefully falls back when WASM build is absent.
 - **`main.js`** — Wires the DOM UI to the renderer, sets up keyboard shortcuts, initializes `RoutinePlayer`, `AudioReactor`, `TensorPlayer`, and `InferenceEngine`, runs the main update loop, then loads the feature chunks (`main-features.js`). Also wires the WASM engine toggle UI.

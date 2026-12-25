@@ -35,7 +35,7 @@ function nextRouteId() {
     return `route_${Date.now().toString(36)}_${(routeIdCounter++).toString(36)}`;
 }
 
-export function createRoute(overrides = {}) {
+function createRoute(overrides = {}) {
     return {
         id: overrides.id || nextRouteId(),
         source: REACTIVITY_SOURCES.includes(overrides.source) ? overrides.source : 'bass',

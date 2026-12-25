@@ -19,7 +19,7 @@
 import { AFFINITY_SLOTS, BRICK_CHUNK_DIM, FINE_LATTICE_DIM, chunkKey } from './brick-layout.js';
 
 /** Default cache capacity: every coarse map plus a few bricks' worth of fine chunks. */
-export const DEFAULT_AFFINITY_CACHE_BYTES = 64 * 1024 * 1024;
+const DEFAULT_AFFINITY_CACHE_BYTES = 64 * 1024 * 1024;
 
 /**
  * A chunk with no tract slot above the shader's 0.01 cutoff. Stored instead of

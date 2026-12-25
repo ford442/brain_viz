@@ -33,7 +33,7 @@ export const PATCH_VERTEX_FLOATS = 10;
 /** Floats per patch soma: position.xyz, scale, apical axis.xyz, layer depth (0..1), phase, seed, edgeFade, layer index. */
 export const PATCH_SOMA_FLOATS = 12;
 
-export const PATCH_SOMA_COUNT = 1400;
+const PATCH_SOMA_COUNT = 1400;
 
 /**
  * Depth of the modelled cortical sheet below the pial surface, world units.
@@ -60,7 +60,7 @@ const CORTICAL_LAYERS = Object.freeze([
  * half-size so the patch is driven by fine-brick texels, not the coarse
  * fallback, everywhere except its fading rim.
  */
-export const PATCH_HALF_EXTENT = BRICK_WORLD_SIZE * 0.42;
+const PATCH_HALF_EXTENT = BRICK_WORLD_SIZE * 0.42;
 
 /**
  * @param {number[]} v
@@ -97,7 +97,7 @@ function smoothstep(e0, e1, x) {
  * @param {number} u
  * @param {number} v
  */
-export function radialFade(u, v) {
+function radialFade(u, v) {
     const r = Math.hypot(u * 2 - 1, v * 2 - 1);
     return 1 - smoothstep(0.6, 0.95, r);
 }
@@ -300,6 +300,3 @@ export function* generateCorticalPatch(geometry, frame, { grid = PATCH_GRID, som
  * @property {number} cosInner
  * @property {number} cosOuter
  */
-
-/** The layer table, for the HUD and the tests. */
-export const PATCH_LAYERS = CORTICAL_LAYERS;

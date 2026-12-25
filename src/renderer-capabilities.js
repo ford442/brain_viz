@@ -130,7 +130,7 @@ export function supportedVoxelDimsFor(limits) {
  * @param {T} value
  * @returns {T}
  */
-export function deepFreeze(value) {
+function deepFreeze(value) {
     if (value && typeof value === 'object' && !Object.isFrozen(value)) {
         Object.freeze(value);
         for (const child of Object.values(value)) deepFreeze(child);

@@ -12,7 +12,7 @@ export const MAX_AUTO_RECOVERIES = 2;
 export const RECOVERY_WINDOW_MS = 60_000;
 const RETRY_DELAY_MS = 1500;
 /** A lost WebGL context the browser has not restored after this long gets the card. */
-export const RESTORE_BUDGET_MS = 5000;
+const RESTORE_BUDGET_MS = 5000;
 
 /**
  * Whether another automatic recovery is allowed: a GPU that dies again right

@@ -74,7 +74,7 @@ export const BUILTIN_ROUTINES = Object.freeze([
   },
 ]);
 
-export const BUILTIN_AUTHOR = 'Neuro-Weaver';
+const BUILTIN_AUTHOR = 'Neuro-Weaver';
 
 /**
  * Wrap a built-in routine array as a package. Built-ins have no `created`

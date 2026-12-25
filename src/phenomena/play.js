@@ -22,7 +22,7 @@ import { emitText } from '../routine-handlers/helpers.js';
  * @param {number} intensity
  * @returns {number}
  */
-export function resolveValue(spec, intensity) {
+function resolveValue(spec, intensity) {
     if (typeof spec === 'number') return spec;
     let v = (spec.base ?? 0) + (spec.scale ?? 0) * intensity;
     if (spec.min !== undefined) v = Math.max(spec.min, v);
@@ -36,7 +36,7 @@ export function resolveValue(spec, intensity) {
  * @param {number} fallback - fraction of duration when spec is undefined
  * @returns {number} seconds
  */
-export function resolveTime(spec, duration, fallback) {
+function resolveTime(spec, duration, fallback) {
     if (spec === undefined) return fallback * duration;
     return typeof spec === 'number' ? spec * duration : spec.seconds;
 }
@@ -62,7 +62,7 @@ function setInstant(player, key, value) {
  * @param {PhenomenonPreset} preset
  * @param {Record<string, any>} evt
  */
-export function playPhenomenon(player, preset, evt) {
+function playPhenomenon(player, preset, evt) {
     const intensity = evt.intensity ?? preset.defaults?.intensity ?? 1.0;
     const duration = evt.duration || preset.defaults?.duration || 1.0;
 

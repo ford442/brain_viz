@@ -34,7 +34,7 @@
     "bci:bridge": "node scripts/openbci_ws_bridge.mjs",
     "external:bridge": "node scripts/external_ws_bridge.mjs",
     "deploy": "python deploy.py",
-    "knip": "knip --include files --no-progress",
+    "knip": "knip --no-progress",
     "verify:hardening": "node scripts/verify_hardening.mjs",
     "soak": "node scripts/soak.mjs",
     "bench:frames": "node scripts/bench_frames.mjs",

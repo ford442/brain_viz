@@ -12,7 +12,7 @@ import { join } from 'node:path';
  * its default), then any build in its cache, newest first: the npm package and
  * the browsers installed on a machine drift independently.
  */
-export function chromiumCandidates() {
+function chromiumCandidates() {
     if (process.env.CHROME_PATH) return [process.env.CHROME_PATH];
     return [undefined, ...cachedChromiumBuilds()];
 }
@@ -34,7 +34,7 @@ function cachedChromiumBuilds() {
 // with no app code involved; compute-only work (the WGSL oracle) is unaffected.
 // A browser that is wrapped with extra switches can hide this, so test a change
 // here against an unmodified Chrome for Testing (CHROME_PATH=…).
-export const SOFTWARE_WEBGPU_ARGS = [
+const SOFTWARE_WEBGPU_ARGS = [
     '--enable-unsafe-webgpu',
     '--enable-features=Vulkan',
     '--use-vulkan=swiftshader',

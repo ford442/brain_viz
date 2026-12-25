@@ -248,7 +248,7 @@ export function computeStructOffsets(layout) {
  * @param {UniformLayoutField[]} layout
  * @returns {string} WGSL source for the struct declaration.
  */
-export function generateStructWGSL(name, layout) {
+function generateStructWGSL(name, layout) {
     const { offsets } = computeStructOffsets(layout);
     const lines = [
         '// [Neuro-Weaver] GENERATED from src/shaders/uniform-layout.js — do not hand-edit.',
@@ -287,7 +287,7 @@ export const RENDER_UNIFORM_BYTE_SIZE = RENDER_UNIFORM_FLOAT_COUNT * 4;
 export const COMPUTE_UNIFORM_OFFSETS = Object.freeze(computeLayout.offsets);
 
 /** Total size of `TensorParams`, in Float32Array elements. */
-export const COMPUTE_UNIFORM_FLOAT_COUNT = computeLayout.totalFloats;
+const COMPUTE_UNIFORM_FLOAT_COUNT = computeLayout.totalFloats;
 
 /** Total size of `TensorParams`, in bytes. */
 export const COMPUTE_UNIFORM_BYTE_SIZE = COMPUTE_UNIFORM_FLOAT_COUNT * 4;
@@ -444,7 +444,7 @@ const C_TYPE_INFO = {
  * @param {UniformLayoutField[]} layout
  * @returns {string} C source for the struct definition (no typedef, no guard).
  */
-export function generateStructC(name, layout) {
+function generateStructC(name, layout) {
     const { offsets, totalFloats } = computeStructOffsets(layout);
     const lines = [`typedef struct ${name} {`];
     let cursorFloats = 0;

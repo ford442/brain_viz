@@ -24,7 +24,7 @@
 //   [14..15] padding
 
 export const IMMUNE_STRIDE = 16;
-export const IMMUNE_MAX_PARTICLES = 2048;
+const IMMUNE_MAX_PARTICLES = 2048;
 
 /** Radius of the notional pial vasculature that immune cells stream in from. */
 const VASCULAR_RADIUS = 1.62;

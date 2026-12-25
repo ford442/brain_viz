@@ -12,10 +12,10 @@ import { isMultiBrainActive, MULTI_BRAIN_OFFSET_X, MULTI_BRAIN_SCALE } from './m
 export const BRAIN_BOUNDING_RADIUS = 1.68;
 
 /** Breathing room around the bounding sphere (1.12 = 12% of the fit distance). */
-export const FRAMING_MARGIN = 1.12;
+const FRAMING_MARGIN = 1.12;
 
 /** Zoom clamp shared with setCameraParams() and the wheel handler. */
-export const CAMERA_ZOOM_MIN = 2;
+const CAMERA_ZOOM_MIN = 2;
 export const CAMERA_ZOOM_MAX = 10;
 
 /**

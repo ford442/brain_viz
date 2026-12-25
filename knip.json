@@ -6,6 +6,9 @@
     "scripts/*.mjs",
     "verification/*.{js,mjs}"
   ],
+  "paths": {
+    "/src/*": ["./src/*"]
+  },
   "project": [
     "src/**/*.js",
     "tests/**/*.js",
