@@ -6,6 +6,7 @@
 // renderer.
 
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,14 +42,6 @@ import { SUPPORTED_VOXEL_DIMS, voxelCountFor } from '../src/voxel-dim.js';
 import { ZONE_FRONTAL, ZONE_OCCIPITAL } from '../src/physics/tensor-field.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-let passed = 0;
-/** @param {string} name @param {() => void} fn */
-function test(name, fn) {
-    fn();
-    passed++;
-    console.log(`  ✓ ${name}`);
-}
-
 const minimal = (extra = {}) => ({
     format: PERSONALITY_FORMAT,
     version: PERSONALITY_VERSION,
@@ -58,11 +51,9 @@ const minimal = (extra = {}) => ({
     ...extra,
 });
 
-console.log('Personality records');
-
 // --- Schema -----------------------------------------------------------------
 
-test('a minimal record normalises with every default filled in', () => {
+await test('a minimal record normalises with every default filled in', () => {
     const r = normalizePersonality(minimal());
     assert.equal(r.seed.baseline, 0.3);
     assert.equal(r.seed.rhythm.hz, 0.5);
@@ -74,7 +65,7 @@ test('a minimal record normalises with every default filled in', () => {
     assert.ok(Object.isFrozen(r));
 });
 
-test('validation rejects malformed records with a [Personality] message', () => {
+await test('validation rejects malformed records with a [Personality] message', () => {
     const bad = [
         [{ ...minimal(), surprise: 1 }, /unknown top-level key/],
         [minimal({ format: 'other' }), /format must be/],
@@ -100,7 +91,7 @@ test('validation rejects malformed records with a [Personality] message', () => 
 
 // --- Library ----------------------------------------------------------------
 
-test('every presets/*.json is listed in library.js and validates', () => {
+await test('every presets/*.json is listed in library.js and validates', () => {
     const files = readdirSync(join(root, 'src', 'personality', 'presets')).filter((f) => f.endsWith('.json'));
     assert.equal(BUILTIN_PERSONALITY_SOURCES.length, files.length, 'a preset file is missing from library.js');
     assert.equal(BUILTIN_PERSONALITIES.length, files.length);
@@ -112,7 +103,7 @@ test('every presets/*.json is listed in library.js and validates', () => {
 
 // --- Expansion --------------------------------------------------------------
 
-test('expansion is deterministic, in [0, 1], and sized for every supported dim', () => {
+await test('expansion is deterministic, in [0, 1], and sized for every supported dim', () => {
     const record = BUILTIN_PERSONALITIES[0];
     for (const dim of SUPPORTED_VOXEL_DIMS) {
         const a = expandPersonalityField(record, { dim });
@@ -123,7 +114,7 @@ test('expansion is deterministic, in [0, 1], and sized for every supported dim',
     }
 });
 
-test('region weights shape the field through the atlas zones', () => {
+await test('region weights shape the field through the atlas zones', () => {
     const dim = 32;
     const atlas = makeProceduralAtlas(dim);
     const r = normalizePersonality(minimal({ regions: { frontal: 1, occipital: 0.1 }, seed: { noise: 0 } }));
@@ -137,7 +128,7 @@ test('region weights shape the field through the atlas zones', () => {
     assert.ok(Math.abs(mean(ZONE_OCCIPITAL) - 0.03) < 1e-6, 'occipital = weight 0.1 × baseline 0.3');
 });
 
-test('hotspots add a Gaussian at their world position', () => {
+await test('hotspots add a Gaussian at their world position', () => {
     const dim = 32;
     const r = normalizePersonality(minimal({ regions: { deep: 0, frontal: 0, occipital: 0, temporal: 0, parietal: 0 },
         seed: { noise: 0, hotspots: [{ center: [0, 0, 0], radius: 0.3, intensity: 1 }] } }));
@@ -149,7 +140,7 @@ test('hotspots add a Gaussian at their world position', () => {
     assert.ok(corner < 1e-6, `corner ${corner}`);
 });
 
-test('dimensions drive region weights when regions are absent', () => {
+await test('dimensions drive region weights when regions are absent', () => {
     const planner = normalizePersonality(minimal({ dimensions: { conscientiousness: 1, openness: 0 } }));
     const dreamer = normalizePersonality(minimal({ dimensions: { conscientiousness: 0, openness: 1 } }));
     assert.ok(resolveRegionWeights(planner)[ZONE_FRONTAL] > resolveRegionWeights(dreamer)[ZONE_FRONTAL]);
@@ -158,7 +149,7 @@ test('dimensions drive region weights when regions are absent', () => {
     assert.equal(resolveRegionWeights(pinned)[ZONE_FRONTAL], 0.05, 'explicit regions win');
 });
 
-test('stored volumes round-trip (u8 within 1/255, f32 exact) and resample', () => {
+await test('stored volumes round-trip (u8 within 1/255, f32 exact) and resample', () => {
     const dim = 32;
     const field = expandPersonalityField(BUILTIN_PERSONALITIES[1], { dim });
     const u8 = encodePersonalityVolume(field, dim);
@@ -175,7 +166,7 @@ test('stored volumes round-trip (u8 within 1/255, f32 exact) and resample', () =
     assert.throws(() => encodePersonalityVolume(field, 48), /expected/);
 });
 
-test('partner frames loop the field at the record rhythm', () => {
+await test('partner frames loop the field at the record rhythm', () => {
     const r = BUILTIN_PERSONALITIES[0];
     const field = expandPersonalityField(r, { dim: 32 });
     const { frames, framesPerSecond } = personalityPartnerFrames(r, { dim: 32, field, frames: 12 });
@@ -185,7 +176,7 @@ test('partner frames loop the field at the record rhythm', () => {
     for (const f of frames) for (let i = 0; i < f.length; i += 97) assert.ok(f[i] <= field[i] + 1e-6);
 });
 
-test('sustain targets: lobe centroids from the atlas plus hotspots', () => {
+await test('sustain targets: lobe centroids from the atlas plus hotspots', () => {
     const atlas = makeProceduralAtlas(32);
     const cents = zoneCentroids(atlas);
     assert.ok(cents[ZONE_FRONTAL].center[2] > 0.5, 'frontal centroid is forward (+z)');
@@ -198,7 +189,7 @@ test('sustain targets: lobe centroids from the atlas plus hotspots', () => {
 
 // --- Neuromodulators ----------------------------------------------------------
 
-test('neuromodulator blend: none → baseline, one at 1 → that profile, explicit profile wins', () => {
+await test('neuromodulator blend: none → baseline, one at 1 → that profile, explicit profile wins', () => {
     const base = resolveNeuromodulatorProfile(normalizePersonality(minimal()));
     assert.equal(base.decayRate, DEFAULT_PROFILES.baseline.decayRate);
     assert.equal(base.diffusionRate, DEFAULT_PROFILES.baseline.diffusionRate);
@@ -226,7 +217,7 @@ const character = {
     imagePath: 'characters/x.webp',
 };
 
-test('weeks_on_fire characters.json entries become records', () => {
+await test('weeks_on_fire characters.json entries become records', () => {
     const r = fromWeeksOnFireCharacter(character);
     assert.equal(r.id, 'wof.riley-smith');
     assert.equal(r.source.project, 'weeks_on_fire');
@@ -241,7 +232,7 @@ test('weeks_on_fire characters.json entries become records', () => {
     assert.match(errors[0], /^entry 2:/);
 });
 
-test('the_jokesters profiles become user-impersonation records', () => {
+await test('the_jokesters profiles become user-impersonation records', () => {
     const r = fromJokestersProfile({ name: 'Pat', traits: ['Calm under pressure', 'Loud laugh'], unrelated: { x: 1 } },
         { profileName: 'pat', capturedAt: '2026-12-01T00:00:00Z' });
     assert.equal(r.id, 'jk.user.pat');
@@ -252,7 +243,7 @@ test('the_jokesters profiles become user-impersonation records', () => {
     assert.equal(viaAny.records[0].id, 'jk.user.pat');
 });
 
-test('parsePersonalityJson reports bad JSON and accepts bundles', () => {
+await test('parsePersonalityJson reports bad JSON and accepts bundles', () => {
     assert.match(parsePersonalityJson('{').errors[0], /not valid JSON/);
     const bundle = JSON.stringify({ personalities: [minimal(), minimal({ id: 'test.two' })] });
     assert.equal(parsePersonalityJson(bundle).records.length, 2);
@@ -260,7 +251,7 @@ test('parsePersonalityJson reports bad JSON and accepts bundles', () => {
     assert.deepEqual(same.records[0], BUILTIN_PERSONALITIES[0], 'a normalised record re-reads as itself');
 });
 
-test('the trait lexicon is deterministic and clamped', () => {
+await test('the trait lexicon is deterministic and clamped', () => {
     const a = dimensionsFromText(['Pure hype', 'chaos chaos chaos']);
     assert.deepEqual(a, dimensionsFromText(['Pure hype', 'chaos chaos chaos']));
     for (const v of Object.values(a)) assert.ok(v >= 0.05 && v <= 0.95);
@@ -296,7 +287,7 @@ function stubSynaptiX() {
     };
 }
 
-test('controller: human load seeds the field, applies the profile, and sustains', () => {
+await test('controller: human load seeds the field, applies the profile, and sustains', () => {
     const { r, calls } = stubRenderer();
     const sx = stubSynaptiX();
     const c = new PersonalityController(r, sx);
@@ -318,7 +309,7 @@ test('controller: human load seeds the field, applies the profile, and sustains'
     assert.equal(calls.injectStimulus.length, 2);
 });
 
-test('controller: partner load plays frames and follows a resolution change', () => {
+await test('controller: partner load plays frames and follows a resolution change', () => {
     const { r, calls } = stubRenderer();
     const sx = stubSynaptiX();
     const c = new PersonalityController(r, sx);
@@ -333,5 +324,3 @@ test('controller: partner load plays frames and follows a resolution change', ()
     assert.equal(calls.setPartnerTensorData.at(-1).length, voxelCountFor(48));
     assert.equal(new PersonalityController(r, null).loadPartner(BUILTIN_PERSONALITIES[1]), false);
 });
-
-console.log(`\n${passed} personality tests passed`);

@@ -55,4 +55,3 @@ try {
 } finally {
     console.warn = origWarn;
 }
-console.log('test_device_lost: OK');

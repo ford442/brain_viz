@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { LiveInputBus, LIVE_INPUT_SINKS } from '../src/live-input-bus.js';
 import { registerNarrativeFlowHandlers } from '../src/routine-handlers/narrative-flow.js';
 
@@ -36,7 +37,7 @@ for (const [sink, [min, max]] of Object.entries(bounds)) {
     assert.equal(writes.at(-1)[sink], min, `${sink} lower bound`);
 }
 
-{
+await test('mappings are bounded, and unsafe sinks, values and baselines never reach the renderer', async () => {
     const { bus, mapping, writes, setSample } = setup();
     bus.addMapping({ source: 'hr', feature: 'bpm', sink: 'sparkle', scale: 1000 });
     bus.tick(1, 0);
@@ -79,9 +80,9 @@ for (const [sink, [min, max]] of Object.entries(bounds)) {
     bus.renderer.params.sparkle = 0.5;
     bus.tick(1, timestamp + 2);
     assert.ok(Number.isFinite(writes.at(-1).sparkle), 'a corrected baseline can recover');
-}
+});
 
-{
+await test('live conditions read raw values and drive routine branches', async () => {
     const { bus, setSample } = setup('flowSpeed');
     setSample(100);
     bus.tick(1, 0);
@@ -102,6 +103,4 @@ for (const [sink, [min, max]] of Object.entries(bounds)) {
     player.liveInputBus = null;
     branch('live.hr.bpm > 90');
     assert.deepEqual(played, ['yes', 'no', 'no', 'yes', 'no', 'yes']);
-}
-
-console.log('Live Input safety tests passed.');
+});

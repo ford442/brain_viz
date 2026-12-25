@@ -5,6 +5,7 @@
 // lerps of params the renderer does not have, no uniforms nothing reads).
 // Headless: a fake renderer, a hand-driven clock, no rAF loop.
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -94,15 +95,15 @@ function playingPlayer(renderer = makeRenderer()) {
 }
 
 // --- 1. P0: a pending device.lost Promise is not "lost" ---------------------
-{
+await test('P0: a pending device.lost Promise is not "lost"', async () => {
     const player = playingPlayer();
     quiet(() => advance(player, 0.5));
     assert.equal(player.isPlaying, true, 'a pending device.lost Promise must not halt the routine');
     assert.equal(player.checkGracefulDegradation(), false);
-}
+});
 
 // --- 2. heavyMetal (and every uniform-fed param) reaches the GPU ------------
-{
+await test('heavyMetal (and every uniform-fed param) reaches the GPU', async () => {
     assert.equal(DEFAULT_RENDERER_PARAMS.heavyMetal, 0, 'heavyMetal must have a default');
     for (const file of ['src/brain-renderer.js', 'src/brain-renderer-webgl.js']) {
         assert.match(read(file), /this\.params = createDefaultRendererParams\(\)/, `${file} must take its params from src/renderer-params.js`);
@@ -126,10 +127,10 @@ function playingPlayer(renderer = makeRenderer()) {
     const block = types.slice(types.indexOf('@typedef {Object} RendererParams'));
     const documented = [...block.slice(0, block.indexOf('*/')).matchAll(/@property \{[^}]*\} \[?(\w+)/g)].map((m) => m[1]);
     assert.deepEqual([...documented].sort(), [...PARAM_KEYS].sort(), 'RendererParams in src/types.js must list exactly DEFAULT_RENDERER_PARAMS');
-}
+});
 
 // --- 3. Delayed lerps read their start value when the delay ends ------------
-{
+await test('Delayed lerps read their start value when the delay ends', async () => {
     const renderer = makeRenderer();
     const player = playingPlayer(renderer);
     // sparkle: respiration rewrites flowSpeed/amplitude/ambientLight every tick.
@@ -144,10 +145,10 @@ function playingPlayer(renderer = makeRenderer()) {
     assert.ok(renderer.params.sparkle > 0.9, `the fade back must start from the attack's end value (got ${renderer.params.sparkle})`);
     quiet(() => advance(player, 1.1));
     assert.ok(renderer.params.sparkle < 0.05, `the fade back must finish (got ${renderer.params.sparkle})`);
-}
+});
 
 // --- 4. Durations are seconds -------------------------------------------------
-{
+await test('Durations are seconds', async () => {
     const player = playingPlayer();
     quiet(() => player.executeEvent({ type: 'spatial_memory_retrieval' }));
     const lerp = player.activeLerps.find((l) => l.key === 'spatialMemory');
@@ -156,10 +157,10 @@ function playingPlayer(renderer = makeRenderer()) {
     assert.ok(Math.abs(lerp.duration - 0.6) < 1e-9, `attack is 0.6 s of a 3 s default (got ${lerp.duration})`);
     quiet(() => advance(player, 3.2));
     assert.equal(player.activeLerps.some((l) => l.key === 'spatialMemory'), false, 'the whole effect ends within 3 s');
-}
+});
 
 // --- 5. One handler per type --------------------------------------------------
-{
+await test('One handler per type', async () => {
     const player = playingPlayer();
     assert.throws(() => player.registerHandler('stimulus', () => {}), /stimulus/, 'registering a built-in type again must throw');
     assert.throws(() => player.registerHandler('endorphin_rush', () => {}), /alias/, 'registering an alias must throw');
@@ -178,10 +179,10 @@ function playingPlayer(renderer = makeRenderer()) {
         }
     }
     assert.deepEqual(offenders, [], 'registerHandler() outside INTEGRATION_EVENT_TYPES (add the handler to src/routine-handlers/ instead)');
-}
+});
 
 // --- 6. Aliases resolve silently; unknown types warn once ---------------------
-{
+await test('Aliases resolve silently; unknown types warn once', async () => {
     const player = playingPlayer();
     const printed = quiet(() => {
         player.executeEvent({ type: 'neuromod_adrenaline', intensity: 1, duration: 1 });
@@ -192,10 +193,10 @@ function playingPlayer(renderer = makeRenderer()) {
     const unhandled = printed.warn.filter((w) => w.includes('Unhandled event type'));
     assert.equal(unhandled.length, 1, `exactly one warning for the unknown type, got: ${unhandled.join(' | ')}`);
     assert.match(unhandled[0], /no_such_event/);
-}
+});
 
 // --- 7. scheduleEvents never touches the routine; loops replay clean ---------
-{
+await test('scheduleEvents never touches the routine; loops replay clean', async () => {
     const player = new RoutinePlayer(/** @type {any} */ (makeRenderer()));
     const routine = [
         { time: 0, type: 'sleep_deprivation', intensity: 1, duration: 3 },
@@ -216,10 +217,10 @@ function playingPlayer(renderer = makeRenderer()) {
         if (/\b(player|this\.player|routinePlayer)\.routine\s*(=(?!=)|\.(push|splice|unshift|sort)\()/.test(read(file))) inPlace.push(file);
     }
     assert.deepEqual(inPlace, [], 'edit player.routine in place → use player.scheduleEvents() / player.after()');
-}
+});
 
 // --- 8. processTasks is re-entrant -------------------------------------------
-{
+await test('processTasks is re-entrant', async () => {
     const player = playingPlayer();
     const order = [];
     player.after(0.1, () => {
@@ -235,10 +236,10 @@ function playingPlayer(renderer = makeRenderer()) {
     player.after(0.1, () => ran.push('after-stop'));
     quiet(() => advance(player, 0.2));
     assert.deepEqual(ran, ['stop'], 'tasks dropped by stop() inside a task must not run');
-}
+});
 
 // --- 9. Every handler runs headless and only drives params the renderer has --
-{
+await test('Every handler runs headless and only drives params the renderer has', async () => {
     // Control flow, plus the generic setters whose key is data (checked in §11).
     const skip = new Set(['stop', 'pause', 'wait', 'choice', 'call', 'branch', 'lerp', 'param', 'parameter_interpolation']);
     const unknown = [];
@@ -264,10 +265,10 @@ function playingPlayer(renderer = makeRenderer()) {
         for (const e of printed.error) unknown.push(`${type} threw: ${e.split('\n')[0]}`);
     }
     assert.deepEqual(unknown, [], 'handlers that throw, or drive params missing from DEFAULT_RENDERER_PARAMS (src/renderer-params.js)');
-}
+});
 
 // --- 10. Phenomenon presets are valid, registered, and listed ----------------
-{
+await test('Phenomenon presets are valid, registered, and listed', async () => {
     assert.ok(PHENOMENON_PRESETS.length >= 8, 'at least 8 phenomena are presets');
     const files = readdirSync(join(ROOT, 'src/phenomena/presets')).filter((f) => f.endsWith('.json'));
     assert.equal(files.length, PHENOMENON_PRESETS.length, 'every src/phenomena/presets/*.json file is imported in src/phenomena/index.js');
@@ -296,10 +297,10 @@ function playingPlayer(renderer = makeRenderer()) {
     assert.ok(Math.abs(renderer.params.sparkle - 2) < 0.05, `attack reaches 2·intensity (got ${renderer.params.sparkle})`);
     quiet(() => advance(player, 1.1));
     assert.ok(Math.abs(renderer.params.sparkle) < 0.05, `release returns to rest (got ${renderer.params.sparkle})`);
-}
+});
 
 // --- 11. Mini-routines: unique keys, known types, real params, valid eases ---
-{
+await test('Mini-routines: unique keys, known types, real params, valid eases', async () => {
     assert.throws(() => mergeMiniRoutines({ a: [] }, { a: [] }), /Duplicate/, 'a key defined in two parts throws');
     // Within a part, keys are object-literal properties, so eslint's
     // no-dupe-keys (eslint:recommended) catches a repeat; across parts,
@@ -330,10 +331,10 @@ function playingPlayer(renderer = makeRenderer()) {
         });
     }
     assert.deepEqual(problems, [], 'mini-routine / routine data problems');
-}
+});
 
 // --- 12. Render uniforms are read by a shader ---------------------------------
-{
+await test('Render uniforms are read by a shader', async () => {
     // Uploaded but not read by any WGSL, on purpose. Each needs a reason.
     const UNREAD_RENDER_UNIFORMS = {
         altitude: 'Input to updateAltitudeState() (src/brain-renderer/stimulus.js), which derives oxygenLevel and the field\'s hypoxia params on the CPU.',
@@ -356,19 +357,19 @@ function playingPlayer(renderer = makeRenderer()) {
     for (const name of Object.keys(UNREAD_RENDER_UNIFORMS)) {
         assert.ok(!new RegExp(`\\buniforms\\.${name}\\b`).test(wgsl), `${name} is read now — drop it from UNREAD_RENDER_UNIFORMS`);
     }
-}
+});
 
 // --- 13. routine-player.js stays small and free of filler comments ----------
-{
+await test('routine-player.js stays small and free of filler comments', async () => {
     const src = read('src/routine-player.js');
     assert.ok(src.split('\n').length < 700, 'src/routine-player.js must stay under 700 lines (move code into src/routine-engine/)');
     for (const file of walk('src')) {
         assert.ok(!/intentional verification comment/i.test(read(file)), `${file}: "verification comment" filler`);
     }
-}
+});
 
 // --- 14. Event defaults go through withDefaults() / emitText() ---------------
-{
+await test('Event defaults go through withDefaults() / emitText()', async () => {
     // `evt.intensity || 1.0` turned an explicit intensity of 0 into full strength.
     const renderer = makeRenderer();
     const injected = [];
@@ -385,9 +386,8 @@ function playingPlayer(renderer = makeRenderer()) {
         if (/if \(evt\.message\)\s*\{?\s*player\.executeEvent\(\{\s*type:\s*'text'/.test(src)) offenders.push(`${file}: inline caption (use emitText)`);
     }
     assert.deepEqual(offenders, [], 'routine handlers hand-roll event defaults');
-}
+});
 
-console.log(`test_routine_engine: ok (${KNOWN_TYPES.size} event types, ${PHENOMENON_PRESETS.length} presets, ${Object.keys(MINI_ROUTINES).length} mini-routines)`);
 
 // --- helpers -------------------------------------------------------------------
 function walk(dir) {
@@ -399,4 +399,3 @@ function walk(dir) {
     }
     return out;
 }
-

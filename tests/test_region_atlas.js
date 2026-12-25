@@ -5,6 +5,7 @@
 // exactly one generator.
 
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,7 +60,7 @@ assert.match(header, new RegExp(`BTE_REGION_ZONE_COUNT ${REGION_ZONE_COUNT}u`));
 // ---------------------------------------------------------------------------
 // 2. The procedural atlas: the §3.1.1 rules, baked per resolution.
 // ---------------------------------------------------------------------------
-{
+await test('The procedural atlas: the §3.1.1 rules, baked per resolution', async () => {
     const atlas = makeProceduralAtlas(32);
     assert.equal(atlas.id, PROCEDURAL_ATLAS_ID);
     assert.deepEqual(atlas.regions, PROCEDURAL_REGIONS);
@@ -83,13 +84,13 @@ assert.match(header, new RegExp(`BTE_REGION_ZONE_COUNT ${REGION_ZONE_COUNT}u`));
         assert.deepEqual(at.labels, makeProceduralAtlas(dim).labels, `procedural atlas at ${dim}³ is not regenerated`);
     }
     assert.equal(resampleRegionAtlas(atlas, 32), atlas, 'same-dim resample returns the atlas itself');
-}
+});
 
 // ---------------------------------------------------------------------------
 // 3. The committed atlas fixtures are what the generators produce (the C++
 //    golden test reads these files; tests/golden-atlases.js is the format).
 // ---------------------------------------------------------------------------
-{
+await test('The committed atlas fixtures are what the generators produce (the C++ golden test reads these files; tests/golden-atlases.js is the format)', async () => {
     const used = new Set(GOLDEN_FIXTURES.map(({ scenario }) => `${scenarioAtlas(scenario).id}@${scenario.voxelDim}`));
     assert.ok(used.has('procedural@32') && used.has('shells-v1@32'), 'a golden scenario stopped using an atlas fixture');
     for (const key of used) {
@@ -115,12 +116,12 @@ assert.match(header, new RegExp(`BTE_REGION_ZONE_COUNT ${REGION_ZONE_COUNT}u`));
         'shells-v1 needs a zone-0 row that is not the Default physics');
     const present = new Set(shells.labels);
     shells.regions.forEach((_, label) => assert.ok(present.has(label), `shells-v1 label ${label} covers no voxel at 32³`));
-}
+});
 
 // ---------------------------------------------------------------------------
 // 4. Validation: an atlas that could make a stepper misbehave never exists.
 // ---------------------------------------------------------------------------
-{
+await test('Validation: an atlas that could make a stepper misbehave never exists', async () => {
     const labels = new Uint8Array(32 ** 3);
     const ok = { id: 'v', dim: 32, labels, regions: [DEFAULT_REGION] };
     assert.doesNotThrow(() => createRegionAtlas(ok));
@@ -150,12 +151,12 @@ assert.match(header, new RegExp(`BTE_REGION_ZONE_COUNT ${REGION_ZONE_COUNT}u`));
     const atlas = createRegionAtlas({ ...ok, labels: source });
     source[0] = 200;
     assert.equal(atlas.labels[0], 0);
-}
+});
 
 // ---------------------------------------------------------------------------
 // 5. Packing: the GPU uniform and the C ABI table.
 // ---------------------------------------------------------------------------
-{
+await test('Packing: the GPU uniform and the C ABI table', async () => {
     const table = packRegionTable(PROCEDURAL_REGIONS);
     assert.ok(table instanceof Float32Array);
     assert.equal(table.byteLength, REGION_TABLE_BYTE_SIZE);
@@ -171,12 +172,12 @@ assert.match(header, new RegExp(`BTE_REGION_ZONE_COUNT ${REGION_ZONE_COUNT}u`));
     assert.equal(payload.dim, 48);
     assert.equal(payload.labels.length, 48 ** 3);
     assert.equal(payload.table.length, PROCEDURAL_REGIONS.length * REGION_ROW_FLOATS, 'the ABI gets only the real rows');
-}
+});
 
 // ---------------------------------------------------------------------------
 // 6. Resampling a fixed label volume: an exact mode filter.
 // ---------------------------------------------------------------------------
-{
+await test('Resampling a fixed label volume: an exact mode filter', async () => {
     // Up by 2 replicates; down by 2 restores it (8 equal votes per cell).
     const blocky = fixed(32, (x, y, z) => ((x >> 2) + (y >> 3) + (z >> 1)) % 5);
     const up = resampleRegionAtlas(blocky, 64);
@@ -203,13 +204,13 @@ assert.match(header, new RegExp(`BTE_REGION_ZONE_COUNT ${REGION_ZONE_COUNT}u`));
         const r = resampleRegionAtlas(sparse, dim);
         assert.ok(r.labels.every((l) => l === 0 || l === 4), `resample to ${dim}³ invented a label`);
     }
-}
+});
 
 // ---------------------------------------------------------------------------
 // 7. Renderer state (src/anatomy/atlas-state.js): what both backends do with
 //    setRegionAtlas() and setVoxelDim().
 // ---------------------------------------------------------------------------
-{
+await test('Renderer state (src/anatomy/atlas-state.js): what both backends do with setRegionAtlas() and setVoxelDim()', async () => {
     assert.deepEqual(defaultRegionAtlas(48).labels, makeProceduralAtlas(48).labels);
     assert.deepEqual(regionAtlasAt(null, 64).labels, makeProceduralAtlas(64).labels, 'null restores the procedural atlas');
     const blocky = fixed(32, (x) => (x >> 3) % 2);
@@ -217,14 +218,14 @@ assert.match(header, new RegExp(`BTE_REGION_ZONE_COUNT ${REGION_ZONE_COUNT}u`));
     assert.equal(at64.dim, 64);
     assert.equal(at64.id, 'fixed');
     assert.throws(() => regionAtlasAt({ id: 'bad', dim: 32, labels: new Uint8Array(5), regions: [DEFAULT_REGION] }, 32), /labels/);
-}
+});
 
 // ---------------------------------------------------------------------------
 // 8. With no atlas every voxel steps with the Default row — the same as an
 //    atlas of all label 0 over [DEFAULT_REGION], and what the C++ engine does
 //    before one is uploaded.
 // ---------------------------------------------------------------------------
-{
+await test('With no atlas every voxel steps with the Default row — the same as an atlas of all label 0 over [DEFAULT_REGION], and what the C++ engine does before one is uploaded', async () => {
     const dim = 32;
     const seed = new Float32Array(dim ** 3);
     for (let i = 0; i < seed.length; i++) seed[i] = hashVoxel(i, 1, 2, 3) * 0.7;
@@ -240,7 +241,7 @@ assert.match(header, new RegExp(`BTE_REGION_ZONE_COUNT ${REGION_ZONE_COUNT}u`));
     assert.deepEqual(step(zeros), none);
     assert.notDeepEqual(step(makeProceduralAtlas(dim)), none, 'the procedural atlas must differ from the Default field');
     assert.throws(() => step(makeProceduralAtlas(48)), /48/, 'an atlas at another dim must be refused, not misindexed');
-}
+});
 
 // ---------------------------------------------------------------------------
 // 9. The WGSL reads the atlas and nothing else: every shader that steps or
@@ -265,7 +266,7 @@ for (const [name, source, labelBinding, tableBinding] of [
 //     own, different cut-offs for statistics; they are not §3.1 and do not
 //     match these patterns.)
 // ---------------------------------------------------------------------------
-{
+await test('The procedural lobe rules exist in exactly one place. They used to be written in the JS reference, the C++ engine and WGSL; a copy that comes back would silently disagree with the atlas the moment a real one loads', async () => {
     const RULES = [
         ['frontal z > 0.5', /(?:\.|\bw)z\s*>\s*(?:fr\()?0\.5(?:f|\b)/],
         ['occipital z < -0.5', /(?:\.|\bw)z\s*<\s*(?:fr\()?-0\.5(?:f|\b)/],
@@ -296,6 +297,4 @@ for (const [name, source, labelBinding, tableBinding] of [
         }
     }
     assert.deepEqual(homeHits, RULES.map(([rule]) => rule), `every rule must be found in ${HOME} (is this guard still looking?)`);
-}
-
-console.log('test_region_atlas passed');
+});

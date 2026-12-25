@@ -11,6 +11,7 @@
 // The C++/WASM half of the contract is `npm run test:golden`, which needs a
 // host C++ compiler and so runs as its own step.
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -74,15 +75,15 @@ for (const { stem, scenario } of GOLDEN_FIXTURES) {
     fixtureHashes.push(`${stem} ${meta.sha256.slice(0, 16)}…`);
 }
 // The neuromod scenario only means something if §3.4 moved the field.
-{
+await test('The neuromod scenario only means something if §3.4 moved the field', async () => {
     const [baseline, neuromod] = GOLDEN_FIXTURES.map(({ stem }) => JSON.parse(readFileSync(join(fixtureDir, `${stem}.json`), 'utf8')));
     assert.notEqual(baseline.sha256, neuromod.sha256, 'the neuromod fixture is identical to the baseline: §3.4 is not reaching the field');
-}
+});
 
 // ---------------------------------------------------------------------------
 // 1b. §3.4 neuromodulation: exact identity at the defaults, bounded elsewhere.
 // ---------------------------------------------------------------------------
-{
+await test('§3.4 neuromodulation: exact identity at the defaults, bounded elsewhere', async () => {
     const d = DEFAULT_FIELD_PARAMS;
     const nm = neuromodulation(d.decayRate, d.diffusionRate);
     assert.equal(nm.lossScale, 1, 'lossScale must be exactly 1 at the default decayRate');
@@ -171,7 +172,7 @@ for (const { stem, scenario } of GOLDEN_FIXTURES) {
     // A neuromodulator profile object resolves to the flat params the stepper reads.
     const fromProfile = resolveFieldParams({ retentionBias: { frontal: 1.0, occipital: -0.2, temporal: 0.5, parietal: 0.2 } });
     assert.deepEqual([fromProfile.retentionBiasX, fromProfile.retentionBiasY, fromProfile.retentionBiasZ, fromProfile.retentionBiasW], [1.0, -0.2, 0.5, 0.2]);
-}
+});
 
 // ---------------------------------------------------------------------------
 // 2. Every parameter the reference model reads exists in the shared layout.
@@ -298,7 +299,7 @@ assert.ok(erasedNext[centre] < 0.2, `erase mode did not damp the brush centre ($
 // tracts climbed to a mean of ~0.55 and washed the whole brain out in every
 // style. makeReferenceFiberAffinities() keeps its weights low on purpose and
 // never showed it, so the tracts here are a lattice of full-weight bundles.
-{
+await test('§6.4 highway bias relaxes toward its lead sample; it must not inject signal', async () => {
     const hwDim = 32;
     const hwCount = hwDim ** 3;
     const raw = new Float32Array(hwCount * FIBER_STRIDE);
@@ -337,8 +338,6 @@ assert.ok(erasedNext[centre] < 0.2, `erase mode did not damp the brush centre ($
     const withoutTracts = settle({ fiberCoupling: 0 }, 60, 30);
     assert.ok(withTracts.mean >= withoutTracts.mean * 0.95,
         `fiber coupling dampened the stimulus response (${withTracts.mean.toFixed(3)} vs ${withoutTracts.mean.toFixed(3)})`);
-}
+});
 
 assert.ok(BRAIN_RANGE === Math.fround(1.6), 'BRAIN_RANGE must be the float32 value of 1.6');
-
-console.log(`test_tensor_physics passed (fixtures: ${fixtureHashes.join(", ")})`);

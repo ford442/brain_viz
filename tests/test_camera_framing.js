@@ -81,5 +81,3 @@ r.canvas.width = 1600; r.syncAutoFrame();
 assert.equal(r.targetZoom, 2.5, 'and stays handed over after a resize');
 r.frameBrain();
 assert.equal(r.targetZoom, wide, 'frameBrain() re-enters auto-framing');
-
-console.log('test_camera_framing passed');

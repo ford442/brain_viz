@@ -36,4 +36,3 @@ for (const e of Object.values(els)) {
 }
 annotateWebGPUOnlyControls({ usingWebGL: true }, doc);
 assert.ok(Object.values(els).every((e) => e._label.children.length === 1), 'idempotent');
-console.log('test_backend_capabilities: ok');

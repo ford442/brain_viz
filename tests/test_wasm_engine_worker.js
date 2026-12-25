@@ -22,6 +22,7 @@
 //   9. The worker is created in the form Vite bundles, as an ES module.
 
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -237,7 +238,7 @@ for (const handoff of /** @type {const} */ (['transfer', 'shared'])) {
 }
 
 // ── 5a. Transfer mode is zero-copy: the buffers move, they are not cloned ───
-{
+await test('Transfer mode is zero-copy: the buffers move, they are not cloned', async () => {
     const { proxy } = await started('transfer');
     proxy.update(1, {});
     await flush();
@@ -256,10 +257,10 @@ for (const handoff of /** @type {const} */ (['transfer', 'shared'])) {
     assert.ok(third && third.byteLength === proxy.voxelCount * 4);
     assert.equal(third[0], 3);
     proxy.dispose();
-}
+});
 
 // ── 5b. Shared mode alternates the two slots of one SAB ─────────────────────
-{
+await test('Shared mode alternates the two slots of one SharedArrayBuffer', async () => {
     const { proxy } = await started('shared');
     proxy.update(1, {});
     await flush();
@@ -273,10 +274,10 @@ for (const handoff of /** @type {const} */ (['transfer', 'shared'])) {
     assert.equal(b[0], 2);
     assert.equal(a[0], 1, 'the previous front slot is untouched until the next request');
     proxy.dispose();
-}
+});
 
 // ── 7b. Init failures resolve false with a reason ───────────────────────────
-{
+await test('Init: a failing engine resolves false with a reason', async () => {
     const { worker } = connect({ fail: 'no loadable WASM glue' });
     const proxy = new WasmEngineProxy(DEFAULT_VOXEL_DIM, { createWorker: () => worker, handoff: 'transfer' });
     assert.equal(await proxy.init(), false);
@@ -284,28 +285,28 @@ for (const handoff of /** @type {const} */ (['transfer', 'shared'])) {
     assert.equal(worker.terminated, true, 'a failed worker is terminated');
     proxy.update(1, {}); // a no-op, not a throw
     assert.equal(proxy.getTensorData(), null);
-}
-{
+});
+await test('Init: a crashing worker resolves false', async () => {
     const { worker } = connect({ crash: true });
     const proxy = new WasmEngineProxy(DEFAULT_VOXEL_DIM, { createWorker: () => worker, handoff: 'transfer' });
     assert.equal(await proxy.init(), false);
     assert.match(proxy.unavailableReason, /worker module failed/, 'a worker that fails to load is reported');
-}
-{
+});
+await test('Init: a silent worker times out', async () => {
     const { worker } = connect({ silent: true });
     const proxy = new WasmEngineProxy(DEFAULT_VOXEL_DIM, { createWorker: () => worker, handoff: 'transfer', initTimeoutMs: 30 });
     assert.equal(await proxy.init(), false);
     assert.match(proxy.unavailableReason, /did not answer/, 'a worker that never answers times out');
-}
-{
+});
+await test('Init: no Worker global is a clean refusal', async () => {
     // No Worker global (Node) and no injected factory: a clean refusal.
     const proxy = new WasmEngineProxy(DEFAULT_VOXEL_DIM);
     assert.equal(await proxy.init(), false);
     assert.match(proxy.unavailableReason, /Web Workers are unavailable/);
-}
+});
 
 // ── 8. One parameter writer ─────────────────────────────────────────────────
-{
+await test('One parameter writer', async () => {
     const image = new Uint8Array(COMPUTE_UNIFORM_BYTE_SIZE).fill(0xff);
     const view = new DataView(image.buffer);
     writeTensorParams(view, 48, 2.5, { fiberCoupling: 0.7, cognitiveLoad: 0.3 }, { pos: [0.1, 0.2, 0.3], active: 0.8, erase: true });
@@ -322,10 +323,10 @@ for (const handoff of /** @type {const} */ (['transfer', 'shared'])) {
         { fiberCoupling: 0.7, cognitiveLoad: 0.3 }, { pos: [0.1, 0.2, 0.3], active: 0.8, erase: true });
     assert.deepEqual(heap.subarray(64), image, 'the same image at any heap offset');
     assert.ok(heap.subarray(0, 64).every((b) => b === 0xff), 'nothing written before the block');
-}
+});
 
 // ── 9. The worker is a Vite-bundled ES module ───────────────────────────────
-{
+await test('The worker is a Vite-bundled ES module', async () => {
     const proxySrc = readFileSync(join(root, 'src', 'wasm-engine-proxy.js'), 'utf8');
     assert.match(proxySrc,
         /new Worker\(new URL\('\.\/wasm-engine-worker\.js', import\.meta\.url\), \{ type: 'module' \}\)/,
@@ -333,8 +334,7 @@ for (const handoff of /** @type {const} */ (['transfer', 'shared'])) {
     const viteConfig = readFileSync(join(root, 'vite.config.js'), 'utf8');
     assert.match(viteConfig, /worker:\s*\{[^}]*format:\s*'es'/,
         "vite.config.js must build workers as ES modules: the engine worker import()s the Emscripten glue");
-}
+});
 
 console.log = realLog;
 console.warn = realWarn;
-console.log('test_wasm_engine_worker passed');
