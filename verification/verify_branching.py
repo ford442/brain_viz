@@ -73,20 +73,33 @@ def verify() -> None:
 
             # Pick the "Investigate Signal" branch (choice-btn-0) and confirm the
             # routine continues into the q_investigate sub-routine.
+            # The click shows the branch's narrative at once and a 2 s timer hides it.
+            # A runner that stalls longer than that (the branch switches to Connectome)
+            # would sample too late, so record the appearance from before the click.
+            page.evaluate(
+                """() => {
+                    const el = document.getElementById('narrative-overlay');
+                    new MutationObserver(() => {
+                        if (el.style.opacity === '1') window.__narrativeShown = true;
+                    }).observe(el, { attributes: true, childList: true, characterData: true, subtree: true });
+                }"""
+            )
             page.click("#choice-btn-0")
-            page.wait_for_timeout(600)
+
+            try:
+                page.wait_for_function(
+                    """() => window.__narrativeShown === true && /Focusing sensors|Memory fragment/.test(
+                        document.getElementById('narrative-overlay').textContent)""",
+                    timeout=30000,
+                )
+            except Exception:
+                raise AssertionError("Expected branch narrative visible after choosing")
 
             hidden = page.evaluate(
                 "() => document.getElementById('visual-overlay')?.style.display"
             )
             assert hidden == "none", f"Expected choice overlay to close after selection, got display={hidden}"
 
-            narrative_opacity = page.evaluate(
-                "() => document.getElementById('narrative-overlay')?.style.opacity"
-            )
-            assert narrative_opacity == "1", (
-                f"Expected branch narrative visible after choosing, got opacity={narrative_opacity}"
-            )
             page.screenshot(path=str(output_dir / "branching_investigate_branch.png"))
 
             if errors:
