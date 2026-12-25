@@ -76,7 +76,7 @@ def launch_dev_server() -> subprocess.Popen:
     # Own process group: `npm run dev` does not pass SIGTERM on to vite, so
     # terminating just the npm process would leave the dev server running.
     return subprocess.Popen(
-        ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", str(PORT), "--strictPort"],
+        ["node", str(ROOT / "node_modules" / "vite" / "bin" / "vite.js"), "--host", "127.0.0.1", "--port", str(PORT), "--strictPort", "--bypass-lock"],
         cwd=ROOT,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

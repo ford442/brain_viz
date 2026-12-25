@@ -220,7 +220,7 @@ def run_openbci(browser) -> None:
 
 def verify() -> None:
     server = subprocess.Popen(
-        ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", "5192", "--strictPort"],
+        ["node", str(ROOT / "node_modules" / "vite" / "bin" / "vite.js"), "--host", "127.0.0.1", "--port", "5192", "--strictPort", "--bypass-lock"],
         cwd=ROOT,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
