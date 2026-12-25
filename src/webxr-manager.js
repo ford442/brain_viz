@@ -113,6 +113,8 @@ export class WebXRManager {
         this.frameCount = 0;
         this._rendererWasRunning = this.renderer.isRunning;
         this.renderer.stop();
+        // [Sim Clock] XR frames carry their own timestamps from here.
+        this.renderer.simClock?.rebase();
         if (this.player?.isPlaying) {
             this.player.cancelScheduledTick();
             this.player.scheduleTick();

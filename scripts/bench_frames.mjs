@@ -83,6 +83,7 @@ for (const backend of backends) {
                     const drawn = async () => { const n = r.framesRendered; let t; do { t = await frame(); } while (r.framesRendered === n); return t; };
                     const start = performance.now();
                     let last = await drawn();
+                    const [from, simulated] = [last, r.time];
                     while (performance.now() - start < (intervals.length < minFrames ? maxMs : ms)) {
                         const now = await drawn();
                         intervals.push(now - last);
@@ -91,13 +92,15 @@ for (const backend of backends) {
                         if (typeof t.totalMs === 'number') gpu.push(t.totalMs);
                         if (typeof t.cpuFieldStepMs === 'number') cpuStep.push(t.cpuFieldStepMs);
                     }
-                    return { intervals, gpu, cpuStep, brick: r.getClipmapState().active };
+                    // Simulated seconds per real second: 1 unless the steps do not fit (docs/tensor-physics.md §12).
+                    const simSpeed = (r.time - simulated) * 1000 / (last - from);
+                    return { intervals, gpu, cpuStep, simSpeed, brick: r.getClipmapState().active };
                 }, { style, view, warmup: WARMUP_FRAMES, minFrames: MIN_FRAMES, ms: seconds * 1000, maxMs: MAX_MS });
                 // Its fiber chunks arrive over many frames; a software adapter may need minutes in a slow style.
                 if (view.clipmap && !sample.brick) { console.error(`[bench] ${backend} ${dim}³ ${STYLE_NAMES[style]} ${view.name}: not measured, the brick was not up after 60 s`); continue; }
                 const q = (values, p) => { const s = [...values].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * p))] : null; };
                 rows.push({
-                    backend, dim, style: STYLE_NAMES[style], view: view.name, frames: sample.intervals.length,
+                    backend, dim, style: STYLE_NAMES[style], view: view.name, frames: sample.intervals.length, simSpeed: sample.simSpeed,
                     intervalP50: q(sample.intervals, 0.5), intervalP95: q(sample.intervals, 0.95),
                     gpuP50: q(sample.gpu, 0.5), gpuP95: q(sample.gpu, 0.95), cpuStepP50: q(sample.cpuStep, 0.5), cpuStepP95: q(sample.cpuStep, 0.95),
                 });
@@ -114,8 +117,8 @@ if (server) await server.stop();
 
 const cell = (a, b) => (a === null ? '—' : `${a.toFixed(1)} / ${b.toFixed(1)}`);
 console.log(`Machine: ${machine}\n`);
-console.log('| Backend | Field | Style | View | Interval p50 / p95 (ms) | GPU p50 / p95 (ms) | CPU step p50 / p95 (ms) | Frames |');
-console.log('|---|---|---|---|---|---|---|---|');
-for (const r of rows) console.log(`| ${r.backend} | ${r.dim}³ | ${r.style} | ${r.view} | ${cell(r.intervalP50, r.intervalP95)} | ${cell(r.gpuP50, r.gpuP95)} | ${cell(r.cpuStepP50, r.cpuStepP95)} | ${r.frames} |`);
+console.log('| Backend | Field | Style | View | Interval p50 / p95 (ms) | GPU p50 / p95 (ms) | CPU step p50 / p95 (ms) | Simulated s per s | Frames |');
+console.log('|---|---|---|---|---|---|---|---|---|');
+for (const r of rows) console.log(`| ${r.backend} | ${r.dim}³ | ${r.style} | ${r.view} | ${cell(r.intervalP50, r.intervalP95)} | ${cell(r.gpuP50, r.gpuP95)} | ${cell(r.cpuStepP50, r.cpuStepP95)} | ${r.simSpeed.toFixed(2)} | ${r.frames} |`);
 if (json) writeFileSync(json, JSON.stringify({ machine, rows }, null, 2));
 process.exit(0);

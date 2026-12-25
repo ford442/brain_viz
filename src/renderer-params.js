@@ -17,7 +17,7 @@
 
 /** @type {Readonly<import('./types.js').RendererParams>} */
 export const DEFAULT_RENDERER_PARAMS = Object.freeze({
-    cognitiveLoad: 0.0, // [Phase 9] Visual Cortex Fatigue (Dynamic LoD)
+    cognitiveLoad: 0.0, // [Phase 9] field criticality, brick tier
     frequency: 2.0,
     amplitude: 0.5,
     spikeThreshold: 0.8,

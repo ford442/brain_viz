@@ -3,7 +3,7 @@
 // [Phase D] The main-thread face of the C++ BrainTensorEngine. The engine
 // itself runs in a dedicated module Worker (src/wasm-engine-worker.js); this
 // class has the API the renderer always used on WasmTensorEngine — init,
-// update, getTensorData, setFiberAffinities, setAiTensor, injectStimulus,
+// update (one step; the renderer calls requestSteps()), getTensorData, setFiberAffinities, setAiTensor, injectStimulus,
 // setTensorData, reset, benchmark, dispose — so its callers did not change
 // (plus setRegionAtlas, §3.1).
 //
@@ -13,16 +13,16 @@
 // waited. docs/wasm-engine.md → "Off the main thread" has the details.
 //
 // ── Timing: one frame behind ──────────────────────────────────────────────
-// update() snapshots the parameters into a TensorParams image
+// requestSteps() takes one TensorParams image per field step the frame is worth
 // (writeTensorParams, the same bytes the WebGPU compute shader gets) and asks
-// the worker for a step, returning at once. getTensorData() returns the field
-// of the newest step that has *completed* since the last call, or null if none
-// has — so the field the renderer uploads lags the parameters by at least one
-// frame, more when a step takes longer than a frame. At most one step is in
-// flight. update() calls made while one is running coalesce: the newest
-// parameters are sent the moment it completes. So the field steps at
-// min(frame rate, engine rate) and a slow step drops field updates, never
-// render frames.
+// the worker for them as one batch, returning at once. getTensorData() returns
+// the field of the newest batch that has *completed* since the last call, or
+// null if none has — so the field the renderer uploads lags the parameters by
+// at least one frame, more when a batch takes longer than a frame. At most one
+// batch is in flight; steps requested meanwhile queue and leave together when it
+// completes. No step is merged or skipped: `stepCapacity` is how many the
+// renderer may ask for this frame, so an engine slower than real time makes the
+// clock drop simulated time (src/sim-clock.js) instead of building a queue.
 //
 // ── Handoff ────────────────────────────────────────────────────────────────
 //   'shared'   (crossOriginIsolated): one SharedArrayBuffer double buffer
@@ -31,7 +31,7 @@
 //   'transfer' (any page — production today): two ArrayBuffers ping-pong,
 //              moved, not copied, with each step request and its reply.
 // In both, the array getTensorData() returns is valid until the next
-// update() / getTensorData() call: use it synchronously (queue.writeBuffer
+// requestSteps() / getTensorData() call: use it synchronously (queue.writeBuffer
 // and TypedArray.set copy at call time), never keep it.
 //
 // Why a read never races a write, shared mode: the worker only writes the
@@ -39,12 +39,20 @@
 // thread reads only the slot FRONT names, synchronously, inside one task. The
 // worker cannot start writing the slot being read: that needs a request
 // dispatched *after* the step that made it FRONT completed, and requests are
-// sent from this thread's later tasks ('stepped' handler or update()).
+// sent from this thread's later tasks ('stepped' handler or requestSteps()).
 
 import { COMPUTE_UNIFORM_BYTE_SIZE } from './shaders/uniform-layout.js';
+import { substepLimit } from './sim-clock.js';
 import { DEFAULT_VOXEL_DIM, assertVoxelDim, voxelCountFor } from './voxel-dim.js';
 import { writeTensorParams } from './wasm-engine.js';
 import { SHARED_CTRL, sharedTensorByteLength, sharedTensorViews } from './wasm-engine-host.js';
+
+/** @param {ArrayBuffer[]} images @returns {ArrayBuffer} */
+function concatImages(images) {
+    const block = new Uint8Array(images.length * COMPUTE_UNIFORM_BYTE_SIZE);
+    images.forEach((image, i) => block.set(new Uint8Array(image), i * COMPUTE_UNIFORM_BYTE_SIZE));
+    return block.buffer;
+}
 
 /** How long init() waits for the worker to load the engine. */
 const INIT_TIMEOUT_MS = 30000;
@@ -96,7 +104,7 @@ export class WasmEngineProxy {
         this.threadCount = 1;
         /** @type {'shared'|'transfer'|null} the tensor handoff, once initialised */
         this.handoff = null;
-        /** Worker-side duration of the newest completed step, ms (0 before one). */
+        /** Worker-side duration per step of the newest completed batch, ms (0 before one). */
         this.lastStepMs = 0;
         /** Steps completed since init (for the HUD and tests). */
         this.stepsCompleted = 0;
@@ -114,15 +122,12 @@ export class WasmEngineProxy {
         /** @type {Map<number, {resolve: (value: any) => void, reject: (err: Error) => void}>} */
         this._calls = new Map();
 
-        // The TensorParams image update() writes; sent as a copy.
-        this._paramsImage = new Uint8Array(COMPUTE_UNIFORM_BYTE_SIZE);
-        this._paramsView = new DataView(this._paramsImage.buffer);
-
         // Step state.
-        this._seq = 0;          // seq of the newest step requested
+        this._seq = 0;          // seq of the newest batch requested
         this._epoch = 0;        // bumped when the field is reset/overwritten
-        this._busy = false;     // a step is in flight
-        this._pending = false;  // update() ran while busy: send _paramsImage on completion
+        this._busy = false;     // a batch is in flight
+        /** TensorParams images requested while busy: the next batch. @type {ArrayBuffer[]} */
+        this._pending = [];
         this._stepErrorLogged = false;
 
         // 'transfer' handoff.
@@ -205,27 +210,42 @@ export class WasmEngineProxy {
     }
 
     /**
-     * Ask for one step with these parameters. Returns immediately; the result
-     * appears in a later getTensorData(). While a step is in flight the call
-     * only records the parameters (the newest wins).
+     * Steps the renderer may request this frame: what the engine can do in one
+     * batch (substepLimit()), less what is already waiting.
+     * @returns {number}
+     */
+    get stepCapacity() {
+        return Math.max(0, substepLimit(this.lastStepMs) - this._pending.length);
+    }
+
+    /**
+     * Ask for these steps, in order. Returns immediately; the result appears in
+     * a later getTensorData().
+     * @param {ArrayBuffer[]} images One TensorParams image per step. Copied.
+     */
+    requestSteps(images) {
+        if (!this.available || !images.length) return;
+        this._pending.push(...images);
+        if (!this._busy) this._dispatch();
+    }
+
+    /**
+     * requestSteps() for one step with these parameters.
      * @param {number} time
      * @param {Object<string, any>} params  the renderer's params object
      * @param {import('./wasm-engine.js').TensorStimulus | null} [stimulus]
      */
     update(time, params, stimulus = null) {
         if (!this.available) return;
-        writeTensorParams(this._paramsView, this.voxelDim, time, params, stimulus);
-        if (this._busy) {
-            this._pending = true;
-            return;
-        }
-        this._dispatch();
+        const image = new ArrayBuffer(COMPUTE_UNIFORM_BYTE_SIZE);
+        writeTensorParams(new DataView(image), this.voxelDim, time, params, stimulus);
+        this.requestSteps([image]);
     }
 
     /**
-     * The newest completed field, if one completed since the last call; else
+     * The newest completed batch's field, if one completed since the last call; else
      * null (nothing new — keep what was uploaded). Valid until the next
-     * update()/getTensorData(): copy it now, do not keep it.
+     * requestSteps()/getTensorData(): copy it now, do not keep it.
      * @returns {Float32Array|null}
      */
     getTensorData() {
@@ -303,8 +323,8 @@ export class WasmEngineProxy {
     }
 
     /**
-     * Overwrite the engine's field. A step in flight is discarded: its result
-     * predates this data.
+     * Overwrite the engine's field. Steps in flight or waiting are discarded:
+     * they predate this data.
      * @param {Float32Array} data
      * @returns {boolean}
      */
@@ -315,7 +335,7 @@ export class WasmEngineProxy {
         return true;
     }
 
-    /** Zero the field (mirrors renderer.resetActivity()); discards a step in flight. */
+    /** Zero the field (mirrors renderer.resetActivity()); discards steps in flight or waiting. */
     reset() {
         if (!this.available) return;
         this._invalidateInFlight();
@@ -363,18 +383,18 @@ export class WasmEngineProxy {
     _dispatch() {
         const worker = this._worker;
         if (!worker) return;
-        const params = this._paramsImage.slice().buffer;
+        const params = concatImages(this._pending);
         this._seq = (this._seq + 1) | 0;
         if (this._ctrl) {
             this._busy = true;
-            this._pending = false;
+            this._pending = [];
             worker.postMessage({ type: 'step', seq: this._seq, epoch: this._epoch, params }, [params]);
             return;
         }
         const buffer = this._free.pop();
         if (!buffer) return; // cannot happen with one step in flight; stay idle rather than throw
         this._busy = true;
-        this._pending = false;
+        this._pending = [];
         worker.postMessage({ type: 'step', seq: this._seq, epoch: this._epoch, params, buffer }, [params, buffer]);
     }
 
@@ -396,10 +416,10 @@ export class WasmEngineProxy {
                 if (!this._stepErrorLogged) console.warn('[WasmEngineProxy] Step failed in the worker:', msg.error);
                 this._stepErrorLogged = true;
             } else {
-                this.lastStepMs = msg.ms ?? 0;
-                this.stepsCompleted++;
+                this.lastStepMs = (msg.ms ?? 0) / msg.steps;
+                this.stepsCompleted += msg.steps;
             }
-            if (this._pending && this.available) this._dispatch();
+            if (this._pending.length && this.available) this._dispatch();
             return;
         }
         if (msg.type === 'reply') {
@@ -415,9 +435,10 @@ export class WasmEngineProxy {
         }
     }
 
-    /** A step in flight was requested before the field changed: drop its result. */
+    /** Steps in flight or waiting were requested before the field changed: drop them. */
     _invalidateInFlight() {
         this._epoch = (this._epoch + 1) | 0;
+        this._pending = [];
         this._fresh = false;
     }
 
@@ -469,7 +490,7 @@ export class WasmEngineProxy {
     _teardown() {
         this.available = false;
         this._busy = false;
-        this._pending = false;
+        this._pending = [];
         if (this._worker) {
             this._worker.onmessage = null;
             this._worker.onerror = null;

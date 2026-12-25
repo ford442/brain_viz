@@ -4,7 +4,7 @@
 //
 // The fine brick and the cortical patch are WebGPU-only (docs/webgl-fallback.md
 // capability matrix): this backend steps the whole coarse field on the CPU
-// every frame, and a 64³ fine brick on top would be another 262k voxels of
+// every step, and a 64³ fine brick on top would be another 262k voxels of
 // scalar JS per frame — the opposite of what a fallback is for. So these
 // methods exist (app code calls them without a capability check, like every
 // facade method) but report the brick as unsupported, and setClipmapOptions()

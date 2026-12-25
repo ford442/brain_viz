@@ -16,6 +16,10 @@ import { applyRegionAtlasMethods } from './brain-renderer-webgl/region-atlas.js'
 import { defaultRegionAtlas } from './anatomy/atlas-state.js';
 import { applyContextMethods, releaseGLResources, webglContextAttributes } from './brain-renderer-webgl/context.js';
 import { pendingCapabilities } from './renderer-capabilities.js';
+import { SimClock } from './sim-clock.js';
+import { applySimulationMethods } from './sim-frame.js';
+import { StimulusQueue } from './stimulus-queue.js';
+import { RenderScale, applyRenderScaleMethods } from './render-scale.js';
 import { DEFAULT_VOXEL_DIM, voxelCountFor } from './voxel-dim.js';
 import { BRIDGE_MAX_VERTICES } from './multi-brain-layout.js';
 import { attachOrbitInput } from './camera-orbit-input.js';
@@ -96,22 +100,21 @@ export class BrainRendererWebGL {
         // [Anatomy] §3.1 The region atlas the CPU field steps with — the
         // procedural lobes until setRegionAtlas() replaces them.
         this.regionAtlas = defaultRegionAtlas(this.voxelDim);
-        this._altitudeInternal = {
-            activationTime: 0,
-            lastAltitude: 0.0
-        };
-        this.stimulus = {
-            pos: [0, 0, 0],
-            active: 0.0,
-            electricalActive: 0.0,
-            mercuryActive: 0.0,
-            // [Paint Energy]
-            radius: 0.0,
-            erase: false,
-            decayHalfLife: 0.0,
-            lastDecayTime: 0,
-            injectedAt: Number.NEGATIVE_INFINITY
-        };
+        // [Sim Clock] Simulated time and what each field step consumes, shared by
+        // both backends (docs/tensor-physics.md §12, src/sim-frame.js).
+        this.simClock = new SimClock();
+        /** Called with the simulated seconds passed, before each field step (RoutinePlayer). @type {Set<(seconds: number) => void>} */
+        this.simListeners = new Set();
+        this.stimulusQueue = new StimulusQueue();
+        /** The latest injection. The field reads stimulusQueue. */
+        this.stimulus = { pos: [0, 0, 0], injectedAt: Number.NEGATIVE_INFINITY };
+        /** Pulse started by triggerTMS(). @type {import('./sim-frame.js').TmsPulse|null} */
+        this.tms = null;
+        this._altitudeInternal = { activationSteps: 0 };
+        /** Real seconds since the last frame; undefined on a manual one. @type {number|undefined} */
+        this.frameSeconds = undefined;
+        // [Render Scale] Pixels per CSS pixel (src/render-scale.js).
+        this.renderScale = new RenderScale();
         // [Paint Energy] Guards the orbit-drag mouse handlers below so a
         // paint stroke on the canvas doesn't also rotate the camera.
         this.paintModeActive = false;
@@ -170,9 +173,6 @@ export class BrainRendererWebGL {
         this.bridgeColors = new Float32Array(BRIDGE_MAX_VERTICES * 3);
         this.synaptixPerformance = { singleWorkUnits: 0, dualWorkUnits: 0, workRatio: 1, frameTimes: [] };
         this.wireIndexCount = 0;
-        // [Phase 17] Pulse started by triggerTMS(), decayed by _updateTms().
-        /** @type {{center: number[], strength: number, radius: number, duration: number, startTime: number}|null} */
-        this.tms = null;
         this._immuneSurgeSeed = 0;
         // [Clipmap] Read by getFrameTimings(); written by render() and
         // updateTensorSimulation(). Null until the first frame measures them.
@@ -262,3 +262,5 @@ applyClipmapMethods(BrainRendererWebGL);
 applyRegionAtlasMethods(BrainRendererWebGL);
 applyContextMethods(BrainRendererWebGL);
 applyCameraFramingMethods(BrainRendererWebGL);
+applySimulationMethods(BrainRendererWebGL);
+applyRenderScaleMethods(BrainRendererWebGL);

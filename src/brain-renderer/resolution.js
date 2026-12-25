@@ -106,6 +106,7 @@ export function applyResolutionMethods(Target) {
         // regenerated at `dim`, a label volume mode-filtered.
         const atlas = regionAtlasAt(this.regionAtlas, dim);
 
+        this.discardPlannedSteps(); // recorded for the old dim
         this.voxelDim = dim;
         this.regionAtlas = atlas;
         this.voxelCount = voxelCountFor(dim);

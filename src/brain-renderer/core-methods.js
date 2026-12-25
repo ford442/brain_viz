@@ -268,11 +268,11 @@ export function applyCoreMethods(Target) {
      */
     Target.prototype.createRenderBindGroups = function() {
         const layout = this.renderBindGroupLayout;
-        this.bindGroup = this.device.createBindGroup({
+        this.createFieldBindGroup('bindGroup', (field) => this.device.createBindGroup({
     layout,
     entries: [
         { binding: 0, resource: { buffer: this.uniformBuffer } },
-        { binding: 1, resource: { buffer: this.tensorBuffer } },
+        { binding: 1, resource: { buffer: field } },
         { binding: 2, resource: { buffer: this.aiTensorBuffer } },
         { binding: 3, resource: { buffer: this.fiberDirectionBuffer } },
         { binding: 4, resource: { buffer: this.pathwayStateBuffer } },
@@ -281,7 +281,7 @@ export function applyCoreMethods(Target) {
         { binding: 7, resource: this.regionLabelTexture.createView() },
         { binding: 8, resource: { buffer: this.regionTableBuffer } }
     ]
-        });
+        }));
         const makeAvatarBindGroup = (uniformBuffer, tensorBuffer) => this.device.createBindGroup({
     layout,
     entries: [
@@ -296,7 +296,7 @@ export function applyCoreMethods(Target) {
         { binding: 8, resource: { buffer: this.regionTableBuffer } }
     ]
         });
-        this.avatarABindGroup = makeAvatarBindGroup(this.avatarAUniformBuffer, this.tensorBuffer);
+        this.createFieldBindGroup('avatarABindGroup', (field) => makeAvatarBindGroup(this.avatarAUniformBuffer, field));
         this.partnerBindGroup = makeAvatarBindGroup(this.partnerUniformBuffer, this.aiTensorBuffer);
     };
 
@@ -306,6 +306,7 @@ export function applyCoreMethods(Target) {
     return;
         }
         this._lastHumanTensor.set(float32Array);
+        this.discardPlannedSteps();
         if (!this.device || this.isContextLost) return; // reinitialize() uploads the CPU copy
         this.device.queue.writeBuffer(this.tensorBuffer, 0, float32Array);
     };

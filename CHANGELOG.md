@@ -17,6 +17,10 @@ The first tagged release of Neuro-Weaver. It replaces the December 2025 build th
   files are sandboxed.
 - **One neural field, specified** (`docs/tensor-physics.md`), at 32³, 48³ or 64³, with a data-driven region
   atlas. On a slow GPU the resolution steps down by itself and says so.
+- **Simulated time is real time** at any refresh rate: a routine plays the same on a 60 Hz, a 144 Hz and a
+  slow display (`docs/tensor-physics.md` §12), and stimuli injected together all act.
+- **Sharp on high-density screens** (up to 2×), with a Render Quality setting that gives up pixels first when
+  frames are slow.
 - **Clipmap zoom** (WebGPU): a 64³ fine brick in a 256³ lattice, and a cortical patch when zoomed further.
 - **Inputs and extras:** Muse and OpenBCI headsets, microphone, webcam, MIDI, heart rate, WebXR,
   neurofeedback training, sessions and personality records.

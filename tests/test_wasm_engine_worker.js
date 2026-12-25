@@ -10,9 +10,10 @@
 // What this pins:
 //   1. The handoff choice: SharedArrayBuffer only when cross-origin isolated.
 //   2. One frame behind: update() returns before the step; getTensorData()
-//      returns a completed step once, then null until the next one.
-//   3. At most one step in flight; update()s while busy coalesce, newest wins.
-//   4. reset()/setTensorData() discard the step that was in flight.
+//      returns a completed batch once, then null until the next one.
+//   3. At most one batch in flight; steps requested while busy leave together in
+//      the next one, in order and with their own params; stepCapacity bounds them.
+//   4. reset()/setTensorData() discard the steps in flight and waiting.
 //   5. Transfer mode is zero-copy (buffers detach), shared mode publishes into
 //      alternating slots of one SharedArrayBuffer.
 //   6. Engine inputs keep their order relative to steps.
@@ -30,6 +31,7 @@ import { WasmEngineProxy, chooseTensorHandoff } from '../src/wasm-engine-proxy.j
 import { createWasmEngineHost } from '../src/wasm-engine-host.js';
 import { writeTensorParams } from '../src/wasm-engine.js';
 import { COMPUTE_UNIFORM_BYTE_SIZE, COMPUTE_UNIFORM_OFFSETS } from '../src/shaders/uniform-layout.js';
+import { MAX_SUBSTEPS } from '../src/sim-clock.js';
 import { DEFAULT_VOXEL_DIM, voxelCountFor } from '../src/voxel-dim.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -156,18 +158,23 @@ for (const handoff of /** @type {const} */ (['transfer', 'shared'])) {
         proxy.dispose();
     }
 
-    // ── 3. One in flight; coalescing, newest wins ───────────────────────────
+    // ── 3. One batch in flight; the rest waits, none is lost ────────────────
     {
         const { proxy, worker, engine } = await started(handoff);
         proxy.update(1, {});
         proxy.update(2, {});
         proxy.update(3, {});
         proxy.update(4, {});
-        assert.equal(worker.posted.filter((t) => t === 'step').length, 1, `${label} only one step in flight`);
+        assert.equal(worker.posted.filter((t) => t === 'step').length, 1, `${label} only one batch in flight`);
+        assert.equal(proxy.stepCapacity, MAX_SUBSTEPS - 3, `${label} waiting steps use up the capacity`);
         await flush();
-        // The first step, then exactly one more with the newest params.
-        assert.deepEqual(engine.log, ['step@1', 'step@4'], `${label} queued updates coalesce to the newest`);
+        assert.equal(worker.posted.filter((t) => t === 'step').length, 2, `${label} what waited goes as one batch`);
+        assert.deepEqual(engine.log, ['step@1', 'step@2', 'step@3', 'step@4'], `${label} every step runs once, in order`);
+        assert.equal(proxy.stepsCompleted, 4);
         assert.equal(proxy.getTensorData()?.[0], 4, `${label} the newest completed step is returned`);
+        assert.equal(proxy.getTensorData()?.[0], undefined, `${label} …once`);
+        proxy.lastStepMs = 20;
+        assert.equal(proxy.stepCapacity, 1, `${label} a slow engine is asked for less`);
         assert.equal(proxy.getTensorData(), null);
         proxy.dispose();
     }
@@ -179,6 +186,7 @@ for (const handoff of /** @type {const} */ (['transfer', 'shared'])) {
         await flush();
         assert.ok(proxy.getTensorData());
         proxy.update(2, {});   // in flight…
+        proxy.update(2.5, {}); // …and waiting…
         proxy.reset();         // …when the field is reset
         await flush();
         assert.equal(proxy.getTensorData(), null, `${label} a step requested before reset() is not shown`);
@@ -207,7 +215,7 @@ for (const handoff of /** @type {const} */ (['transfer', 'shared'])) {
         const { proxy, engine } = await started(handoff);
         proxy.update(1, {});
         proxy.injectStimulus(0, 0, 0, 0.5, { radius: 0.2 });
-        proxy.update(2, {}); // coalesced: sent when step 1 completes, i.e. after the inject
+        proxy.update(2, {}); // waits: sent when step 1 completes, i.e. after the inject
         assert.equal(proxy.setFiberAffinities(new Float32Array(proxy.voxelCount * 12)), true);
         assert.equal(proxy.setFiberAffinities(new Float32Array(7)), false, `${label} wrong-sized affinities are refused`);
         proxy.setAiTensor(new Float32Array(proxy.voxelCount));

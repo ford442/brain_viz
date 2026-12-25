@@ -6,6 +6,7 @@ import { immuneVertexShader, immuneFragmentShader } from '../shaders/immune.js';
 import { createCheckedPipeline, createCheckedShaderModule } from './shader-diagnostics.js';
 import { HDR_CANVAS_FORMAT, configureCanvas, detectHdrOutput } from './gpu-context.js';
 import { createImmunePool, IMMUNE_STRIDE } from '../immune-particles.js';
+import { COMPUTE_UNIFORM_BYTE_SIZE } from '../shaders/uniform-layout.js';
 import { fiberAffinityByteLengthFor, tensorByteLengthFor } from '../voxel-dim.js';
 
 /** Additive blending: sparks, somas, fibers, particles. */
@@ -38,14 +39,14 @@ export function applyPipelineMethods(Target) {
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC
         });
 
-        // [Tensor Physics] The compute pass's destination. docs/tensor-physics.md
+        // [Tensor Physics] The next step's destination. docs/tensor-physics.md
         // §6: source and destination never alias — the shader used to step
         // tensorBuffer in place, so neighbour reads raced with neighbour writes.
-        // render-loop.js copies this back into tensorBuffer after the pass, so
-        // every other reader (render, brick, readback) keeps binding tensorBuffer.
+        // A step swaps the two handles (field-pass.js), so tensorBuffer is always
+        // the newest field; both therefore need the same usage.
         this.tensorScratchBuffer = this.device.createBuffer({
     size: tensorByteLengthFor(this.voxelDim),
-    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC
+    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC
         });
 
         this.aiTensorBuffer = this.device.createBuffer({
@@ -94,7 +95,7 @@ export function applyPipelineMethods(Target) {
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
         });
 
-        // Compute uniforms: TensorParams is 64 bytes after alignment.
+        // [Sim Clock] A ring of TensorParams slots, one per substep.
         this.computeUniformBuffer = this.device.createBuffer({
     size: COMPUTE_UNIFORM_BUFFER_SIZE,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
@@ -532,17 +533,17 @@ export function applyPipelineMethods(Target) {
 
     /** [Field Resolution] (Re)creates the compute bind group; see createRenderBindGroups(). */
     Target.prototype.createComputeBindGroup = function() {
-        this.computeBindGroup = this.device.createBindGroup({
+        this.createFieldBindGroup('computeBindGroup', (field, next) => this.device.createBindGroup({
     layout: this.computeBindGroupLayout,
-    entries: [{ binding: 0, resource: { buffer: this.tensorBuffer } },
-              { binding: 1, resource: { buffer: this.computeUniformBuffer } },
+    entries: [{ binding: 0, resource: { buffer: field } },
+              { binding: 1, resource: { buffer: this.computeUniformBuffer, size: COMPUTE_UNIFORM_BYTE_SIZE } },
               { binding: 2, resource: { buffer: this.fiberDirectionBuffer } },
               { binding: 3, resource: { buffer: this.aiTensorBuffer } },
-              { binding: 4, resource: { buffer: this.tensorScratchBuffer } },
+              { binding: 4, resource: { buffer: next } },
               // [Anatomy] §3.1 region atlas
               { binding: 5, resource: this.regionLabelTexture.createView() },
               { binding: 6, resource: { buffer: this.regionTableBuffer } }]
-        });
+        }));
     };
 
     /**
@@ -555,7 +556,8 @@ export function applyPipelineMethods(Target) {
         this.computeBindGroupLayout = this.device.createBindGroupLayout({
      label: 'field-step',
      entries: [{ binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
-               { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+               // One TensorParams slot per substep (field-pass.js).
+               { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform', hasDynamicOffset: true } },
                { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
                { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
                { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },

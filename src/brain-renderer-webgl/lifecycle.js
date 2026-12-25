@@ -1,39 +1,25 @@
 // @ts-check
 import { FrameGuard } from '../frame-guard.js';
+import { substepLimit } from '../sim-clock.js';
+import { runSimulationFrame } from '../sim-frame.js';
 
 /** @param {import('./types.js').WebGLRendererClass} Klass */
 export function applyLifecycleMethods(Klass) {
     Object.assign(Klass.prototype, /** @satisfies {import('./types.js').WebGLMixin} */ ({
-        // Decays the pulse started by triggerTMS() and re-injects a shrinking
-        // stimulus each frame, same shape as the WebGPU render loop's inline
-        // handling in src/brain-renderer/render-loop.js.
-        _updateTms() {
-            if (!this.tms) return;
-            const elapsed = performance.now() - this.tms.startTime;
-            if (elapsed > this.tms.duration) {
-                this.tms = null;
-                this.params.tmsActive = 0.0;
-                this.params.tmsPulse = 0.0;
-                return;
-            }
-            const rawProgress = elapsed / this.tms.duration;
-            this.params.tmsPulse = Math.sin(rawProgress * Math.PI) * this.tms.strength;
-            const pulseIntensity = this.params.tmsPulse * 0.1;
-            if (pulseIntensity > 0.01) {
-                const [x, y, z] = this.tms.center;
-                this.injectStimulus(x, y, z, pulseIntensity, 0.0);
-            }
+        // [Sim Clock] This frame's field steps (src/sim-frame.js). Fewer are
+        // allowed when a step is slow, as on WebGPU.
+        advanceSimulation(timestamp) {
+            runSimulationFrame(this, timestamp, substepLimit(this._lastFieldStepMs), (stimuli) => {
+                if (!this.tensorPlaybackMode) this.updateTensorSimulation(stimuli);
+            });
         },
 
         beginXRFrame(timestamp) {
             if (this.isContextLost) return;
+            this.advanceSimulation(timestamp);
             if (this.geometryDirty && (!this.lastGeometryRebuildTime || timestamp - this.lastGeometryRebuildTime >= this.geometryRebuildIntervalMs)) {
                 this.buildAndUploadGeometry();
             }
-            this._updateTms();
-            this.updateAltitudeState();
-            this.time += 0.016;
-            if (!this.tensorPlaybackMode) this.updateTensorSimulation();
             this.updateDynamicBuffers();
             this.updateCameraState();
         },
@@ -47,33 +33,30 @@ export function applyLifecycleMethods(Klass) {
 
         // Same contract as the WebGPU loop: a frame that throws costs that frame,
         // one that throws every time stops the loop (src/frame-guard.js).
-        render() {
+        render(timestamp) {
             if (!this.isRunning || this.isContextLost) return;
             this._frameGuard ??= new FrameGuard('BrainRendererWebGL', (error) => {
                 this.stop();
                 this.onRenderFailed?.(error);
             });
-            const goOn = this._frameGuard.run(() => this.renderFrame());
+            const goOn = this._frameGuard.run(() => this.renderFrame(timestamp));
             if (this.frameHandle) cancelAnimationFrame(this.frameHandle);
-            this.frameHandle = goOn && this.isRunning && !this.frameHeld ? requestAnimationFrame(() => this.render()) : null;
+            this.frameHandle = goOn && this.isRunning && !this.frameHeld ? requestAnimationFrame((at) => this.render(at)) : null;
         },
 
-        renderFrame() {
+        // Takes the steps due by `timestamp`; without one, exactly one step.
+        renderFrame(timestamp) {
             // [Clipmap] Frame interval for getFrameTimings() (no GPU timestamps on WebGL2).
             const frameAt = performance.now();
             this._lastIntervalMs = this._lastRenderAt ? frameAt - this._lastRenderAt : null;
             this._lastRenderAt = frameAt;
+            this.advanceSimulation(timestamp);
+            if (this.isContextLost) return;
             if (this.geometryDirty && (!this.lastGeometryRebuildTime || performance.now() - this.lastGeometryRebuildTime >= this.geometryRebuildIntervalMs)) {
                 this.buildAndUploadGeometry();
             }
 
             this.resize();
-            this._updateTms();
-            this.updateAltitudeState();
-            this.time += 0.016;
-            if (!this.tensorPlaybackMode) {
-                this.updateTensorSimulation();
-            }
             this.updateDynamicBuffers();
             const mvp = this.updateMatrices();
 
@@ -83,6 +66,7 @@ export function applyLifecycleMethods(Klass) {
 
             this.drawScene(mvp);
             this.framesRendered++;
+            this.observeRenderScale({ cpuMs: performance.now() - frameAt });
         },
 
         setVoxelData(float32Array) {

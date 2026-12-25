@@ -38,9 +38,11 @@ import {
 import {
     RENDER_UNIFORM_BUFFER_SIZE,
     COMPUTE_UNIFORM_BUFFER_SIZE,
+    COMPUTE_UNIFORM_SLOT_BYTES,
     UNIFORM_BUFFER_ALIGNMENT,
     RENDER_UNIFORM_FLOAT_COUNT as CONSTANTS_RENDER_FLOAT_COUNT,
 } from '../src/brain-renderer/constants.js';
+import { MAX_SUBSTEPS } from '../src/sim-clock.js';
 import {
     vertexShader, fragmentShader,
     somaVertexShader, somaFragmentShader,
@@ -142,7 +144,7 @@ function checkAlignment(label, layout, offsets, totalBytes) {
             byteOffset >= cursor,
             `${label}.${field.name} at byte ${byteOffset} overlaps the preceding field (ends at ${cursor})`
         );
-        cursor = byteOffset + SIZE[field.type];
+        cursor = byteOffset + SIZE[field.type] * (field.count ?? 1);
         maxAlign = Math.max(maxAlign, ALIGN[field.type]);
     }
     assert.equal(
@@ -188,8 +190,10 @@ assert.equal(
 );
 assert.ok(RENDER_UNIFORM_BUFFER_SIZE >= RENDER_UNIFORM_BYTE_SIZE,
     'render uniform buffer is smaller than the struct it holds');
-assert.equal(COMPUTE_UNIFORM_BUFFER_SIZE, COMPUTE_UNIFORM_BYTE_SIZE,
-    'COMPUTE_UNIFORM_BUFFER_SIZE drifted from the generated TensorParams size');
+assert.ok(COMPUTE_UNIFORM_SLOT_BYTES >= COMPUTE_UNIFORM_BYTE_SIZE && COMPUTE_UNIFORM_SLOT_BYTES % UNIFORM_BUFFER_ALIGNMENT === 0,
+    'a TensorParams ring slot must hold the struct at a dynamic-offset alignment');
+assert.equal(COMPUTE_UNIFORM_BUFFER_SIZE, COMPUTE_UNIFORM_SLOT_BYTES * MAX_SUBSTEPS,
+    'the TensorParams ring needs one slot per substep');
 
 // ---------------------------------------------------------------------------
 // 5. The generator itself behaves (padding is inserted, not assumed).

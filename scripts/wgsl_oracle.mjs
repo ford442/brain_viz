@@ -36,7 +36,9 @@ import {
     stepTensorField,
 } from '../src/physics/tensor-field.js';
 import { packRegionTable } from '../src/anatomy/region-atlas.js';
-import { ATLAS_SCENARIO, GOLDEN_SCENARIO, NEUROMOD_SCENARIO, scenarioAtlas } from '../tests/golden-scenario.js';
+import { COMPUTE_UNIFORM_SLOT_BYTES } from '../src/brain-renderer/constants.js';
+import { MAX_SUBSTEPS } from '../src/sim-clock.js';
+import { ATLAS_SCENARIO, GOLDEN_SCENARIO, NEUROMOD_SCENARIO, STIMULI_SCENARIO, scenarioAtlas } from '../tests/golden-scenario.js';
 
 const REQUIRE = process.env.REQUIRE_WGSL_ORACLE === '1';
 
@@ -58,6 +60,7 @@ const ORACLE_SCENARIOS = [
     { name: 'structured-baseline', from: GOLDEN_SCENARIO },
     { name: 'structured-neuromod', from: NEUROMOD_SCENARIO },
     { name: 'structured-atlas', from: ATLAS_SCENARIO },
+    { name: 'structured-stimuli', from: STIMULI_SCENARIO },
 ].map(({ name, from }) => ({
     name,
     atlas: scenarioAtlas(from),
@@ -107,7 +110,9 @@ function packTensorParams(p) {
     const view = new DataView(bytes);
     for (const field of COMPUTE_UNIFORM_LAYOUT) {
         const at = COMPUTE_UNIFORM_OFFSETS[field.name] * 4;
-        if (field.type === 'u32') {
+        if (field.count) {
+            (p[field.name] ?? []).forEach((v, i) => view.setFloat32(at + i * 4, v, true));
+        } else if (field.type === 'u32') {
             view.setUint32(at, p[field.name] ?? 0, true);
         } else if (field.type === 'f32') {
             view.setFloat32(at, p[field.name] ?? 0, true);
@@ -121,8 +126,13 @@ function packTensorParams(p) {
 
 const launchBrowser = () => launchChromium(skip);
 
-/** Runs in the page. Steps the production shader `steps` times; returns the field. */
-async function gpuRun({ shader, voxelDim, steps, dt, paramImages, fibers, labels, table }) {
+/**
+ * Runs in the page. Steps the production shader `steps` times, several steps
+ * per submit, exactly as the renderer does (src/brain-renderer/field-pass.js):
+ * one ring of parameter slots written before the submit and addressed by
+ * dynamic offset, and two bind groups that swap the field buffers.
+ */
+async function gpuRun({ shader, voxelDim, steps, paramImages, slotBytes, ringSlots, fibers, labels, table }) {
     if (!navigator.gpu) return { skip: 'navigator.gpu is undefined (WebGPU disabled in this build).' };
     const adapter = await navigator.gpu.requestAdapter();
     if (!adapter) return { skip: 'no WebGPU adapter.' };
@@ -133,10 +143,10 @@ async function gpuRun({ shader, voxelDim, steps, dt, paramImages, fibers, labels
     const count = voxelDim ** 3;
     const STORAGE = GPUBufferUsage.STORAGE;
     const field = device.createBuffer({ size: count * 4, usage: STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
-    const next = device.createBuffer({ size: count * 4, usage: STORAGE | GPUBufferUsage.COPY_SRC });
+    const next = device.createBuffer({ size: count * 4, usage: STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
     const ai = device.createBuffer({ size: count * 4, usage: STORAGE | GPUBufferUsage.COPY_DST });
     const fiberBuf = device.createBuffer({ size: fibers.length * 4, usage: STORAGE | GPUBufferUsage.COPY_DST });
-    const paramBuf = device.createBuffer({ size: paramImages[0].length, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const paramBuf = device.createBuffer({ size: slotBytes * ringSlots, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const readback = device.createBuffer({ size: count * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(field, 0, new Float32Array(count));
     device.queue.writeBuffer(ai, 0, new Float32Array(count));
@@ -156,11 +166,11 @@ async function gpuRun({ shader, voxelDim, steps, dt, paramImages, fibers, labels
     const info = await module.getCompilationInfo();
     const compileErrors = info.messages.filter((m) => m.type === 'error').map((m) => `${m.lineNum}:${m.linePos} ${m.message}`);
     if (compileErrors.length) return { error: `shader compilation failed:\n${compileErrors.join('\n')}` };
-    // Mirrors initComputePipeline() in src/brain-renderer/pipelines.js.
+    // Mirrors initComputeResources() in src/brain-renderer/pipelines.js.
     const layout = device.createBindGroupLayout({
         entries: [
             { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
-            { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+            { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform', hasDynamicOffset: true } },
             { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
             { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
             { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
@@ -172,43 +182,46 @@ async function gpuRun({ shader, voxelDim, steps, dt, paramImages, fibers, labels
         layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
         compute: { module, entryPoint: 'main' },
     });
-    const bindGroup = device.createBindGroup({
+    const [forward, back] = [[field, next], [next, field]].map(([from, to]) => device.createBindGroup({
         layout,
         entries: [
-            { binding: 0, resource: { buffer: field } },
-            { binding: 1, resource: { buffer: paramBuf } },
+            { binding: 0, resource: { buffer: from } },
+            { binding: 1, resource: { buffer: paramBuf, size: paramImages[0].length } },
             { binding: 2, resource: { buffer: fiberBuf } },
             { binding: 3, resource: { buffer: ai } },
-            { binding: 4, resource: { buffer: next } },
+            { binding: 4, resource: { buffer: to } },
             { binding: 5, resource: labelTex.createView() },
             { binding: 6, resource: { buffer: tableBuf } },
         ],
-    });
+    }));
     const validation = await device.popErrorScope();
     if (validation) return { error: `pipeline validation failed: ${validation.message}` };
 
     const started = performance.now();
-    for (let step = 0; step < steps; step++) {
-        device.queue.writeBuffer(paramBuf, 0, new Uint8Array(paramImages[step]));
+    let submits = 0;
+    for (let step = 0; step < steps; submits++) {
+        // Uneven frames, up to a full ring: 3, 8, 5, 1, 7 steps…
+        const inFrame = Math.min([3, ringSlots, 5, 1, 7][submits % 5], ringSlots, steps - step);
+        for (let i = 0; i < inFrame; i++) device.queue.writeBuffer(paramBuf, i * slotBytes, new Uint8Array(paramImages[step + i]));
         const encoder = device.createCommandEncoder();
-        const pass = encoder.beginComputePass();
-        pass.setPipeline(pipeline);
-        pass.setBindGroup(0, bindGroup);
-        pass.dispatchWorkgroups(Math.ceil(count / 64));
-        pass.end();
-        // Same publication step as render-loop.js.
-        encoder.copyBufferToBuffer(next, 0, field, 0, count * 4);
+        for (let i = 0; i < inFrame; i++, step++) {
+            const pass = encoder.beginComputePass();
+            pass.setPipeline(pipeline);
+            pass.setBindGroup(0, step % 2 ? back : forward, [i * slotBytes]);
+            pass.dispatchWorkgroups(Math.ceil(count / 64));
+            pass.end();
+        }
         device.queue.submit([encoder.finish()]);
     }
     const encoder = device.createCommandEncoder();
-    encoder.copyBufferToBuffer(field, 0, readback, 0, count * 4);
+    encoder.copyBufferToBuffer(steps % 2 ? next : field, 0, readback, 0, count * 4);
     device.queue.submit([encoder.finish()]);
     await readback.mapAsync(GPUMapMode.READ);
     const out = Array.from(new Float32Array(readback.getMappedRange()));
     readback.unmap();
     if (errors.length) return { error: `GPU errors during the run:\n${errors.join('\n')}` };
     const ai2 = adapter.info ?? {};
-    return { field: out, ms: performance.now() - started, adapter: [ai2.vendor, ai2.architecture, ai2.description].filter(Boolean).join(' / ') };
+    return { field: out, submits, ms: performance.now() - started, adapter: [ai2.vendor, ai2.architecture, ai2.description].filter(Boolean).join(' / ') };
 }
 
 function cpuRun(scenario) {
@@ -250,7 +263,9 @@ try {
             packTensorParams(resolveFieldParams({ ...params, voxelDim, time: step * dt })));
         const gpu = await page.evaluate(gpuRun, {
             shader: computeShader,
-            voxelDim, steps, dt, paramImages,
+            voxelDim, steps, paramImages,
+            slotBytes: COMPUTE_UNIFORM_SLOT_BYTES,
+            ringSlots: MAX_SUBSTEPS,
             fibers: Array.from(makeReferenceFiberAffinities(voxelDim)),
             labels: Array.from(scenario.atlas.labels),
             table: Array.from(packRegionTable(scenario.atlas.regions)),
@@ -278,7 +293,7 @@ try {
         const maxLobeDiff = Math.max(...lobeDiffs);
         const cpuMean = cpu.reduce((a, b) => a + b, 0) / cpu.length;
 
-        console.log(`[wgsl_oracle] ${scenario.name}: ${steps} steps at ${voxelDim}³ on ${gpu.adapter || 'unknown adapter'} (${gpu.ms.toFixed(0)} ms)`);
+        console.log(`[wgsl_oracle] ${scenario.name}: ${steps} steps in ${gpu.submits} submits at ${voxelDim}³ on ${gpu.adapter || 'unknown adapter'} (${gpu.ms.toFixed(0)} ms)`);
         console.log(`[wgsl_oracle]   field mean ${cpuMean.toFixed(6)}; per-voxel |GPU−CPU| mean ${(sumDiff / cpu.length).toExponential(2)}, max ${maxDiff.toExponential(2)} (voxel ${worst}: GPU ${gpu.field[worst].toFixed(7)} vs CPU ${cpu[worst].toFixed(7)})`);
         console.log(`[wgsl_oracle]   relative L2 ‖GPU−CPU‖/‖CPU‖ ${relL2.toExponential(2)}`);
         console.log(`[wgsl_oracle]   region means |GPU−CPU| (${scenario.atlas.id} atlas): ${scenario.atlas.regions.map((r, z) => `${r.name} ${lobeDiffs[z].toExponential(1)}`).join(', ')}`);

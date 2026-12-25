@@ -49,7 +49,7 @@ constexpr uint32_t kSteps = 24u;
 constexpr float kDt = 0.016f;
 constexpr float kEpsilon = 2e-3f;  // GOLDEN_EPSILON in tests/golden-scenario.js
 
-enum class Scenario { Baseline, Neuromod };
+enum class Scenario { Baseline, Neuromod, Stimuli };
 
 // `atlas` is the region-atlas fixture stem the scenario steps with (its
 // `atlas` id in golden-scenario.js; the procedural one when it names none).
@@ -60,6 +60,8 @@ constexpr Fixture kFixtures[] = {
     {Scenario::Neuromod, "neuromod-v1", "tensor-field-golden-neuromod", "region-atlas-procedural-32"},
     // ATLAS_SCENARIO: the neuromod parameters over the non-box shells atlas.
     {Scenario::Neuromod, "atlas-v1", "tensor-field-golden-atlas", "region-atlas-shells-v1-32"},
+    // STIMULI_SCENARIO: the baseline plus four §6.9 extra stimuli.
+    {Scenario::Stimuli, "stimuli-v1", "tensor-field-golden-stimuli", "region-atlas-procedural-32"},
 };
 
 void apply_scenario(BrainTensorParams& p, Scenario scenario)
@@ -104,6 +106,19 @@ void apply_scenario(BrainTensorParams& p, Scenario scenario)
         p.retentionBias[1] = -0.3f;  // occipital
         p.retentionBias[2] = 0.9f;   // temporal
         p.retentionBias[3] = -0.4f;  // parietal
+    }
+
+    p.stimulusExtraCount = 0u;
+    if (scenario == Scenario::Stimuli) {
+        static const float extra[8][4] = {
+            {-0.5f, 0.3f, -0.4f, 0.6f}, {0.3f, 0.0f, 0.0f, 0.0f},
+            {0.5f, -0.1f, 0.6f, 0.5f},  {0.25f, 1.0f, 0.0f, 0.0f},
+            {0.0f, 0.0f, 0.0f, 0.0f},   {0.4f, 0.0f, 0.0f, 0.0f},
+            {0.1f, 0.8f, 0.2f, 0.2f},   {0.0f, 0.0f, 0.0f, 0.0f},
+        };
+        p.spikeThreshold = 2.0f;  // §6.5 off
+        p.stimulusExtraCount = 4u;
+        std::memcpy(p.stimulusExtra, extra, sizeof extra);
     }
 }
 

@@ -1,5 +1,6 @@
 // @ts-check
 import { Mat4 } from '../math-utils.js';
+import { frameEase } from '../sim-clock.js';
 import { avatarLocalMatrices, isMultiBrainActive } from '../multi-brain-layout.js';
 
 const IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
@@ -9,10 +10,11 @@ export function applyDrawMethods(Klass) {
     Object.assign(Klass.prototype, /** @satisfies {import('./types.js').WebGLMixin} */ ({
         updateCameraState() {
             this.syncAutoFrame();
-            this.rotation.x += (this.targetRotation.x - this.rotation.x) * 0.1;
-            this.rotation.y += (this.targetRotation.y - this.rotation.y) * 0.1;
-            this.zoom += (this.targetZoom - this.zoom) * 0.1;
-            this.fov += (this.targetFov - this.fov) * 0.1;
+            const ease = frameEase(0.1, this.frameSeconds);
+            this.rotation.x += (this.targetRotation.x - this.rotation.x) * ease;
+            this.rotation.y += (this.targetRotation.y - this.rotation.y) * ease;
+            this.zoom += (this.targetZoom - this.zoom) * ease;
+            this.fov += (this.targetFov - this.fov) * ease;
             this.camera.zoom = this.zoom;
         },
 
@@ -86,6 +88,8 @@ export function applyDrawMethods(Klass) {
             gl.useProgram(this.pointProgram);
             const uMvp = gl.getUniformLocation(this.pointProgram, 'uMvp');
             gl.uniformMatrix4fv(uMvp, false, mvp);
+            // An XR view has the headset's own framebuffer, not the canvas's.
+            gl.uniform1f(gl.getUniformLocation(this.pointProgram, 'uPixelRatio'), this.xrPresenting ? 1.0 : this.getRenderScaleState().pixelRatio);
             gl.bindVertexArray(vao);
             gl.drawArrays(gl.POINTS, 0, count);
         },

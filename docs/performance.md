@@ -116,26 +116,84 @@ far, 13 to 20 times Organic without the brick, at every resolution. The brick ad
 380 to 670 ms to Organic and Cyber here, more than going from 32³ to 64³ does.
 Differences of 20 % or less are noise.
 
+### The simulation clock, before and after
+
+One field step per frame became one per 16 ms of simulated time
+(`docs/tensor-physics.md` §12), so a slow device now takes several steps in a frame.
+Organic, 480×300, mean of two alternating 4-second runs of each build on 4 cores of a
+2.1 GHz Xeon (SwiftShader, no GPU, a different machine from the tables above).
+"Cost" is the GPU p50 per frame on WebGPU and the CPU p50 per *step* on WebGL2.
+"Simulated" is simulated seconds per real second: 1.00 is the goal, and anything less
+is time dropped because the steps do not fit.
+
+| Case | Before, p50 / p95 ms | After, p50 / p95 ms | Cost, ms | Simulated |
+|---|---|---|---|---|
+| WebGPU, close, 32³ | 100 / 175 | 117 / 250 | 107 → 123 | 0.15 → 0.30 |
+| WebGPU, close, 48³ | 133 / 250 | 133 / 200 | 123 → 131 | 0.13 → 0.12 |
+| WebGPU, close, 64³ | 275 / 558 | 167 / 192 | 275 → 168 | 0.06 → 0.09 |
+| WebGPU, close + clipmap, 32³ | 358 / 575 | 400 / 800 | 351 → 370 | 0.04 → 0.04 |
+| WebGPU, close + clipmap, 48³ | 442 / 725 | 400 / 700 | 441 → 402 | 0.04 → 0.04 |
+| WebGPU, close + clipmap, 64³ | 442 / 900 | 475 / 942 | 450 → 459 | 0.04 → 0.03 |
+| WebGPU, default, 32³ | 83 / 133 | 108 / 208 | 87 → 107 | 0.17 → 0.35 |
+| WebGPU, default, 48³ | 117 / 233 | 117 / 192 | 110 → 116 | 0.14 → 0.13 |
+| WebGPU, default, 64³ | 258 / 517 | 167 / 308 | 254 → 165 | 0.06 → 0.10 |
+| WebGL2, default, 32³ | 75 / 117 | 100 / 100 | 8 → 8 | 0.21 → 0.63 |
+| WebGL2, default, 48³ | 83 / 100 | 100 / 100 | 24 → 24 | 0.18 → 0.17 |
+| WebGL2, default, 64³ | 117 / 158 | 117 / 142 | 45 → 50 | 0.13 → 0.13 |
+
+At 32³ a frame costs about a fifth more and carries two to three times the simulation.
+At 64³ without the brick, WebGPU frames are a third cheaper; the likely reason is that
+ping-pong buffers replaced the copy after each step. The brick rows differ by noise.
+No row reaches 1.00: the steps due in a frame have to fit in 32 ms and number at most 8
+(`src/sim-clock.js`), which a software adapter does not manage.
+
 ### When it cannot keep up
 
-Three things give way, cheapest to lose first. None of them writes
-`cognitiveLoad`, which is a physics input.
+Five things give way, cheapest to lose first. None of them reads or writes
+`cognitiveLoad` as a performance control, except that a high value also lowers the
+brick's tier: it is a physics input. (WebGPU used to shrink the canvas by it, down to
+10 %. The softening a routine may want is the `visualFatigue` post effect.)
 
 1. **The fine brick** (`src/clipmap/frame-budget.js`): fewer steps, then off, within
    a fraction of a second. See [`field-resolution.md`](field-resolution.md) §7.
-2. **The field resolution** (`src/resolution-governor.js`): 64³ → 48³ → 32³ when the
+2. **Pixels** (`src/render-scale.js`), after two seconds over 20.8 ms, unless the
+   time goes into the field or the CPU. See the next section.
+3. **The field resolution** (`src/resolution-governor.js`): 64³ → 48³ → 32³ when the
    mean frame time stays over 20.8 ms for eight seconds, unless the GPU is mostly
    idle. The live field is carried over and a toast says what happened. It never
    goes back up by itself, and never overrides the same choice twice: picking 64³
    again keeps it. Off: the checkbox under Activity → Field Resolution, or
    `?autoResolution=0` (every measuring or screenshot script uses that).
-3. **The frame rate.** At most `MAX_FRAMES_IN_FLIGHT` (2) frames are queued on the
+4. **Simulated time.** A step that is slow gets fewer steps per frame, and what does
+   not fit is dropped, not owed (`docs/tensor-physics.md` §12.1). The simulation then
+   runs slower than real time instead of the picture stalling.
+5. **The frame rate.** At most `MAX_FRAMES_IN_FLIGHT` (2) frames are queued on the
    GPU. WebGPU's queue has no limit of its own: a GPU that needed 500 ms per frame
    was handed 60 a second, so lag and queued memory grew for as long as the tab was
    open, while `requestAnimationFrame` timing still looked like a smooth 60 FPS.
 
 So measure frames **drawn** (`renderer.framesRendered`), never animation-frame
 callbacks.
+
+### Render resolution
+
+Canvas pixels per CSS pixel = `min(devicePixelRatio, 2) × quality × governor`. Neither
+backend used to read `devicePixelRatio`: on a 2× screen the brain was drawn at half the
+screen's resolution and scaled up.
+
+| Activity → Render Quality | Pixels |
+|---|---|
+| Automatic (default) | The screen's density, lowered in steps to half while drawing is slow, but **never below one per CSS pixel**, which is what was drawn before |
+| High / Medium / Low | 100 % / 75 % / 50 % of the screen's density, whatever the frame time |
+
+The governor averages one-second windows of measured time: the render passes' GPU time
+where the adapter has timestamps, else the frame interval less the CPU's share. Two in a
+row over budget lower it, five under budget raise it, and a raise that has to be undone
+doubles the wait for the next one. `?autoResolution=0` selects High. Post effects
+measured in texels, and WebGL2 point sizes, scale with the ratio (`pixelRatio` uniform).
+
+At 2× there are four times the pixels, so a GPU limited by them pays up to four times
+the scene and post passes until the governor reacts. The field passes cost the same.
 
 ## Memory (`npm run soak`)
 
@@ -175,7 +233,7 @@ Nothing may end in a blank or silently frozen page. Every row is a case in
 | Offline after load | Everything already loaded works; downloads end in a toast and work again once online | the caller of each download |
 | A malformed `.npy`, `.bin`, `.csv`, `.nwroutine` or `.json` | Toast saying what is wrong with the file; nothing of it is loaded | `src/tensor-file.js`, `src/nwroutine-format.js` |
 | Microphone or camera refused | Toast | `src/ui/toast.js` |
-| The tab was hidden for ten minutes | Nothing: the clocks cap the gap | `src/routine-player.js` |
+| The tab was hidden for ten minutes | Nothing: the simulation goes on from where it was, one step at first | `src/sim-clock.js` |
 | A resize storm, or a canvas larger than the GPU allows | Nothing: the drawing buffer is scaled down to the limit | `src/canvas-size.js` |
 | `?renderer=<garbage>` | Starts on the default backend, with a console warning | `src/brain-renderer-factory.js` |
 

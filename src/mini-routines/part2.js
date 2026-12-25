@@ -135,11 +135,13 @@ export const MINI_ROUTINES_PART2 = {
         { time: 10.0, type: 'text', message: 'Critical Fatigue Level Reached', duration: 2.0 },
         { time: 13.0, type: 'calm' }
     ],
-    'visual_cortex_fatigue_lod': [ // Visual Cortex Fatigue (Dynamic LoD)
+    'visual_cortex_fatigue_lod': [ // Visual Cortex Fatigue: the softening is the visualFatigue post effect
         { time: 0.0, type: 'text', message: 'High Cognitive Load Detected', duration: 3.0 },
         { time: 0.0, type: 'cognitive_load', intensity: 0.8, duration: 5.0 },
-        { time: 3.0, type: 'text', message: 'Visual Cortex Fatigue: Lowering Resolution', duration: 3.0 },
+        { time: 3.0, type: 'text', message: 'Visual Cortex Fatigue: Vision Softening', duration: 3.0 },
+        { time: 3.0, type: 'lerp', key: 'visualFatigue', value: 0.8, duration: 2.0 },
         { time: 8.0, type: 'text', message: 'Recovering...', duration: 2.0 },
+        { time: 8.0, type: 'lerp', key: 'visualFatigue', value: 0.0, duration: 3.0 },
         { time: 8.0, type: 'cognitive_load', intensity: 0.0, duration: 4.0 },
         { time: 12.0, type: 'calm' }
     ],

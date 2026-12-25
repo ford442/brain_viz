@@ -1,20 +1,19 @@
 // @ts-check
 import { Mat4 } from '../math-utils.js';
-import { COMPUTE_UNIFORM_BUFFER_SIZE, RENDER_UNIFORM_FLOAT_COUNT } from './constants.js';
-import { RENDER_UNIFORM_OFFSETS as R, COMPUTE_UNIFORM_OFFSETS } from '../shaders/uniform-layout.js';
+import { frameEase } from '../sim-clock.js';
+import { RENDER_UNIFORM_FLOAT_COUNT } from './constants.js';
+import { RENDER_UNIFORM_OFFSETS as R } from '../shaders/uniform-layout.js';
 import { BRICK_DIM, FINE_LATTICE_DIM } from '../clipmap/brick-layout.js';
 import { avatarLocalMatrices } from '../multi-brain-layout.js';
-
-// Byte offset of a compute (`TensorParams`) field, for the DataView writes below.
-const cOff = (name) => COMPUTE_UNIFORM_OFFSETS[name] * 4;
 
 export function applyUniformsMethods(Target) {
     Target.prototype.updateUniforms = function() {
         this.syncAutoFrame();
-        this.rotation.x += (this.targetRotation.x - this.rotation.x) * 0.1;
-        this.rotation.y += (this.targetRotation.y - this.rotation.y) * 0.1;
-        this.zoom += (this.targetZoom - this.zoom) * 0.1;
-        this.fov += (this.targetFov - this.fov) * 0.1;
+        const ease = frameEase(0.1, this.frameSeconds);
+        this.rotation.x += (this.targetRotation.x - this.rotation.x) * ease;
+        this.rotation.y += (this.targetRotation.y - this.rotation.y) * ease;
+        this.zoom += (this.targetZoom - this.zoom) * ease;
+        this.fov += (this.targetFov - this.fov) * ease;
         
         const aspect = this.canvas.width / this.canvas.height;
         const projection = Mat4.perspective(this.fov, aspect, 0.1, 100.0);
@@ -166,6 +165,7 @@ export function applyUniformsMethods(Target) {
         // `activityTensor` at. Uploaded every frame rather than baked into the
         // shader, so setVoxelDim() takes effect on the next frame.
         uData[R.voxelDim] = this.voxelDim;
+        uData[R.pixelRatio] = this.getRenderScaleState().pixelRatio;
 
         // [Clipmap] Fine brick + cortical patch (src/clipmap/clipmap-controller.js
         // decided this frame's values in updateClipmapFrame()). brickWeight 0
@@ -203,112 +203,6 @@ export function applyUniformsMethods(Target) {
         this.device.queue.writeBuffer(this.uniformBuffer, 0, uData);
         this.device.queue.writeBuffer(this.avatarAUniformBuffer, 0, avatarAData);
         this.device.queue.writeBuffer(this.partnerUniformBuffer, 0, partnerData);
-        
-        // Compute `TensorParams` upload. Every byte offset comes from
-        // COMPUTE_UNIFORM_LAYOUT in src/shaders/uniform-layout.js, which also
-        // emits the WGSL struct the compute shader declares, so the two
-        // cannot drift.
-        const cBuf = new ArrayBuffer(COMPUTE_UNIFORM_BUFFER_SIZE);
-        const dv = new DataView(cBuf);
-        dv.setFloat32(cOff('time'), this.time, true);
-        dv.setUint32(cOff('voxelDim'), this.voxelDim, true);
-        dv.setFloat32(cOff('frequency'), this.params.frequency, true);
-        dv.setFloat32(cOff('amplitude'), this.params.amplitude, true);
-        dv.setFloat32(cOff('spikeThreshold'), this.params.spikeThreshold, true);
-        dv.setFloat32(cOff('smoothing'), this.params.smoothing, true);
-        dv.setFloat32(cOff('style'), this.params.style, true);
-
-        // [Neuro-Weaver] Stimulus
-        dv.setFloat32(cOff('stimulusPos'), this.stimulus.pos[0], true);
-        dv.setFloat32(cOff('stimulusPos') + 4, this.stimulus.pos[1], true);
-        dv.setFloat32(cOff('stimulusPos') + 8, this.stimulus.pos[2], true);
-        dv.setFloat32(cOff('stimulusActive'), this.stimulus.active, true);
-
-        // Altitude/Hypoxia parameters for compute shader
-        dv.setFloat32(cOff('hypoxiaStress'), this.params.hypoxiaStress, true);
-        dv.setFloat32(cOff('metabolicRate'), this.params.metabolicRate, true);
-        dv.setFloat32(cOff('mitochondrialFunction'), this.params.mitochondrialFunction, true);
-
-        // Fluid Dynamics and Environmental Hazard variables
-        dv.setFloat32(cOff('fluidActive'), this.params.fluidActive, true);
-        dv.setFloat32(cOff('electricalActive'), this.stimulus.electricalActive, true);
-        dv.setFloat32(cOff('mercuryActive'), this.stimulus.mercuryActive, true);
-        dv.setFloat32(cOff('cognitiveLoad'), this.params.cognitiveLoad, true);
-        dv.setFloat32(cOff('stress'), this.params.stress, true);
-        // §6 heavy-metal clamp (field-step.js). Was never uploaded, so the
-        // field ignored heavyMetal on WebGPU while the CPU/WebGL path applied it.
-        dv.setFloat32(cOff('heavyMetal'), this.params.heavyMetal ?? 0.0, true);
-
-        // [SynaptiX] AI Tensor Mirror params.
-        // Multi-Brain coupling is visual-only. Never feed partner data back into tensor physics.
-        dv.setFloat32(cOff('aiInfluence'), 0.0, true);
-        dv.setFloat32(cOff('resonanceThreshold'), this.params.resonanceThreshold, true);
-        dv.setFloat32(cOff('synaptiXActive'), 0.0, true);
-
-        // [V3.2] Fiber-volume coupling strength
-        dv.setFloat32(cOff('fiberCoupling'), this.params.fiberCoupling ?? 0.5, true);
-
-        // [Phase 21] Neuromodulator physics — read by the field (docs/tensor-physics.md §3.4).
-        // pulseSaturation and trailLength share the block but are not physics (§6.14).
-        dv.setFloat32(cOff('decayRate'), this.params.decayRate !== undefined ? this.params.decayRate : 0.96, true);
-        dv.setFloat32(cOff('diffusionRate'), this.params.diffusionRate !== undefined ? this.params.diffusionRate : 0.1, true);
-        dv.setFloat32(cOff('pulseSaturation'), this.params.pulseSaturation !== undefined ? this.params.pulseSaturation : 1.0, true);
-        dv.setFloat32(cOff('trailLength'), this.params.trailLength !== undefined ? this.params.trailLength : 1.0, true);
-
-        dv.setFloat32(cOff('retentionBias') + 0, this.params.retentionBiasX !== undefined ? this.params.retentionBiasX : 0.5, true); // frontal
-        dv.setFloat32(cOff('retentionBias') + 4, this.params.retentionBiasY !== undefined ? this.params.retentionBiasY : 0.0, true); // occipital
-        dv.setFloat32(cOff('retentionBias') + 8, this.params.retentionBiasZ !== undefined ? this.params.retentionBiasZ : 0.2, true); // temporal
-        dv.setFloat32(cOff('retentionBias') + 12, this.params.retentionBiasW !== undefined ? this.params.retentionBiasW : 0.2, true); // parietal
-
-        dv.setFloat32(cOff('lesionCenter') + 0, this.params.lesionCenterX, true);
-        dv.setFloat32(cOff('lesionCenter') + 4, this.params.lesionCenterY, true);
-        dv.setFloat32(cOff('lesionCenter') + 8, this.params.lesionCenterZ, true);
-        dv.setFloat32(cOff('lesionActive'), this.params.lesionActive, true);
-        dv.setFloat32(cOff('lesionRadius'), this.params.lesionRadius, true);
-        dv.setFloat32(cOff('decimation'), this.params.decimation, true);
-
-        // [Paint Energy] brush radius (0 = legacy fixed sigma 0.5 for
-        // single-click/region-button callers) and erase/damping flag.
-        dv.setFloat32(cOff('stimulusRadius'), this.stimulus.radius ?? 0.0, true);
-        dv.setFloat32(cOff('stimulusErase'), this.stimulus.erase ? 1.0 : 0.0, true);
-
-        // Upload to GPU
-        this.device.queue.writeBuffer(this.computeUniformBuffer, 0, cBuf);
-
-        // Auto-reset pulse (single frame injection)
-        if (this.stimulus.active > 0) {
-    if (this.stimulus.decayHalfLife > 0) {
-        // [Paint Energy] Exponential half-life decay — set by injectStimulus()
-        // when a caller (the paint brush) passes decayHalfLife. Takes
-        // priority over the legacy linear decayRate ramp below. lastDecayTime
-        // is re-stamped on every injectStimulus() call, so active intensity
-        // only actually decays once injections stop (e.g. after pointerup).
-        const now = performance.now();
-        const dt = (now - this.stimulus.lastDecayTime) / 1000.0;
-        this.stimulus.active *= Math.pow(0.5, dt / this.stimulus.decayHalfLife);
-        this.stimulus.lastDecayTime = now;
-        if (this.stimulus.active < 0.001) {
-            this.stimulus.active = 0.0;
-            this.stimulus.decayHalfLife = 0.0;
-        }
-    } else if (this.stimulus.decayRate > 0) {
-        const now = performance.now();
-        const dt = (now - this.stimulus.lastTime) / 1000.0; // convert to seconds
-        this.stimulus.active = Math.max(0.0, this.stimulus.active - this.stimulus.decayRate * dt);
-        this.stimulus.lastTime = now;
-        if (this.stimulus.active === 0.0) {
-            this.stimulus.decayRate = 0.0; // stop decaying once zero
-        }
-    } else {
-        this.stimulus.active = 0.0;
-    }
-        }
-        if (this.stimulus.electricalActive > 0) {
-     this.stimulus.electricalActive = 0.0;
-        }
-        if (this.stimulus.mercuryActive > 0) {
-     this.stimulus.mercuryActive = 0.0;
-        }
     };
 
 }

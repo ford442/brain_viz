@@ -2,7 +2,7 @@
 import { BrainGeometry } from '../brain-geometry.js';
 import { BRAIN_RANGE } from './constants.js';
 import { releaseGLResources } from './context.js';
-import { clampCanvasSize } from '../canvas-size.js';
+import { drawingBufferSize } from '../render-scale.js';
 
 /** @param {import('./types.js').WebGLRendererClass} Klass */
 export function applyGeometryMethods(Klass) {
@@ -241,10 +241,8 @@ export function applyGeometryMethods(Klass) {
 
         resize() {
             const gl = this.gl;
-            const load = Math.max(0, Math.min(1, this.params.cognitiveLoad));
-            const scale = Math.max(0.1, 1.0 - load);
-            const { width: targetWidth, height: targetHeight } = clampCanvasSize(
-                this.canvas.clientWidth * scale, this.canvas.clientHeight * scale, this.maxCanvasDimension);
+            // [Render Scale] Device pixels (src/render-scale.js).
+            const { width: targetWidth, height: targetHeight } = drawingBufferSize(this.renderScale, this.canvas, this.maxCanvasDimension);
             if (this.canvas.width !== targetWidth || this.canvas.height !== targetHeight) {
                 this.canvas.width = targetWidth;
                 this.canvas.height = targetHeight;

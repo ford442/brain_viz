@@ -30,6 +30,8 @@
 // render-shared.js HELPERS —, getRegionPhysics and regionZone from
 // REGION_ATLAS_HELPERS with the atlas bindings, plus FIELD_STEP_HELPERS below).
 
+import { STIMULUS_EXTRA_MAX } from './uniform-layout.js';
+
 /**
  * Module-scope WGSL the step body needs beyond render-shared.js HELPERS: the
  * §3.4 neuromodulation scales. Every shader that emits fieldStepWGSL() must
@@ -44,6 +46,15 @@ export const FIELD_STEP_HELPERS = `
     const RETENTION_BASELINE: vec4<f32> = vec4<f32>(0.5, 0.0, 0.2, 0.2);
     // §6.5 width of the soft cascade gate (§8.2).
     const CASCADE_GATE_WIDTH: f32 = 0.01;
+
+    // §6.9 One stimulus at distance d. §8.4: no 'signal > 0.01' early-out — it
+    // saved nothing measurable and put a hard step where the brush fades out.
+    fn applyStimulus(val: f32, d: f32, strength: f32, radius: f32, erase: f32, mitochondrialFunction: f32) -> f32 {
+        let sigma = select(0.5, radius, radius > 0.0001);
+        let signal = gaussian_pulse(d, sigma) * mitochondrialFunction;
+        // [Paint Energy] Erasing damps what is there instead of adding to it.
+        return select(val + strength * signal, val * clamp(1.0 - strength * signal, 0.0, 1.0), erase > 0.5);
+    }
 
     // §3.4 (lossScale, diffusionScale). Clamped so no setting turns a zone's
     // decay into gain or a mix factor into overshoot.
@@ -231,21 +242,15 @@ ${h.advect}
 
     // Stimulus Injection
     if (params.stimulusActive > 0.0) {
-        let d = distance(worldPosition, params.stimulusPos);
-        let sigma = select(0.5, params.stimulusRadius, params.stimulusRadius > 0.0001);
-        var signal = gaussian_pulse(d, sigma);
-        signal *= params.mitochondrialFunction;
-        // [Tensor Physics] §8.4: no 'signal > 0.01' early-out. It saved nothing
-        // measurable on the GPU and put a hard step on the ring where the brush
-        // fades out, which the CPU implementations then had to reproduce
-        // exactly to stay within the golden fixture's epsilon.
-        if (params.stimulusErase > 0.5) {
-            // [Paint Energy] Eraser mode: damp existing energy within the
-            // brush footprint instead of adding new energy.
-            let eraseFactor = clamp(1.0 - params.stimulusActive * signal, 0.0, 1.0);
-            val = val * eraseFactor;
-        } else {
-            val = val + params.stimulusActive * signal;
+        val = applyStimulus(val, distance(worldPosition, params.stimulusPos), params.stimulusActive,
+            params.stimulusRadius, params.stimulusErase, params.mitochondrialFunction);
+    }
+    // [Stimulus Queue] The step's other stimuli, in arrival order (§12.3).
+    for (var e = 0u; e < min(params.stimulusExtraCount, ${STIMULUS_EXTRA_MAX}u); e++) {
+        let site = params.stimulusExtra[e * 2u];
+        let brush = params.stimulusExtra[e * 2u + 1u];
+        if (site.w > 0.0) {
+            val = applyStimulus(val, distance(worldPosition, site.xyz), site.w, brush.x, brush.y, params.mitochondrialFunction);
         }
     }
 

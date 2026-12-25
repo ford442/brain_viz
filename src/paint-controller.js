@@ -27,7 +27,7 @@ export class PaintController {
         this.isPainting = false;
         this.lastHit = null;
 
-        this._strokeFrameHandle = null;
+        this._onFieldStep = () => this._strokeStep();
         this._cursorFrameHandle = null;
         this._cursorEl = this._createCursorElement();
 
@@ -126,30 +126,26 @@ export class PaintController {
         this.lastHit = screenToBrainCoords(this.renderer, this.canvas, e.clientX, e.clientY);
     }
 
-    // Both renderers only consume stimulus.active once per render frame, so
-    // a stroke must re-inject every frame while painting (unlike the old
-    // prototype, which only injected every ~10px of mouse movement).
+    // The brush acts on every field step while it is held, whatever the frame
+    // rate (docs/tensor-physics.md §12.3), so the stroke follows the simulation
+    // clock rather than animation frames.
     _startStroke() {
-        if (this._strokeFrameHandle) return;
-        const tick = () => {
-            if (!this.isPainting || !this.enabled) { this._strokeFrameHandle = null; return; }
-            if (this.lastHit) {
-                const [x, y, z] = this.lastHit;
-                this.renderer.injectStimulus(
-                    x, y, z, this.brush.intensity, 0.0,
-                    this.brush.radius, this.erase, this.brush.decayHalfLife
-                );
-            }
-            this._strokeFrameHandle = requestAnimationFrame(tick);
-        };
-        this._strokeFrameHandle = requestAnimationFrame(tick);
+        this.renderer.simListeners?.add(this._onFieldStep);
+        this._strokeStep(); // a tap shorter than a step still counts
+    }
+
+    _strokeStep() {
+        if (!this.isPainting || !this.enabled) { this._stopStroke(); return; }
+        if (!this.lastHit) return;
+        const [x, y, z] = this.lastHit;
+        this.renderer.injectStimulus(
+            x, y, z, this.brush.intensity, 0.0,
+            this.brush.radius, this.erase, this.brush.decayHalfLife
+        );
     }
 
     _stopStroke() {
-        if (this._strokeFrameHandle) {
-            cancelAnimationFrame(this._strokeFrameHandle);
-            this._strokeFrameHandle = null;
-        }
+        this.renderer.simListeners?.delete(this._onFieldStep);
     }
 
     _createCursorElement() {

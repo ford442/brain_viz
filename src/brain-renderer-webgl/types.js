@@ -59,11 +59,14 @@
  * @property {(humanVal: number, aiVal: number) => number} computeResonance
  * @property {(humanVal: number, aiVal: number, position: ArrayLike<number>, style: number) => number[]} getFieldColor
  * @property {() => void} prepareFiberAffinities
- * @property {() => Object} collectFieldParams
- * @property {() => void} updateTensorSimulation
+ * @property {(stimuli: import('../stimulus-queue.js').StepStimuli) => Object} collectFieldParams
+ * @property {(stimuli: import('../stimulus-queue.js').StepStimuli) => void} updateTensorSimulation - One field step.
  *
- * @property {() => void} _updateTms
- * @property {() => void} renderFrame - One frame; render() wraps it in the FrameGuard and schedules the next.
+ * @property {boolean} [xrPresenting] - Set by webxr-manager.js.
+ * @property {(timestamp?: number) => void} advanceSimulation - This frame's field steps (lifecycle.js).
+ * @property {() => void} cancelTMS - From src/sim-frame.js (shared with WebGPU).
+ * @property {(cost: { drawMs?: number|null, cpuMs?: number }) => void} observeRenderScale - From src/render-scale.js (shared with WebGPU).
+ * @property {(timestamp?: number) => void} renderFrame - One frame; render() wraps it in the FrameGuard and schedules the next.
  * @property {(timestamp: number) => void} beginXRFrame
  * @property {(mvp: Float32Array, viewport: {x: number, y: number, width: number, height: number}) => void} drawXRView
  *

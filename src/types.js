@@ -13,7 +13,7 @@
  * directly into WGSL uniform buffers (see UniformLayout below).
  *
  * @typedef {Object} RendererParams
- * @property {number} cognitiveLoad - [Phase 9] Visual cortex fatigue / dynamic LoD (0-1).
+ * @property {number} cognitiveLoad - [Phase 9] Drives the field's criticality (docs/tensor-physics.md §3.3) and lowers the clipmap brick's tier (0-1). Not the canvas size: that is src/render-scale.js.
  * @property {number} frequency - Compute shader signal frequency.
  * @property {number} amplitude - Compute shader signal amplitude.
  * @property {number} spikeThreshold - Firing threshold for activity spikes.
@@ -177,6 +177,7 @@
  * @typedef {Object} UniformLayoutField
  * @property {string} name - Field name, emitted verbatim into the generated WGSL struct and used as the key in RENDER_UNIFORM_OFFSETS / COMPUTE_UNIFORM_OFFSETS.
  * @property {'f32'|'u32'|'vec2'|'vec3'|'vec4'|'mat4x4'} type - WGSL scalar/vector/matrix type; determines WGSL uniform-address-space alignment (f32/u32=4, vec2=8, vec3/vec4/mat4x4=16) and size in bytes.
+ * @property {number} [count] - Makes the field a fixed-size array of `type` (vec4 only).
  * @property {string} [comment] - Optional note emitted as a trailing comment on the generated WGSL field.
  */
 

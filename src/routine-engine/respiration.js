@@ -1,8 +1,10 @@
 // @ts-check
 // [Phase 3] Continuous audio-driven respiration for RoutinePlayer.
-// Extracted from routine-player.js unchanged. While a routine plays, the
+// While a routine plays, the
 // breath cycle writes flowSpeed / amplitude / ambientLight every tick; an
 // active lerp on the same key still wins because lerps run after it.
+
+import { frameEase } from '../sim-clock.js';
 
 const BASE_CYCLE_SECONDS = 4.0;
 const INHALE_FRACTION = 0.4;
@@ -26,7 +28,7 @@ export function updateRespiration(player, deltaTime) {
             targetRate = Math.max(targetRate, player.state.respirationRate);
         }
         // Smooth the rate so breathing doesn't change abruptly.
-        player.currentRespirationRate += (targetRate - player.currentRespirationRate) * 0.05;
+        player.currentRespirationRate += (targetRate - player.currentRespirationRate) * frameEase(0.05, deltaTime);
 
         const cycleDuration = BASE_CYCLE_SECONDS / player.currentRespirationRate;
         player.respirationPhaseTime += deltaTime;

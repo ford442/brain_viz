@@ -26,6 +26,7 @@ npm run verify:webgpu-routine  # WebGPU (SwiftShader) routine playback check
 npm run verify:webgpu-styles   # WebGPU (SwiftShader) per-style screenshots vs verification/goldens/ (-- --update)
 npm run verify:gpu-context     # WebGPU/WebGL context hardening: capabilities, reduced adapter, lazy pipelines, shader diagnostics, HDR, WebGL context loss
 npm run verify:region-atlas    # WebGPU (SwiftShader) + WebGL2: region atlas upload, setVoxelDim(48|64) resampling + bind-group rebuild, clipmap brick
+npm run verify:sim-clock       # WebGPU (SwiftShader) + WebGL2: same field at any frame rate, two stimuli in one frame, hidden tab, canvas at DPR 2
 npm run check:facade           # Both renderer backends implement src/renderer-contract.js
 npm run dev                    # Start dev server (http://localhost:5173)
 npm run build                  # Build production bundle to dist/
@@ -71,9 +72,9 @@ BrainGeometry (CPU) → Float32Array → GPUBuffer (Vertex/Index/Storage)
 ```
 
 ### Render Loop (Simplified)
-1. CPU: Update time and camera matrix (MVP)
-2. CPU→GPU: Upload uniforms and compute parameters via `writeBuffer`
-3. GPU: **Compute pass** — Update tensor data buffer (signal propagation, diffusion)
+1. CPU: The simulation clock (`src/sim-clock.js`) says how many 16 ms field steps are due (0–8); routine events, stimuli and TMS advance once per step (`src/sim-frame.js`)
+2. CPU→GPU: Upload uniforms, and one parameter block per step into a ring, via `writeBuffer`
+3. GPU: **Compute pass** — one dispatch per step, ping-ponging the tensor buffers (signal propagation, diffusion)
 4. GPU: **Render pass** — Clear, switch pipeline based on style, draw brain/fibers
 5. GPU→Canvas: Present frame
 
@@ -96,7 +97,20 @@ The tensor animation relies on a Compute Shader modifying `tensorData` that is i
 beginComputePass() → writes tensorData → end() → beginRenderPass() → reads tensorData
 ```
 
-**Action:** Preserve this order. If `tensorData` is moved to a different bind group, verify both `STORAGE` and `VERTEX` (or `READ_ONLY_STORAGE`) flags are set.
+**[Sim Clock]** Time is simulated time, one step per `FIELD_DT` (0.016 s), whatever the
+display's refresh rate: `docs/tensor-physics.md` §12.
+
+**Action:**
+1. Never advance simulated state per animation frame or count frames: use
+   `simListeners` or `runSimulationFrame()` (`src/sim-frame.js`), on both backends.
+   What stays on wall time on purpose is listed in §12.5.
+2. `queue.writeBuffer()` lands before the whole command buffer: per-step parameters go
+   into the uniform ring and are selected by dynamic offset, never rewritten in place.
+3. `tensorBuffer` / `tensorScratchBuffer` swap after every step. A bind group naming
+   either is created with `createFieldBindGroup()` (`src/brain-renderer/field-pass.js`).
+4. Canvas pixels come from `src/render-scale.js`; never scale them by a physics param.
+
+Preserve this order. If `tensorData` is moved to a different bind group, verify both `STORAGE` and `VERTEX` (or `READ_ONLY_STORAGE`) flags are set.
 
 ### 3. WGSL Struct Alignment & Padding
 **The Issue:** WGSL structs require strict alignment (`vec3`/`vec4`/`mat4x4` are

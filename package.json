@@ -47,7 +47,8 @@
     "verify:isolation": "node verification/verify_isolation.mjs",
     "verify:wasm-worker": "node verification/verify_wasm_worker.mjs",
     "verify:gpu-context": "node verification/verify_gpu_context.mjs",
-    "verify:region-atlas": "node verification/verify_region_atlas.mjs"
+    "verify:region-atlas": "node verification/verify_region_atlas.mjs",
+    "verify:sim-clock": "node verification/verify_sim_clock.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

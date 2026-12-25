@@ -340,25 +340,28 @@ to (`WasmTensorEngine.init()`, the build manifest check, the layout hash).
 ### Latency: one frame behind
 
 **The field the renderer draws lags the parameters by at least one frame.**
-Frame *N*'s `update()` sends frame *N*'s parameters; the step runs while frame
-*N* renders the field from an earlier step; frame *N + 1* (or later) uploads
-its result. Specifically:
+Frame *N*'s `requestSteps()` sends the steps frame *N* is worth
+(`docs/tensor-physics.md` §12), one parameter image each, as one batch; they run
+while frame *N* renders an earlier field; frame *N + 1* (or later) uploads the
+result of the last one. Specifically:
 
-- **At most one step is in flight.** `update()` calls made while one runs
-  coalesce — the newest parameters are sent the moment it finishes; the older
-  ones are never stepped. So the field advances at min(frame rate, engine
-  rate): a 50 ms step at 60 fps means ~20 field steps a second and every frame
-  still renders. Slow steps drop *field updates*, never *frames*.
+- **At most one batch is in flight, and one waiting.** Steps requested while a
+  batch runs leave together when it finishes; none is merged or skipped.
+  `stepCapacity` tells the simulation clock how many it may ask for: what fits
+  32 ms of stepping, less what waits. An engine slower than real time therefore
+  makes the clock drop simulated time instead of growing a queue: a 50 ms step
+  means ~20 field steps a second and every frame still renders. The field is at
+  most two batches behind.
 - **Inputs keep their order.** `injectStimulus()`, `setFiberAffinities()`,
   `setAiTensor()` and `reset()` are messages on the same channel as step
-  requests, so a stimulus injected before frame *N*'s `update()` is in frame
-  *N*'s step, and shows up one frame later than it did when the step was
+  requests (the renderer's own stimuli travel in the parameter images, §12.3), so an input sent before frame *N*'s `requestSteps()` is in frame
+  *N*'s steps, and shows up one frame later than it did when the step was
   synchronous.
-- **`setTensorData()` and `reset()` discard the step in flight** (an epoch
-  counter): its result was computed from the field being replaced and is never
+- **`setTensorData()` and `reset()` discard the steps in flight and waiting** (an
+  epoch counter): their result was computed from the field being replaced and is never
   uploaded. The renderer's resolution change (`setVoxelDim()`) creates a new
   proxy and disposes the old one.
-- **Time** is the frame's `time` as sent with the request, not the time the
+- **Time** is each step's `time` as sent with the request, not the time the
   worker gets to it, so §6 sees the same clock the shader would.
 
 None of this changes what one step computes: the worker runs the same
@@ -377,7 +380,7 @@ The proxy picks by `chooseTensorHandoff(crossOriginIsolated, typeof SharedArrayB
 | Copies per step | one (`copyTensorInto` into the slot) | one (`copyTensorInto` into the buffer); the transfer moves it |
 
 Either way **the array `getTensorData()` returns is valid until the next
-`update()`/`getTensorData()` call** — use it synchronously
+`requestSteps()`/`getTensorData()` call** — use it synchronously
 (`queue.writeBuffer` and `TypedArray.set` copy at call time), never keep it.
 The render loop keeps `_lastHumanTensor` for SynaptiX and uploads that, never
 the view. Why a shared read never races the worker's write is spelled out at
@@ -402,7 +405,7 @@ VERIFY_URL=http://127.0.0.1:4173/brain-viz/ npm run verify:wasm-worker   # any s
 ```
 
 `verification/verify_wasm_worker.mjs` loads `?renderer=webgpu` on SwiftShader
-and, at 48³ and 64³, times every `update()`/`getTensorData()` call on the main
+and, at 48³ and 64³, times every `requestSteps()`/`getTensorData()` call on the main
 thread and counts long tasks, beside a WebGPU-compute baseline window. It fails
 if any engine call blocks for ≥ 50 ms, if the field stops stepping, or if the
 handoff does not match the page's isolation. Measured (4-vCPU VM, Chromium,

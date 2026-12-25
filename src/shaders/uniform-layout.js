@@ -36,6 +36,17 @@ const WGSL_TYPE_INFO = {
     mat4x4: { size: 64, align: 16, wgsl: 'mat4x4<f32>' },
 };
 
+/**
+ * WGSL spelling of a field's type. A field with `count` is an array; only vec4
+ * elements are allowed, because the uniform address space strides every array by
+ * at least 16 bytes and a vec4 is the element type with no hidden padding.
+ * @param {UniformLayoutField} field
+ */
+function fieldTypeWGSL(field) {
+    const { wgsl } = WGSL_TYPE_INFO[field.type];
+    return field.count ? `array<${wgsl}, ${field.count}>` : wgsl;
+}
+
 function alignUp(offset, align) {
     return Math.ceil(offset / align) * align;
 }
@@ -114,6 +125,7 @@ export const RENDER_UNIFORM_LAYOUT = [
     // shader. Carried as f32 because the render uniform block is uploaded as a
     // Float32Array; WGSL reads it back through `voxel_dim()` in render-shared.js.
     { name: 'voxelDim', type: 'f32', comment: '[Field Resolution] runtime grid resolution' },
+    { name: 'pixelRatio', type: 'f32', comment: '[Render Scale] target pixels per CSS pixel: post effects measured in texels scale by it' },
     // [Clipmap] The fine brick (docs/field-resolution.md §7). Render shaders
     // turn a model-space position into a fine-lattice coordinate with these,
     // sample the brick's 3D texture (toroidally addressed, repeat sampler) and
@@ -133,6 +145,13 @@ export const RENDER_UNIFORM_LAYOUT = [
     { name: 'patchCosInner', type: 'f32' },
     { name: 'patchCosOuter', type: 'f32' },
 ];
+
+/**
+ * [Stimulus Queue] Stimuli one step can apply *besides* the `stimulus*` fields
+ * (docs/tensor-physics.md §6.9, §12.3), two vec4s each: (pos.xyz, active),
+ * (radius, erase, 0, 0).
+ */
+export const STIMULUS_EXTRA_MAX = 7;
 
 /**
  * The compute `TensorParams` struct (src/shaders/volumetric-compute.js).
@@ -183,6 +202,8 @@ export const COMPUTE_UNIFORM_LAYOUT = [
     { name: 'decimation', type: 'f32' },
     { name: 'stimulusRadius', type: 'f32', comment: '[Paint Energy] brush radius (0 = legacy fixed sigma 0.5)' },
     { name: 'stimulusErase', type: 'f32', comment: '[Paint Energy] erase/damping mode flag (>0.5 = erase)' },
+    { name: 'stimulusExtraCount', type: 'u32', comment: '[Stimulus Queue] §6.9 entries of stimulusExtra to apply after the one above' },
+    { name: 'stimulusExtra', type: 'vec4', count: STIMULUS_EXTRA_MAX * 2, comment: '§6.9 pairs: (pos.xyz, active), (radius, erase, 0, 0)' },
 ];
 
 /**
@@ -229,9 +250,12 @@ export function computeStructOffsets(layout) {
         if (offsets[field.name] !== undefined) {
             throw new Error(`[UniformLayout] Duplicate field name '${field.name}'`);
         }
+        if (field.count !== undefined && field.type !== 'vec4') {
+            throw new Error(`[UniformLayout] Only vec4 fields can be arrays; '${field.name}' is '${field.type}'`);
+        }
         byteOffset = alignUp(byteOffset, info.align);
         offsets[field.name] = byteOffset / 4;
-        byteOffset += info.size;
+        byteOffset += info.size * (field.count ?? 1);
         maxAlign = Math.max(maxAlign, info.align);
     }
 
@@ -257,7 +281,7 @@ function generateStructWGSL(name, layout) {
     for (const field of layout) {
         const byteOffset = offsets[field.name] * 4;
         const note = field.comment ? ` ${field.comment} —` : '';
-        lines.push(`    ${field.name}: ${WGSL_TYPE_INFO[field.type].wgsl}, //${note} byte offset ${byteOffset}`);
+        lines.push(`    ${field.name}: ${fieldTypeWGSL(field)}, //${note} byte offset ${byteOffset}`);
     }
     lines.push('}');
     return lines.join('\n');
@@ -308,7 +332,7 @@ export function layoutHash(layout) {
     const { offsets } = computeStructOffsets(layout);
     let h = 0x811c9dc5;
     for (const field of layout) {
-        const text = `${field.name}:${field.type}@${offsets[field.name] * 4};`;
+        const text = `${field.name}:${field.type}${field.count ? `[${field.count}]` : ''}@${offsets[field.name] * 4};`;
         for (let i = 0; i < text.length; i++) {
             h ^= text.charCodeAt(i);
             h = Math.imul(h, 0x01000193) >>> 0;
@@ -343,7 +367,7 @@ export const BRICK_UNIFORM_BYTE_SIZE = BRICK_UNIFORM_FLOAT_COUNT * 4;
 /** [Clipmap] The generated `struct BrickParams { ... }` WGSL, interpolated by the brick compute shader. */
 export const BRICK_PARAMS_STRUCT_WGSL = generateStructWGSL('BrickParams', BRICK_UNIFORM_LAYOUT);
 
-const FIELD_LINE_RE = /^\s*(\w+)\s*:\s*(f32|u32|vec2<f32>|vec3<f32>|vec4<f32>|mat4x4<f32>)\s*,/gm;
+const FIELD_LINE_RE = /^\s*(\w+)\s*:\s*(f32|u32|vec2<f32>|vec3<f32>|vec4<f32>|mat4x4<f32>|array<vec4<f32>,\s*\d+>)\s*,/gm;
 
 /**
  * Extracts the ordered field-name list of the first `struct <name> { ... }`
@@ -462,8 +486,9 @@ function generateStructC(name, layout) {
             throw new Error(`[UniformLayout] No C mapping for WGSL type '${field.type}'`);
         }
         const note = field.comment ? ` ${field.comment} —` : '';
-        lines.push(`    ${info.decl(field.name)}; //${note} byte offset ${fieldFloat * 4}`);
-        cursorFloats = fieldFloat + WGSL_TYPE_INFO[field.type].size / 4;
+        const decl = field.count ? info.decl(`${field.name}[${field.count}]`) : info.decl(field.name);
+        lines.push(`    ${decl}; //${note} byte offset ${fieldFloat * 4}`);
+        cursorFloats = fieldFloat + WGSL_TYPE_INFO[field.type].size / 4 * (field.count ?? 1);
     }
 
     if (totalFloats > cursorFloats) {
@@ -518,6 +543,10 @@ ${TENSOR_PARAMS_STRUCT_C}
 // (COMPUTE_UNIFORM_LAYOUT_HASH). bte_params_layout_hash() returns it, because
 // a layout change can keep the size: see docs/tensor-physics.md §5.
 #define BTE_PARAMS_LAYOUT_HASH 0x${COMPUTE_UNIFORM_LAYOUT_HASH.toString(16).padStart(8, '0')}u
+
+// §6.9 stimuli a step applies besides params.stimulus*; stimulusExtraCount is
+// clamped to it.
+#define BTE_STIMULUS_EXTRA_MAX ${STIMULUS_EXTRA_MAX}u
 
 // §3.1 region atlas ABI (bte_set_region_atlas), from src/anatomy/region-table.js:
 // labels are one byte per voxel, so at most BTE_REGION_TABLE_ROWS rows; each

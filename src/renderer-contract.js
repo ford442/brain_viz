@@ -48,8 +48,8 @@
  * @property {() => void} start - Begin the render loop (sets `isRunning = true`).
  * @property {() => void} stop - Stop the render loop (sets `isRunning = false`).
  * @property {() => void} destroy - Permanently tear down: stop the loop, remove the canvas input listeners (one AbortController per renderer), set `isDestroyed`, and (WebGPU) free GPU resources. Idempotent. The factory calls it on a backend whose `initialize()` failed before falling back, so input is never handled twice.
- * @property {() => void} renderFrame - Advance the field one step and draw it, scheduling nothing. Throws what the frame throws (`render()` guards it).
- * @property {() => void} render - Advance and draw one frame. Normally driven by `start()`'s internal `requestAnimationFrame` loop, not called directly by app code.
+ * @property {(timestamp?: number) => void} renderFrame - Draw one frame, scheduling nothing. With an animation-frame timestamp the field takes the steps due by then (0 to MAX_SUBSTEPS, src/sim-clock.js); without one, exactly one step. Throws what the frame throws (`render()` guards it).
+ * @property {(timestamp?: number) => void} render - `renderFrame()`, then schedule the next. Normally driven by `start()`'s internal `requestAnimationFrame` loop, not called directly by app code.
  *
  * @property {(newParams: Partial<import('./types.js').RendererParams>) => void} setParams - Merge params; flags `geometryDirty` when a geometry-affecting key changes.
  * @property {(newParams: Partial<import('./types.js').RendererParams>) => void} setSynaptiXParams - Alias of `setParams()` used by SynaptiX call sites.
@@ -57,14 +57,15 @@
  * @property {() => void} frameBrain - [Camera] Re-enter auto-framing: zoom to `getFitZoom()` and keep tracking it across resizes until something else writes `targetZoom` (wheel, routine, XR, router).
  * @property {(preset?: {rotation?: {x?: number, y?: number}, zoom?: number, fov?: number}) => void} setCameraParams - Write *target* camera state; the render loop's smoothing drives the transition. Used by RoutinePlayer camera events, the reactivity router's scroll-zoom binding, and WebXR viewpoint presets.
  *
- * @property {(targetX: number, targetY: number, targetZ: number, intensity: number, duration?: number, radius?: number|null, erase?: boolean, decayHalfLife?: number) => void} injectStimulus - Inject a signal pulse at a voxel-space coordinate (paint gestures, routine stimulus events, BCI-driven region injection).
+ * @property {(targetX: number, targetY: number, targetZ: number, intensity: number, duration?: number, radius?: number|null, erase?: boolean, decayHalfLife?: number) => void} injectStimulus - Queue a signal pulse at a voxel-space coordinate (paint gestures, routine stimulus events, BCI-driven region injection) for the next field step. Injections made between two steps all apply, up to 8 per step (docs/tensor-physics.md §12.3).
  * @property {(intensity: number) => void} injectElectrical - [Phase] Electrical shock overlay intensity.
  * @property {(intensity: number) => void} injectMercury - [Phase] Heavy-metal accumulation overlay intensity.
  * @property {(center: number[], radius: number) => void} triggerLesion - Stroke/lesion effect centered at a voxel-space coordinate.
- * @property {(center: number[], strength?: number, radius?: number, durationMs?: number) => void} triggerTMS - [Phase 17] Timed TMS pulse: sets `this.tms` and decays it once per frame, periodically re-injecting a shrinking stimulus. A routine `tms` event calls this unconditionally on whichever backend is active (`src/routine-handlers/core.js`) — it must exist on both.
- * @property {() => void} calmState - Reset the modulator/visual params to their resting defaults.
- * @property {() => void} resetActivity - Zero the cached human/AI tensor snapshots.
- * @property {() => void} updateAltitudeState - Advance the altitude/hypoxia physiology model by one frame from `params.altitude`.
+ * @property {(center: number[], strength?: number, radius?: number, durationMs?: number) => void} triggerTMS - [Phase 17] Timed TMS pulse, `durationMs` of simulated time: a sine envelope on `params.tmsPulse`, injecting a tenth of it on every field step. A routine `tms` event calls this unconditionally on whichever backend is active (`src/routine-handlers/core.js`) — it must exist on both.
+ * @property {() => void} cancelTMS - End a running TMS pulse.
+ * @property {() => void} calmState - Reset the modulator/visual params to their resting defaults and end a TMS pulse.
+ * @property {() => void} resetActivity - Zero the field and drop queued stimuli.
+ * @property {() => void} updateAltitudeState - Re-derive the altitude/hypoxia params after `params.altitude` changed. The model advances by itself, one field step at a time (src/sim-frame.js).
  *
  * @property {(float32Array: Float32Array) => void} setVoxelData - Upload a full `voxelDim`³ human tensor frame (BCI/session playback/TensorPlayer). The array length must equal `voxelCount`.
  * @property {() => Promise<Float32Array>} getVoxelDataSnapshot - Read back the current human tensor. Always returns a Promise: WebGPU awaits a GPU buffer copy; WebGL resolves immediately from its cached tensor.
@@ -77,6 +78,8 @@
  * @property {(options?: {enabled?: boolean, focus?: 'auto'|'camera'|'stimulus', autoQuality?: boolean, budgetMs?: number, patch?: boolean, nudge?: number, jobBudgetMs?: number}) => boolean} setClipmapOptions - [Clipmap] Configure the fine brick (docs/field-resolution.md §7): master switch, focus policy (`auto` follows a recent stimulus, else the camera), whether GPU budget pressure may lower its quality tier, the GPU budget, the Phase C cortical-patch swap, and the coarse-coupling nudge. Throws on an invalid value on both backends. Returns whether the backend can run the brick at all — WebGPU `true` (unless the device refused it); the WebGL2 fallback records the options and returns `false` (the brick is WebGPU-only there).
  * @property {() => Object} getClipmapState - [Clipmap] Snapshot for the HUD: `supported` / `reason`, `active`, `mode` (`off`/`interpolate`/`simulate`), quality `tier`, zoom `weight`, brick `origin`/`center`, affinity-bake and cache progress, cortical-patch state, and the budget governor. WebGL2 always reports `supported: false`.
  * @property {() => Object} getFrameTimings - [Clipmap] Last measured frame cost: WebGPU reads `GPUTimer` (`renderMs` = scene + post, `computeMs` = coarse field + brick, per-pass `fieldMs`/`brickMs`/`sceneMs`/`postMs`, `null` without `timestamp-query`) plus the rAF interval and the budget governor's `pressure`/`lodLoad`; WebGL2 reports the rAF interval and its CPU field-step time, never GPU time.
+ * @property {(quality: import('./render-scale.js').RenderQuality) => void} setRenderQuality - [Render Scale] Canvas pixels per CSS pixel: `high` is the display's own density (capped at 2), `medium` / `low` a fraction of it, `auto` (default) `high` lowered while drawing is over budget, never below one pixel per CSS pixel. Throws on anything else.
+ * @property {() => {quality: import('./render-scale.js').RenderQuality, maxPixelRatio: number, pixelRatio: number, level: number}} getRenderScaleState - [Render Scale] The setting and the ratio in effect.
  * @property {(state: Object) => void} setSynaptiXCoupling - Record the latest human/AI regional coupling snapshot for resonance-driven visuals.
  * @property {(opts?: {warmupFrames?: number, sampleFrames?: number}) => Promise<{singleMedianMs: number, dualMedianMs: number, frameTimeRatio: number}>} benchmarkSynaptiX - Measure single- vs dual-avatar frame cost.
  *
@@ -138,6 +141,8 @@
  * @property {boolean} [isContextLost] - True while the GPU context is gone. WebGPU: once the device was lost, until reinitialize(). WebGL2: between 'webglcontextlost' and the automatic rebuild on 'webglcontextrestored'.
  * @property {boolean} [isDestroyed] - Set once destroy() has run.
  * @property {((error: unknown) => void)|null} [onRenderFailed] - App hook, both backends: the render loop threw on every frame and was stopped (src/frame-guard.js), or a WebGL context restore failed. main-gpu-recovery.js shows the error card.
+ * @property {import('./sim-clock.js').SimClock} [simClock] - [Sim Clock] Simulated time: `time`, `stepCount`, `speed`, `paused`, `droppedTime`.
+ * @property {Set<(seconds: number) => void>} [simListeners] - [Sim Clock] Called with the simulated seconds passed, before every field step. RoutinePlayer's clock.
  * @property {number|null} [frameHandle] - The pending requestAnimationFrame of the render loop.
  * @property {number} [framesRendered] - Frames submitted/drawn since construction. render-watchdog.js reads it: a backend whose init succeeded but whose count never advances is shown the error card instead of a blank canvas.
  * @property {Object|null} [xrSession] - WebGL2 only (WebXR).

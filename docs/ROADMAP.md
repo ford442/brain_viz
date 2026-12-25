@@ -21,7 +21,7 @@ For the current architecture and module responsibilities, see [`AGENTS.md`](../A
 | 6 | Structural Dynamics | Dendritic growth uniform, procedural volumetric fluid dynamics |
 | 7 | Cinematic Post-Processing | Chromatic aberration, film grain, depth of field, neuronal glitch |
 | 8 | Data Integration | CSV/fMRI time-series and event-list import into `RoutinePlayer` |
-| 9 | Engine Evolution & Polish | Procedural cellular advection, cognitive-load-driven dynamic LoD |
+| 9 | Engine Evolution & Polish | Procedural cellular advection, cognitive-load-driven dynamic LoD (since replaced for the canvas by `src/render-scale.js`) |
 | 10 | Neuroplasticity & Future Concepts | Real-time neuroplasticity growth and decay, auditory hallucination flashes |
 | 11 | Robust Expression & Hardening | Timeline catch-up/drift compensation, graceful WebGPU device-lost recovery with telemetry |
 | 12 | Interactive Volumetric Polish | Clip-plane internal reveal |
