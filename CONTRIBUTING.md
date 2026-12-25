@@ -54,12 +54,14 @@ Run these before opening a PR; CI (`.github/workflows/ci.yml`) runs all of them.
 
 | Command | What it checks |
 |---|---|
-| `npm test` | Headless Node, no browser: uniform-layout drift, WGSL reserved words, naga validation of every WGSL source, the neural-field contract against committed fixtures (`tests/test_tensor_physics.js`), the region atlas and its one-generator threshold guard (`tests/test_region_atlas.js`), every supported `voxelDim`, the Live Input Bus, clipmap policy/lattice math, the WASM loader, and `npm run check:facade` |
+| `npm test` | Everything headless, side by side, each run to the end: `test:unit`, `check:facade`, `lint`, `typecheck`, `knip` |
+| `npm run test:unit` | `node --test`, one file per topic, no browser: uniform-layout drift, WGSL reserved words, naga validation of every WGSL source, the neural-field contract against committed fixtures (`tests/test_tensor_physics.js`), the region atlas and its one-generator threshold guard (`tests/test_region_atlas.js`), every supported `voxelDim`, the Live Input Bus, clipmap policy/lattice math and the WASM loader |
 | `npm run check:facade` | Both renderer backends implement every method in `src/renderer-contract.js` (a cross-file grep — tsc cannot see mixin methods) |
 | `npm run lint` | ESLint (`eslint.config.js`): `eslint:recommended` + JSDoc tag validity, bare `32` grid sizes, and no `setTimeout` in `src/routine-handlers/` (use `player.after()`). No formatting rules. Part of `npm test` |
-| `npm run knip` | No orphan modules (`knip.json`). Part of `npm test` |
+| `npm run knip` | No unused files, exports or dependencies, no unlisted imports (`knip.json`). Part of `npm test` |
 | `npm run typecheck` | `tsc --noEmit` with `checkJs` on for all of `src/`, minus files still marked `// @ts-nocheck — checkJs backlog` (see `jsconfig.json`). JSDoc only — no `.ts` files. Part of `npm test` |
 | `npm run test:golden` | The C++ engine against the same fixtures as the JS reference (needs a host C++ compiler) |
+| `npm run test:golden:sanitize` | The same under ASan+UBSan, then TSan |
 | `npm run test:wgsl` | The WGSL compute shader against the CPU reference on SwiftShader (reported in CI, not gating) |
 | `npm run check:bundle` | After `npm run build`: entry chunk ≤ 400 kB, the first-visit budget, and every `.js`/`.css`/`.wasm`/`.onnx` in `dist/assets/` within 10% of `scripts/bundle-budget.json` (`--update` to accept) |
 | `npm run verify:hardening` | After `npm run build`: breaks the app 15 ways in a browser (device loss, context loss, uncaught errors, bad files, offline, …); each must end in a recovery or a designed message |

@@ -1,5 +1,9 @@
 name: CI
 
+# One job per kind of check, so a failure in one never hides the others. The
+# browser jobs that need the production build share the `build` job's dist/.
+# The webgpu-* jobs are reported, not gating: see the note above them.
+
 on:
   push:
     branches: [main]
@@ -11,26 +15,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-and-verify:
+  # ── Headless checks ──────────────────────────────────────────────────────
+  # `npm test` runs these and the unit tests side by side; here each is its own job.
+  #   lint          ESLint, eslint.config.js: correctness only (duplicate keys, unused
+  #                 vars, bare 32 grid sizes, wall-clock timers in routine handlers)
+  #   typecheck     tsc, checkJs on for src/ minus the `@ts-nocheck` backlog
+  #   check:facade  both renderer backends implement src/renderer-contract.js
+  #   knip          unused files, exports and dependencies (knip.json)
+  static:
+    name: static (${{ matrix.check }})
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [lint, typecheck, 'check:facade', knip]
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+      - run: npm run ${{ matrix.check }}
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v5
-        with:
-          node-version-file: '.nvmrc'
-          cache: 'npm'
+  # Headless layout/shader/field assertions under `node --test`: no WebGPU, no
+  # browser. These catch uniform-struct drift that the visual suite cannot see
+  # (a clip plane read four floats off still renders an image).
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
 
-      - name: Install Node dependencies
-        run: npm ci
-
-      # `npm run build` is web-only (vite build) and never requires an
-      # Emscripten SDK. The WASM engine is an optional runtime feature
-      # (wasm-engine.js falls back gracefully when the module is absent),
-      # so it is not a build gate; `npm run build:full` opts into it locally.
-      # naga validates every WGSL source in `npm test` (tests/test_wgsl_naga.js,
+      # naga validates every WGSL source (tests/test_wgsl_naga.js,
       # docs/tensor-physics.md §9.1). Pinned and cached: building it from
       # source is the slow part, and only happens on a cache miss.
       - name: Cache naga
@@ -44,32 +59,57 @@ jobs:
         if: steps.naga-cache.outputs.cache-hit != 'true'
         run: cargo install naga-cli --version 29.0.3 --locked
 
-      # Headless layout/shader assertions — plain Node, no WebGPU or browser.
-      # These catch uniform-struct drift that the visual suite cannot see
-      # (a clip plane read four floats off still renders an image).
       # REQUIRE_NAGA=1: on this runner a missing naga is a failure, not a skip.
-      # `npm test` also runs, in order: `npm run lint` (ESLint, eslint.config.js —
-      # correctness only: duplicate keys, unused vars, bare 32 grid sizes,
-      # wall-clock timers in routine handlers), `npm run typecheck` (tsc,
-      # checkJs on for src/ minus the `@ts-nocheck` backlog; strict, so e.g. a
-      # Promise like `device.lost` in a condition is TS2801) and `npm run knip`
-      # (no orphan modules — knip.json lists the script entry points).
-      - name: Node unit tests (uniform layout, shaders, naga, tensor physics, renderer facade, lint, typecheck, knip)
-        run: npm test
+      - run: npm run test:unit
         env:
           REQUIRE_NAGA: '1'
 
-      # The C++ half of the neural-field contract (docs/tensor-physics.md).
-      # It compiles the C++ engine (BTE_SRCS in scripts/wasm_flags.sh) with the runner's own C++17
-      # compiler — no Emscripten — and compares two 24-step runs against the
-      # fixtures the JS reference stepper produced. This is what catches the
-      # engines drifting apart, which is exactly how the C++ path spent several
-      # phases silently simulating a subset of the shader.
-      - name: Golden field test (C++ engine vs JS reference)
-        run: npm run test:golden
+  # ── The C++ engine ───────────────────────────────────────────────────────
+  # The C++ half of the neural-field contract (docs/tensor-physics.md). It
+  # compiles BTE_SRCS (scripts/wasm_flags.sh) with the runner's own compiler, no
+  # Emscripten, and compares it with the fixtures the JS reference stepper
+  # produced. BTE_WERROR holds -Wshadow -Wconversion; clang here and g++ in
+  # `sanitize`, because only clang's -Wconversion checks signedness.
+  golden:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: '.nvmrc'
+      - run: npm run test:golden
+        env:
+          CXX: clang++
+          BTE_WERROR: '1'
 
-      - name: Build frontend (vite, no WASM)
-        run: npm run build
+  # The same test under ASan+UBSan, then TSan.
+  sanitize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: '.nvmrc'
+      # TSan's shadow mapping does not fit the runner kernel's default ASLR entropy.
+      - run: sudo sysctl vm.mmap_rnd_bits=28
+      - run: npm run test:golden:sanitize
+        env:
+          CXX: g++
+          BTE_WERROR: '1'
+
+  # ── Production build ─────────────────────────────────────────────────────
+  # `npm run build` is web-only (vite build) and never requires an Emscripten
+  # SDK: the WASM engine is an optional runtime feature (wasm-engine.js falls
+  # back when the module is absent), so it is not a build gate.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+      - run: npm run build
 
       # Fails if the entry chunk is over 400 kB, a first visit downloads more than its
       # gzip budget, or any .js/.css/.wasm/.onnx in dist/assets/ (or the JS total) grew
@@ -78,139 +118,185 @@ jobs:
       - name: Bundle-size budget
         run: npm run check:bundle
 
-      - name: Set up Python
-        uses: actions/setup-python@v6
+      - uses: actions/upload-artifact@v5
         with:
-          python-version: '3.12'
+          name: dist
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
 
-      - name: Install Playwright (Python)
-        run: pip install playwright
-
-      - name: Resolve Playwright version
-        id: playwright-version
-        run: echo "version=$(python3 -m playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Playwright browsers
-        id: playwright-cache
-        uses: actions/cache@v5
+  # ── Browser checks (gating) ──────────────────────────────────────────────
+  # The production build, driven in a real browser (scripts/smoke-prod.mjs,
+  # docs/smoke-prod.md). It serves dist/ under /brain-viz/ with COOP/COEP exactly as
+  # production does and fails on ANY console error, uncaught exception, failed or
+  # 4xx/5xx request, a not-cross-origin-isolated page, or a blank canvas, while it
+  # switches all five styles, fires every stimulus, plays/pauses a routine, opens
+  # every tab, changes the field resolution, loads a .nwroutine gallery entry and
+  # runs SynaptiX. Gating legs: static host checks, the WebGL2 backend, the
+  # unsupported-browser error card, and the render watchdog's card for a renderer
+  # that stops drawing.
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
-
-      - name: Install Playwright OS dependencies
-        run: python3 -m playwright install-deps chromium
-
-      - name: Install Chromium
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: python3 -m playwright install chromium
-
-      # The production build, driven in a real browser (scripts/smoke-prod.mjs,
-      # docs/smoke-prod.md). It serves dist/ under /brain-viz/ with COOP/COEP exactly as
-      # production does and fails on ANY console error, uncaught exception, failed or
-      # 4xx/5xx request, a not-cross-origin-isolated page, or a blank canvas, while it
-      # switches all five styles, fires every stimulus, plays/pauses a routine, opens
-      # every tab, changes the field resolution, loads a .nwroutine gallery entry and
-      # runs SynaptiX. Gating legs: static host checks, the WebGL2 backend, the
-      # unsupported-browser error card, and the render watchdog's card for a renderer
-      # that stops drawing. (Replaces scripts/test_run.py.)
-      - name: Production smoke test (static + WebGL2 + unsupported browser + stalled renderer)
-        run: npm run smoke:prod -- --legs static,webgl,unsupported,stalled --out smoke-out/gating
-
-      # Breaks the built app one way per case — lost device, lost WebGL context,
-      # uncaught errors, throwing frames, malformed files, offline, a missing chunk — and
-      # asserts a recovery or a designed message (docs/performance.md). WebGPU cases SKIP
-      # without an adapter.
-      - name: Failure handling (production build)
-        run: npm run verify:hardening -- --out smoke-out/hardening
-
-      # The same flows on the primary renderer (WebGPU on SwiftShader). Reported, not
-      # gating, while headless SwiftShader WebGPU is flaky — but it never SKIPs a blank
-      # canvas: when an adapter comes up and the canvas is blank or frames stop, the
-      # step FAILS (it only prints SKIP when no adapter exists at all).
-      - name: Production smoke test (WebGPU, SwiftShader)
-        continue-on-error: true
-        run: npm run smoke:prod -- --legs webgpu --out smoke-out/webgpu
-
-      - name: Upload smoke report and screenshots
+          browser: 'true'
+      - uses: actions/download-artifact@v5
+        with:
+          name: dist
+          path: dist
+      - run: npm run smoke:prod -- --legs static,webgl,unsupported,stalled --out smoke-out/gating
+      - uses: actions/upload-artifact@v5
         if: always()
-        uses: actions/upload-artifact@v5
         with:
-          name: smoke-prod
+          name: smoke-gating
           path: smoke-out/
           retention-days: 14
           if-no-files-found: ignore
 
-      # The UI audit (scripts/ui-audit.mjs, docs/smoke-prod.md § UI audit): the
-      # 5 styles × 4 viewports screenshot matrix, failing on overlapping panels, less
-      # than half the viewport showing the brain, a blank canvas or horizontal scroll,
-      # plus the loading / error states, touch gestures and keyboard-only operation.
-      # Gating on WebGL2; the WebGPU matrix is reported, like the smoke test's leg.
-      - name: UI audit (WebGL2 matrix + states)
-        run: npm run ui:audit -- --renderers webgl --out ui-audit-out/webgl
-
-      - name: UI audit (WebGPU matrix, SwiftShader)
-        continue-on-error: true
-        run: npm run ui:audit -- --renderers webgpu --no-states --out ui-audit-out/webgpu
-
-      - name: Upload UI audit screenshots
-        if: always()
-        uses: actions/upload-artifact@v5
+  # Breaks the built app one way per case — lost device, lost WebGL context,
+  # uncaught errors, throwing frames, malformed files, offline, a missing chunk — and
+  # asserts a recovery or a designed message (docs/performance.md). WebGPU cases SKIP
+  # without an adapter.
+  hardening:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
         with:
-          name: ui-audit
+          browser: 'true'
+      - uses: actions/download-artifact@v5
+        with:
+          name: dist
+          path: dist
+      - run: npm run verify:hardening -- --out smoke-out/hardening
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: hardening
+          path: smoke-out/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # The UI audit (scripts/ui-audit.mjs, docs/smoke-prod.md § UI audit): the
+  # 5 styles × 4 viewports screenshot matrix, failing on overlapping panels, less
+  # than half the viewport showing the brain, a blank canvas or horizontal scroll,
+  # plus the loading / error states, touch gestures and keyboard-only operation.
+  ui-audit:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          browser: 'true'
+      - uses: actions/download-artifact@v5
+        with:
+          name: dist
+          path: dist
+      - run: npm run ui:audit -- --renderers webgl --out ui-audit-out/webgl
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: ui-audit-webgl
           path: ui-audit-out/
           retention-days: 14
           if-no-files-found: ignore
 
-      # The WGSL compute shader against the CPU reference on SwiftShader's
-      # software WebGPU (docs/tensor-physics.md §9.2). Reported, not gating:
-      # headless SwiftShader WebGPU has been too flaky to block on (see the
-      # verification note below). It prints SKIP rather than passing when no
-      # adapter comes up, and a real disagreement fails this step visibly.
-      - name: WGSL oracle (compute shader vs CPU reference, SwiftShader)
-        continue-on-error: true
-        run: npm run test:wgsl
-
-      # The WebGPU app itself on SwiftShader. Reported, not gating, like the
-      # oracle: routine playback must keep running on WebGPU (the path every
-      # other verification script skips), and each render style is compared
-      # pixel-wise with verification/goldens/ (pixelmatch). Both SKIP without
-      # an adapter.
-      - name: WebGPU routine playback (SwiftShader)
-        continue-on-error: true
-        run: npm run verify:webgpu-routine
-
-      - name: WebGPU style screenshots vs goldens (SwiftShader)
-        continue-on-error: true
-        run: npm run verify:webgpu-styles
-
-      # The region atlas (docs/tensor-physics.md §3.1) in the app: the label
-      # texture read back after setVoxelDim(48|64) and setRegionAtlas(), every
-      # bind group rebuilt, the fine brick stepping with it, and the same
-      # state machine on the WebGL2 fallback. Reported like the checks above.
-      - name: Region atlas in the app (WebGPU SwiftShader + WebGL2)
-        continue-on-error: true
-        run: npm run verify:region-atlas
-
-      - name: Upload style diffs
-        if: always()
-        uses: actions/upload-artifact@v5
+  # Every script in this suite forces ?renderer=webgl and launches its
+  # own dev server (see AGENTS.md #7) — WebGPU + SwiftShader is too flaky
+  # for headless CI, so the WebGL2 fallback path is the CI-supported one.
+  verification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
         with:
-          name: style-diffs
-          path: verification/diffs/
-          retention-days: 7
-          if-no-files-found: ignore
-
-      # Every other script in verification/ forces ?renderer=webgl and launches its
-      # own dev server (see AGENTS.md #7) — WebGPU + SwiftShader is too flaky
-      # for headless CI, so the WebGL2 fallback path is the CI-supported one.
-      - name: Run verification suite (WebGL fallback)
-        run: python3 verification/verify_suite.py
-
-      - name: Upload verification screenshots
+          browser: 'true'
+      - run: python3 verification/verify_suite.py
+      - uses: actions/upload-artifact@v5
         if: failure()
-        uses: actions/upload-artifact@v5
         with:
           name: verification-screenshots
           path: verification/**/*.png
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # ── WebGPU on SwiftShader (reported, not gating) ─────────────────────────
+  # Headless SwiftShader WebGPU has been too flaky to block on, so each step is
+  # continue-on-error: the job stays green and a real disagreement still shows
+  # as a failed step. Each prints SKIP, never a pass, when no adapter comes up.
+  webgpu-smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          browser: 'true'
+      - uses: actions/download-artifact@v5
+        with:
+          name: dist
+          path: dist
+      # The smoke flows on the primary renderer. It never SKIPs a blank canvas:
+      # when an adapter comes up and the canvas is blank or frames stop, the step
+      # FAILS (it only prints SKIP when no adapter exists at all).
+      - name: Production smoke test (WebGPU)
+        continue-on-error: true
+        run: npm run smoke:prod -- --legs webgpu --out smoke-out/webgpu
+      - name: UI audit (WebGPU matrix)
+        continue-on-error: true
+        run: npm run ui:audit -- --renderers webgpu --no-states --out ui-audit-out/webgpu
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: webgpu-smoke
+          path: |
+            smoke-out/
+            ui-audit-out/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  webgpu-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          browser: 'true'
+      # The WGSL compute shader against the CPU reference (docs/tensor-physics.md §9.2).
+      - name: WGSL oracle (compute shader vs CPU reference)
+        continue-on-error: true
+        run: npm run test:wgsl
+      # Routine playback must keep running on WebGPU (the path every other
+      # verification script skips).
+      - name: WebGPU routine playback
+        continue-on-error: true
+        run: npm run verify:webgpu-routine
+      # Each render style, compared pixel-wise with verification/goldens/.
+      - name: WebGPU style screenshots vs goldens
+        continue-on-error: true
+        run: npm run verify:webgpu-styles
+      # The region atlas (docs/tensor-physics.md §3.1) in the app: the label
+      # texture read back after setVoxelDim(48|64) and setRegionAtlas(), every
+      # bind group rebuilt, the fine brick stepping with it, and the same
+      # state machine on the WebGL2 fallback.
+      - name: Region atlas in the app (WebGPU + WebGL2)
+        continue-on-error: true
+        run: npm run verify:region-atlas
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: style-diffs
+          path: verification/diffs/
           retention-days: 7
           if-no-files-found: ignore

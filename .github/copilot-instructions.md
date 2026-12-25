@@ -31,8 +31,14 @@ python3 verification/verify_suite.py
 # Optional WebGPU-only clipmap check (headless SwiftShader works)
 python3 verification/verify_clipmap_webgpu.py
 
-# Headless Node assertions: uniform layout, shaders, tensor physics, renderer facade
+# Every headless check, side by side: test:unit, check:facade, lint, typecheck, knip
 npm test
+
+# The unit tests alone (node --test, one file per topic)
+npm run test:unit
+
+# The C++ golden test under ASan+UBSan, then TSan
+npm run test:golden:sanitize
 
 # tsc --noEmit, checkJs on for src/ minus the @ts-nocheck backlog (see §5 below)
 npm run typecheck

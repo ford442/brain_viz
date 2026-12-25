@@ -1,0 +1,58 @@
+name: Set up the workspace
+description: Node from .nvmrc and `npm ci`; optionally the Chromium the browser checks drive.
+
+inputs:
+  browser:
+    description: "'true' to also install Python Playwright and its Chromium"
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node.js
+      uses: actions/setup-node@v5
+      with:
+        node-version-file: '.nvmrc'
+        cache: 'npm'
+
+    - name: Install Node dependencies
+      shell: bash
+      run: npm ci
+
+    # The Python package installs the browser for everyone: verification/*.py
+    # drives it directly, and scripts/lib/chromium.mjs falls back to the newest
+    # build in Playwright's cache when the npm package's own build is absent.
+    - name: Set up Python
+      if: inputs.browser == 'true'
+      uses: actions/setup-python@v6
+      with:
+        python-version: '3.12'
+
+    - name: Install Playwright (Python)
+      if: inputs.browser == 'true'
+      shell: bash
+      run: pip install playwright
+
+    - name: Resolve Playwright version
+      if: inputs.browser == 'true'
+      id: playwright-version
+      shell: bash
+      run: echo "version=$(python3 -m playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+
+    - name: Cache Playwright browsers
+      if: inputs.browser == 'true'
+      id: playwright-cache
+      uses: actions/cache@v5
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
+
+    - name: Install Playwright OS dependencies
+      if: inputs.browser == 'true'
+      shell: bash
+      run: python3 -m playwright install-deps chromium
+
+    - name: Install Chromium
+      if: inputs.browser == 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: python3 -m playwright install chromium
