@@ -128,6 +128,12 @@ if [[ "${GOLDEN_WASM:-0}" == "1" ]]; then
     echo "${out}"
     [[ ${status} -eq 0 ]] || exit "${status}"
     WASM_REF="$(echo "${out}" | hash_lines)"
+    # Exit 0 with no output means main() never ran; equal empty hash lists must
+    # not count as agreement. (Debian's emsdk 3.1.6 with a newer LLVM does this.)
+    if [[ -z "${WASM_REF}" ]]; then
+        echo "[test_golden] FAIL: the wasm SIMD build printed no golden hashes." >&2
+        exit 1
+    fi
 
     out="$(node "${BUILD_DIR}/golden_step_test_scalar.cjs" "${FIXTURE_DIR}")" || { echo "${out}"; exit 1; }
     require_same_hashes "wasm scalar" "wasm SIMD" "${WASM_REF}" "$(echo "${out}" | hash_lines)"
