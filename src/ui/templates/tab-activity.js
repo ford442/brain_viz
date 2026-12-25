@@ -169,6 +169,21 @@ export function renderActivityTab() {
                         <div id="voxel-dim-status" style="font-size:10px;color:#556677;margin-top:4px;"></div>
                     </div>
 
+                    <!-- [Render Scale] Canvas pixels per CSS pixel -->
+                    <div class="control-group">
+                        <label for="select-render-quality" data-tooltip="How sharp the picture is drawn. High uses your screen's full pixel density (up to 2×); Medium and Low draw fewer pixels. Automatic starts at High and gives up sharpness only while frames are slow. It never changes the simulation.">
+                            Render Quality
+                        </label>
+                        <select id="select-render-quality"
+                            style="width:100%;padding:8px;background:#0a1a2a;border:1px solid rgba(0,200,180,0.3);
+                                   border-radius:6px;color:#99aabb;font-size:12px;cursor:pointer;">
+                            <option value="auto">Automatic (default)</option>
+                            <option value="high">High: full screen density</option>
+                            <option value="medium">Medium: ¾ density</option>
+                            <option value="low">Low: ½ density</option>
+                        </select>
+                    </div>
+
                     <!-- [Clipmap] Fine brick (Phase B), cortical patch (Phase C) and the GPU-time HUD -->
                     <div class="control-group clipmap-panel">
                         <label data-tooltip="A 64³ fine brick nested in the coarse field around where you look (or the last stimulus). It fades in as you zoom toward the cortex and steps the same field equations at ~8× the coarse resolution; pulling back drops it. WebGPU only.">

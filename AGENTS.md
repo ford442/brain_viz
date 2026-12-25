@@ -233,11 +233,17 @@ The tensor animation relies on a Compute Shader writing to `tensorBuffer` that i
 2. `end`
 3. `beginRenderPass` (reads `tensorBuffer`)
 
+**[Sim Clock]** A frame takes 0 to 8 field steps, one per 16 ms of simulated time (`src/sim-clock.js`, `src/sim-frame.js`, spec §12), never one per animation frame. Three rules follow:
+
+- Anything that feeds the field advances per step, from `simListeners` or `runSimulationFrame()`, never per `requestAnimationFrame` and never by counting frames.
+- Per-step GPU parameters go into the uniform ring and are addressed by dynamic offset. Two `writeBuffer()` calls to one buffer in a frame both land before the first pass runs.
+- `tensorBuffer` and `tensorScratchBuffer` swap after every step. A bind group that names the field is created with `createFieldBindGroup()` (`src/brain-renderer/field-pass.js`); do not keep either handle across frames.
+
 **Do not reverse this order.** The `tensorBuffer` usage flags include both `STORAGE` and `COPY_DST`. In WGSL it is bound as `var<storage, read>` in the vertex stage.
 
 When `tensorPlaybackMode` is `true` (driven by `TensorPlayer`), the compute pass is skipped and the buffer is written directly from JavaScript via `setVoxelData()`.
 
-**[Phase 1] WASM hybrid mode**: When `wasmMode` is `true`, the C++ engine runs `bte_update()` each frame and the result is uploaded via `device.queue.writeBuffer(tensorBuffer, …)` before the render pass. The WebGPU compute pass is skipped in this mode.
+**[Phase 1] WASM hybrid mode**: When `wasmMode` is `true`, the C++ engine runs `bte_update()` once per field step, in its worker, and the newest result is uploaded via `device.queue.writeBuffer(tensorBuffer, …)` before the render pass. The WebGPU compute pass is skipped in this mode.
 
 ### 5.3 Buffer Alignment & Padding
 
@@ -537,6 +543,7 @@ npm run verify:webgpu-routine  # WebGPU (SwiftShader) routine playback keeps run
 npm run verify:webgpu-styles   # WebGPU (SwiftShader) per-style screenshots vs verification/goldens/ (--update to rewrite)
 npm run verify:gpu-context     # WebGPU (SwiftShader) + WebGL: capabilities, reduced-limits adapter, lazy pipelines, shader diagnostics, HDR, WebGL context loss/restore
 npm run verify:region-atlas    # WebGPU (SwiftShader) + WebGL: region atlas upload, setVoxelDim(48|64) resamples the labels and rebuilds the bind groups, clipmap brick
+npm run verify:sim-clock       # WebGPU (SwiftShader) + WebGL: same field at any frame rate, two stimuli in one frame, hidden tab, canvas at DPR 2
 npm run check:facade # standalone: both backends implement src/renderer-contract.js
 ```
 
@@ -606,7 +613,7 @@ for browser jobs, installs Python Playwright's Chromium.
 WebGPU is not reliable enough to block on):
 
 - `webgpu-smoke` — the WebGPU smoke leg (it fails, never skips, when an adapter comes up and the canvas is blank) and the WebGPU UI audit matrix.
-- `webgpu-checks` — `npm run test:wgsl` (the WGSL oracle, `docs/tensor-physics.md` §9.2), `verify:webgpu-routine`, `verify:webgpu-styles` (pixelmatch vs `verification/goldens/`, diffs uploaded as `style-diffs`) and `verify:region-atlas` (§5.4b).
+- `webgpu-checks` — `npm run test:wgsl` (the WGSL oracle, `docs/tensor-physics.md` §9.2), `verify:webgpu-routine`, `verify:webgpu-styles` (pixelmatch vs `verification/goldens/`, diffs uploaded as `style-diffs`), `verify:region-atlas` (§5.4b) and `verify:sim-clock` (§5.2).
 
 The WASM build (`npm run build:wasm`) stays a local/manual step and is **not** a CI gate unless an Emscripten toolchain is added to the workflow later.
 

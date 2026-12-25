@@ -62,6 +62,7 @@ precision highp float;
 layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec4 aColorSize;
 uniform mat4 uMvp;
+uniform float uPixelRatio; // aColorSize.w is in CSS pixels
 out vec4 vColorSize;
 void main() {
     // [UI] A size of 0 means "inactive": cull it. It used to be drawn at the
@@ -74,7 +75,7 @@ void main() {
         return;
     }
     gl_Position = uMvp * vec4(aPosition, 1.0);
-    gl_PointSize = max(1.5, aColorSize.w);
+    gl_PointSize = max(1.5, aColorSize.w) * uPixelRatio;
     vColorSize = aColorSize;
 }
 `;

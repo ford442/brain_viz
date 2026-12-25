@@ -56,19 +56,26 @@ typedef struct BrainTensorParams {
     float decimation; // byte offset 164
     float stimulusRadius; // [Paint Energy] brush radius (0 = legacy fixed sigma 0.5) — byte offset 168
     float stimulusErase; // [Paint Energy] erase/damping mode flag (>0.5 = erase) — byte offset 172
+    uint32_t stimulusExtraCount; // [Stimulus Queue] §6.9 entries of stimulusExtra to apply after the one above — byte offset 176
+    float _pad2[3]; // WGSL alignment filler
+    float stimulusExtra[14][4]; // §6.9 pairs: (pos.xyz, active), (radius, erase, 0, 0) — byte offset 192
 } BrainTensorParams;
 
 // Number of floats in the struct (= sizeof(BrainTensorParams) / 4).
-#define BTE_PARAMS_FLOAT_COUNT 44u
+#define BTE_PARAMS_FLOAT_COUNT 104u
 
 // Byte size of the struct. bte_params_byte_size() returns this at runtime so
 // the JS bridge can refuse to run against a stale .wasm.
-#define BTE_PARAMS_BYTE_SIZE 176u
+#define BTE_PARAMS_BYTE_SIZE 416u
 
 // FNV-1a over every field's name, type and byte offset
 // (COMPUTE_UNIFORM_LAYOUT_HASH). bte_params_layout_hash() returns it, because
 // a layout change can keep the size: see docs/tensor-physics.md §5.
-#define BTE_PARAMS_LAYOUT_HASH 0x5c9f6300u
+#define BTE_PARAMS_LAYOUT_HASH 0x9b541a7au
+
+// §6.9 stimuli a step applies besides params.stimulus*; stimulusExtraCount is
+// clamped to it.
+#define BTE_STIMULUS_EXTRA_MAX 7u
 
 // §3.1 region atlas ABI (bte_set_region_atlas), from src/anatomy/region-table.js:
 // labels are one byte per voxel, so at most BTE_REGION_TABLE_ROWS rows; each

@@ -56,6 +56,7 @@ function makeRenderer() {
         isContextLost: false,
         isDestroyed: false,
         isRunning: true,
+        simListeners: new Set(),
         targetRotation: { x: 0, y: 0 },
         targetZoom: 4,
         params: createDefaultRendererParams(),
@@ -78,11 +79,11 @@ function makeRenderer() {
     });
 }
 
-/** Advance the hand-driven clock by `sec` in 50 ms ticks. */
+/** Advance the player by `sec` in 50 ms ticks, as the renderer's simulation clock does. */
 function advance(player, sec) {
     for (let t = 0; t < sec - 1e-9; t += 0.05) {
         now += 50;
-        player.tick();
+        for (const step of [...player.renderer.simListeners]) step(0.05);
     }
 }
 
@@ -110,17 +111,17 @@ await test('heavyMetal (and every uniform-fed param) reaches the GPU', async () 
     }
     // Uniforms the CPU fills from somewhere other than renderer.params.
     const DERIVED_RENDER = new Set(['mvpMatrix', 'modelMatrix', 'time', 'slicePlane', 'lightDir', 'zoom', 'synaptiXActive',
-        'tmsCenter', 'lesionCenter', 'voxelDim', 'brickLatticeOrigin', 'brickWeight', 'brickLatticeDim', 'brickDim',
+        'tmsCenter', 'lesionCenter', 'voxelDim', 'pixelRatio', 'brickLatticeOrigin', 'brickWeight', 'brickLatticeDim', 'brickDim',
         'brickFineSteps', 'lodLoad', 'patchAxis', 'patchBlend', 'patchCosInner', 'patchCosOuter']);
     for (const { name } of RENDER_UNIFORM_LAYOUT) {
         if (DERIVED_RENDER.has(name)) continue;
         assert.ok(Number.isFinite(DEFAULT_RENDERER_PARAMS[name]), `render uniform ${name} needs a finite default in DEFAULT_RENDERER_PARAMS (else it uploads NaN)`);
     }
     // Every compute field is written (pad2/pad3 are named alignment filler).
-    const uniformsSrc = read('src/brain-renderer/uniforms.js');
+    const writer = read('src/wasm-engine.js');
     for (const { name } of COMPUTE_UNIFORM_LAYOUT) {
         if (name === 'pad2' || name === 'pad3') continue;
-        assert.ok(uniformsSrc.includes(`cOff('${name}')`), `compute field ${name} has no cOff('${name}') write in src/brain-renderer/uniforms.js`);
+        assert.ok(writer.includes(`'${name}'`), `compute field ${name} is not written by writeTensorParams() in src/wasm-engine.js`);
     }
     // RendererParams (src/types.js) documents exactly the default keys.
     const types = read('src/types.js');

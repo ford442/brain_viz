@@ -41,6 +41,8 @@ export class RoutinePlayer {
         this.elapsedTime = 0; // Accumulated time in seconds
         this.playbackSpeed = 1.0;
         this.lastFrameTime = 0;
+        /** scheduleTick()'s listener on the renderer's simulation clock. */
+        this._onFieldStep = (/** @type {number} */ seconds) => this.tick(seconds);
         /** While true no tick is scheduled: only stepClock() moves the routine (src/frame-stepper.js). */
         this.clockHeld = false;
 
@@ -373,8 +375,8 @@ export class RoutinePlayer {
 
     /**
      * One step of the timeline; schedules the next tick unless playback ended.
-     * @param {number} [dt] Exact seconds to advance. Omitted: the wall-clock
-     *   time since the last tick (0 while the clock is held).
+     * @param {number} [dt] Exact seconds to advance. Omitted: 0, or without a
+     *   simulation clock (see scheduleTick()) the wall-clock time since the last tick.
      */
     advance(dt) {
         if (!this.isPlaying || this.routine.length === 0) return;
@@ -389,7 +391,8 @@ export class RoutinePlayer {
         }
 
         const now = performance.now();
-        const deltaTime = dt ?? (this.clockHeld ? 0 : this.calculateDriftFreeDeltaTime(now));
+        const wallClock = !this.clockHeld && !this.renderer.simListeners;
+        const deltaTime = dt ?? (wallClock ? this.calculateDriftFreeDeltaTime(now) : 0);
         this.lastFrameTime = now;
 
         updateRespiration(this, deltaTime);
@@ -465,8 +468,18 @@ export class RoutinePlayer {
         if (this.clockHeld && this.isPlaying) this.tick(dt);
     }
 
+    /**
+     * [Sim Clock] The timeline advances with the field: one tick before every
+     * step, by that step's simulated time, so an event lands on the same step at
+     * any frame rate (docs/tensor-physics.md §12.2). A renderer without a
+     * simulation clock (test doubles) ticks per animation frame on wall time.
+     */
     scheduleTick() {
         if (this.clockHeld) return;
+        if (this.renderer?.simListeners) {
+            this.renderer.simListeners.add(this._onFieldStep);
+            return;
+        }
         const xrSession = this.renderer?.xrSession;
         if (this.renderer?.xrPresenting && xrSession?.requestAnimationFrame) {
             this.timerSource = 'xr';
@@ -478,6 +491,7 @@ export class RoutinePlayer {
     }
 
     cancelScheduledTick() {
+        this.renderer?.simListeners?.delete(this._onFieldStep);
         if (!this.timerId) return;
         if (this.timerSource === 'xr') this.renderer?.xrSession?.cancelAnimationFrame?.(this.timerId);
         else cancelAnimationFrame(this.timerId);

@@ -145,7 +145,7 @@ into a field takes the target dim at construction.
 ## 6. What is still 32³
 
 - **The WebGL2 fallback in practice.** It works at any supported dim, but it
-  steps the entire field on the CPU every frame, so 64³ is an eightfold step
+  steps the entire field on the CPU every step, so 64³ is an eightfold step
   cost. See the capability matrix in `docs/webgl-fallback.md`.
 - **The CI fixture.** `npm run test:golden` pins the C++ engine against the JS
   reference at 32³. That is the contract fixture, not a limit — `bte_create()`
@@ -287,8 +287,8 @@ a tier from `lodLoad = max(params.cognitiveLoad, pressure)`:
 
 | Tier | Brick | Heatmap in-brick steps | Patch |
 |---|---|---|---|
-| full | stepped every frame | 48 | mesh + somas |
-| reduced (`lodLoad` ≥ 0.4) | every other frame | 20 | point impostors |
+| full | stepped after every coarse step | 48 | mesh + somas |
+| reduced (`lodLoad` ≥ 0.4) | after every other coarse step | 20 | point impostors |
 | off (`lodLoad` ≥ 0.75) | not stepped | — | — |
 
 Climbing back has hysteresis, a settle time, and an exponential backoff after a

@@ -11,11 +11,10 @@
 //   tier     — the brick quality level, chosen from
 //              `lodLoad = max(params.cognitiveLoad, pressure)`.
 //
-// `cognitiveLoad` is the engine's existing "visual cortex fatigue" LoD knob
-// (render-loop.js already downscales the canvas with it), so a routine or the
-// user can force detail down through it. The governor *reads* it and never
-// writes it: `cognitiveLoad` is also a physics input — avalancheCriticality()
-// in docs/tensor-physics.md §3.3 — and a performance governor that raised it
+// A routine or the user can force the brick's detail down through
+// `cognitiveLoad`. The governor *reads* it and never writes it:
+// `cognitiveLoad` is also a physics input — avalancheCriticality() in
+// docs/tensor-physics.md §3.3 — and a performance governor that raised it
 // would make the simulation more critical whenever the GPU was slow.
 //
 // Downgrades caused by the budget (not by cognitiveLoad) arm an exponential
@@ -27,7 +26,7 @@
 export const BRICK_TIERS = Object.freeze({
     /** No brick, no patch. The coarse field only. */
     OFF: 0,
-    /** Brick stepped every other frame, short in-brick raymarch, patch as point impostors. */
+    /** Brick stepped after every other coarse step, short in-brick raymarch, patch as point impostors. */
     REDUCED: 1,
     /** Brick stepped every frame, full in-brick raymarch, patch mesh + somas. */
     FULL: 2,

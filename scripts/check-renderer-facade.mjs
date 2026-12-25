@@ -54,8 +54,11 @@ const BACKENDS = {
             'src/brain-renderer/resolution.js',
             'src/brain-renderer/clipmap.js',
             'src/brain-renderer/region-atlas.js',
+            'src/brain-renderer/field-pass.js',
             'src/pathway-renderer.js',
-            'src/camera-framing.js'
+            'src/camera-framing.js',
+            'src/sim-frame.js',
+            'src/render-scale.js'
         ]
     },
     webgl: {
@@ -75,7 +78,9 @@ const BACKENDS = {
             'src/brain-renderer-webgl/region-atlas.js',
             'src/brain-renderer-webgl/context.js',
             'src/pathway-renderer.js',
-            'src/camera-framing.js'
+            'src/camera-framing.js',
+            'src/sim-frame.js',
+            'src/render-scale.js'
         ]
     }
 };

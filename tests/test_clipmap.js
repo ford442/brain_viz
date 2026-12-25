@@ -396,8 +396,14 @@ await test('Clipmap controller', async () => {
     assert.ok(f.weight > 0.95, 'the brick fades in fully');
     assert.equal(controller.getState().affinity.pending, 0, 'with a generous job budget every chunk bakes');
 
-    f = frame({ zoom: 2.4, playback: true });
+    // [Sim Clock] Which of the frame's coarse steps the brick follows.
+    assert.deepEqual(frame({ zoom: 2.4, steps: 3 }).dispatchSteps, [0, 1, 2], 'full tier: every one');
+    f = frame({ zoom: 2.4, steps: 0 });
+    assert.deepEqual([f.active, f.dispatch, f.dispatchSteps.length], [true, false, 0], 'no step due: the brick is drawn, not stepped');
+
+    f = frame({ zoom: 2.4, playback: true, steps: 0 });
     assert.equal(f.mode, 1, 'tensor playback only interpolates the recording');
+    assert.deepEqual(f.dispatchSteps, [0], '…once a frame, without coarse steps');
 
     // Moving forces a step and re-plans affinity for the exposed slab only.
     const before = { ...calls };
@@ -421,6 +427,8 @@ await test('Clipmap controller', async () => {
     f = frame({ zoom: 2.2, cognitiveLoad: 0.5 });
     assert.equal(f.tier, BRICK_TIERS.REDUCED);
     assert.equal(f.patch.impostor, true, 'at the reduced tier the patch falls back to impostors');
+    const reduced = [2, 3, 0, 1, 2].map((steps) => frame({ zoom: 2.4, steps, cognitiveLoad: 0.5 }).dispatchSteps.length);
+    assert.equal(reduced.reduce((a, b) => a + b), 4, `reduced tier: every other of 8, however they fall into frames (${reduced})`);
     assert.equal(f.fineSteps < 48, true, 'and the in-brick raymarch is shortened');
 
     // Heatmap keeps the brick (raymarch) but has no patch; connectome / SynaptiX have neither.

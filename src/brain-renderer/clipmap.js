@@ -42,9 +42,14 @@ import {
     patchSomaVertexShader,
     patchVertexShader,
 } from '../shaders/cortical-patch.js';
-import { BRICK_UNIFORM_BYTE_SIZE, BRICK_UNIFORM_FLOAT_COUNT, BRICK_UNIFORM_OFFSETS as B } from '../shaders/uniform-layout.js';
+import { BRICK_UNIFORM_BYTE_SIZE, BRICK_UNIFORM_FLOAT_COUNT, COMPUTE_UNIFORM_BYTE_SIZE, BRICK_UNIFORM_OFFSETS as B } from '../shaders/uniform-layout.js';
 import { clipmapLimitRequirements, describeShortfalls, unmetLimits } from '../renderer-capabilities.js';
 import { createCheckedPipeline } from './shader-diagnostics.js';
+import { MAX_SUBSTEPS } from '../sim-clock.js';
+import { COMPUTE_UNIFORM_SLOT_BYTES, UNIFORM_BUFFER_ALIGNMENT } from './constants.js';
+
+/** [Sim Clock] One BrickParams slot per substep, as for TensorParams (constants.js). */
+const BRICK_SLOT_BYTES = Math.ceil(BRICK_UNIFORM_BYTE_SIZE / UNIFORM_BUFFER_ALIGNMENT) * UNIFORM_BUFFER_ALIGNMENT;
 
 const CHUNK_TEXELS = BRICK_CHUNK_DIM ** 3;
 /** Bytes of one slot's plane in a planar chunk (vec4<f32> per voxel). */
@@ -165,7 +170,7 @@ export function applyClipmapMethods(Target) {
         });
         this.brickUniformBuffer = device.createBuffer({
             label: 'brick-params',
-            size: BRICK_UNIFORM_BYTE_SIZE,
+            size: BRICK_SLOT_BYTES * MAX_SUBSTEPS,
             usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
         });
 
@@ -176,9 +181,9 @@ export function applyClipmapMethods(Target) {
             label: 'brick-step',
             entries: [
                 { binding: 0, visibility: C, buffer: { type: 'read-only-storage' } },
-                { binding: 1, visibility: C, buffer: { type: 'uniform' } },
+                { binding: 1, visibility: C, buffer: { type: 'uniform', hasDynamicOffset: true } },
                 { binding: 2, visibility: C, buffer: { type: 'read-only-storage' } },
-                { binding: 3, visibility: C, buffer: { type: 'uniform' } },
+                { binding: 3, visibility: C, buffer: { type: 'uniform', hasDynamicOffset: true } },
                 { binding: 4, visibility: C, texture: /** @type {any} */ (unfilterable3d) },
                 { binding: 5, visibility: C, storageTexture: /** @type {any} */ (storage3d('rg32float')) },
                 { binding: 6, visibility: C, texture: /** @type {any} */ (unfilterable3d) },
@@ -197,7 +202,7 @@ export function applyClipmapMethods(Target) {
         this.brickCorrectBindGroupLayout = device.createBindGroupLayout({
             label: 'brick-correct',
             entries: [
-                { binding: 0, visibility: C, buffer: { type: 'uniform' } },
+                { binding: 0, visibility: C, buffer: { type: 'uniform', hasDynamicOffset: true } },
                 { binding: 1, visibility: C, texture: /** @type {any} */ (unfilterable3d) },
                 { binding: 2, visibility: C, texture: /** @type {any} */ (unfilterable3d) },
                 { binding: 3, visibility: C, texture: /** @type {any} */ (unfilterable3d) },
@@ -217,7 +222,7 @@ export function applyClipmapMethods(Target) {
             label: 'brick-correct',
             layout: this.brickCorrectBindGroupLayout,
             entries: [
-                { binding: 0, resource: { buffer: this.brickUniformBuffer } },
+                { binding: 0, resource: { buffer: this.brickUniformBuffer, size: BRICK_UNIFORM_BYTE_SIZE } },
                 { binding: 1, resource: this.brickStateTextureB.createView() },
                 { binding: 2, resource: this.brickMeansTexture.createView() },
                 { binding: 3, resource: this.brickAffinityTexture.createView() },
@@ -335,21 +340,21 @@ export function applyClipmapMethods(Target) {
      */
     Target.prototype.createBrickBindGroups = function() {
         if (!this.brickBindGroupLayout || !this.tensorBuffer || !this.regionLabelTexture) return;
-        this.brickBindGroup = this.device.createBindGroup({
+        this.createFieldBindGroup('brickBindGroup', (field) => this.device.createBindGroup({
             label: 'brick-step',
             layout: this.brickBindGroupLayout,
             entries: [
-                { binding: 0, resource: { buffer: this.tensorBuffer } },
-                { binding: 1, resource: { buffer: this.computeUniformBuffer } },
+                { binding: 0, resource: { buffer: field } },
+                { binding: 1, resource: { buffer: this.computeUniformBuffer, size: COMPUTE_UNIFORM_BYTE_SIZE } },
                 { binding: 2, resource: { buffer: this.aiTensorBuffer } },
-                { binding: 3, resource: { buffer: this.brickUniformBuffer } },
+                { binding: 3, resource: { buffer: this.brickUniformBuffer, size: BRICK_UNIFORM_BYTE_SIZE } },
                 { binding: 4, resource: this.brickStateTextureA.createView() },
                 { binding: 5, resource: this.brickStateTextureB.createView() },
                 { binding: 6, resource: this.brickAffinityTexture.createView() },
                 { binding: 7, resource: this.regionLabelTexture.createView() },
                 { binding: 8, resource: { buffer: this.regionTableBuffer } },
             ],
-        });
+        }));
     };
 
     /**
@@ -412,46 +417,60 @@ export function applyClipmapMethods(Target) {
             playback: this.tensorPlaybackMode,
             voxelDim: this.voxelDim,
             stimulus: this.stimulus,
+            steps: this._plannedSteps.length,
+            frameSeconds: this.frameSeconds,
         });
         this.clipmapFrame = frame;
-        if (!frame.active || !frame.dispatch || !this.brickUniformBuffer) return;
-        const data = new Float32Array(BRICK_UNIFORM_FLOAT_COUNT);
-        data.set(frame.latticeOrigin, B.latticeOrigin);
-        data[B.brickDim] = BRICK_DIM;
-        data.set(frame.prevOrigin, B.prevOrigin);
-        data[B.prevValid] = frame.prevValid;
-        data[B.latticeDim] = FINE_LATTICE_DIM;
-        data[B.nudge] = frame.nudge;
-        data[B.mode] = frame.mode;
-        this.device.queue.writeBuffer(this.brickUniformBuffer, 0, data);
+        if (!frame.active || !this.brickUniformBuffer) return;
+        const slotFloats = BRICK_SLOT_BYTES / 4;
+        const ring = new Float32Array(slotFloats * MAX_SUBSTEPS);
+        frame.dispatchSteps.forEach((step, nth) => {
+            const data = new Float32Array(BRICK_UNIFORM_FLOAT_COUNT);
+            data.set(frame.latticeOrigin, B.latticeOrigin);
+            data[B.brickDim] = BRICK_DIM;
+            // The first step of the frame carries the move (§11.2); the others
+            // start from the placement it left.
+            data.set(nth === 0 ? frame.prevOrigin : frame.latticeOrigin, B.prevOrigin);
+            data[B.prevValid] = nth === 0 ? frame.prevValid : 1;
+            data[B.latticeDim] = FINE_LATTICE_DIM;
+            data[B.nudge] = frame.nudge;
+            data[B.mode] = frame.mode;
+            ring.set(data, step * slotFloats);
+        });
+        if (frame.dispatchSteps.length) this.device.queue.writeBuffer(this.brickUniformBuffer, 0, ring);
+    };
+
+    /** The substeps (from 0) the brick steps after, this frame. @returns {number[]} */
+    Target.prototype.brickStepsThisFrame = function() {
+        const frame = this.clipmapFrame;
+        return frame?.active && this.brickBindGroup && this.brickComputePipeline ? frame.dispatchSteps : [];
     };
 
     /**
-     * Encodes the brick's compute pass, after the coarse compute pass (it
-     * reads the coarse field that pass writes) and before the scene pass
-     * (which samples the render copy it writes).
+     * Encodes one brick step, after the coarse step `step` (it reads the coarse
+     * field that step wrote) and before the scene pass (which samples the
+     * render copy it writes). See encodeSimulation() (field-pass.js).
      * @param {GPUCommandEncoder} encoder
+     * @param {number} step
      */
-    Target.prototype.encodeBrickPass = function(encoder) {
-        const frame = this.clipmapFrame;
-        if (!frame?.active || !frame.dispatch || !this.brickBindGroup || !this.brickComputePipeline) return;
+    Target.prototype.encodeBrickPass = function(encoder, step) {
         const pass = encoder.beginComputePass({
             label: 'brick',
-            timestampWrites: this.gpuTimer ? this.gpuTimer.timestampWrites('brick') : undefined,
+            timestampWrites: this.gpuTimer ? this.gpuTimer.timestampWrites('brick', step) : undefined,
         });
         // Three dispatches, each its own synchronisation scope: every one
         // reads what the previous one wrote (state A → stepped B → cell means
         // → corrected A + render copy).
         const groups = Math.ceil(BRICK_DIM / BRICK_WORKGROUP);
         pass.setPipeline(this.brickComputePipeline);
-        pass.setBindGroup(0, this.brickBindGroup);
+        pass.setBindGroup(0, this.brickBindGroup, [step * COMPUTE_UNIFORM_SLOT_BYTES, step * BRICK_SLOT_BYTES]);
         pass.dispatchWorkgroups(groups, groups, groups);
         pass.setPipeline(this.brickRestrictPipeline);
         pass.setBindGroup(0, this.brickRestrictBindGroup);
         const cells = BRICK_DIM / BRICK_MEAN_CELL;
         pass.dispatchWorkgroups(cells, cells, cells);
         pass.setPipeline(this.brickCorrectPipeline);
-        pass.setBindGroup(0, this.brickCorrectBindGroup);
+        pass.setBindGroup(0, this.brickCorrectBindGroup, [step * BRICK_SLOT_BYTES]);
         pass.dispatchWorkgroups(groups, groups, groups);
         pass.end();
     };
@@ -500,6 +519,7 @@ export function applyClipmapMethods(Target) {
         const timer = this.gpuTimer;
         const gpuMs = timer && timer.enabled && timer.samples > 0 ? timer.lastTotalMs : null;
         this.clipmap?.observeFrame({ gpuMs, intervalMs });
+        this.observeRenderScale({ drawMs: gpuMs === null ? null : timer.lastFrameMs, cpuMs: this._lastEncodeMs });
     };
 
     /**

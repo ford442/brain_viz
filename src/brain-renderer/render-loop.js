@@ -1,7 +1,7 @@
 // @ts-check
 import { isMultiBrainActive } from '../multi-brain-layout.js';
 import { FrameGuard } from '../frame-guard.js';
-import { clampCanvasSize } from '../canvas-size.js';
+import { drawingBufferSize } from '../render-scale.js';
 
 /**
  * Frames the GPU may be behind. The queue itself has no limit: a GPU that needs
@@ -12,18 +12,19 @@ export const MAX_FRAMES_IN_FLIGHT = 2;
 
 export function applyRenderLoopMethods(Target) {
     /**
-     * [V2.3] Draw one frame now and schedule the next. Always draws: checks step
-     * the field by calling it in a row. A frame that throws costs that frame; one
-     * that throws every time stops the loop and calls onRenderFailed
-     * (src/frame-guard.js).
+     * [V2.3] Draw one frame now and schedule the next. Always draws, and without a
+     * timestamp always takes one field step: checks step the field by calling it
+     * in a row. A frame that throws costs that frame; one that throws every time
+     * stops the loop and calls onRenderFailed (src/frame-guard.js).
+     * @param {number} [timestamp] See renderFrame().
      */
-    Target.prototype.render = function() {
+    Target.prototype.render = function(timestamp) {
         if (!this.isRunning) return;
         this._frameGuard ??= new FrameGuard('BrainRenderer', (error) => {
             this.stop();
             this.onRenderFailed?.(error);
         });
-        if (this._frameGuard.run(() => this.renderFrame())) this._scheduleFrame();
+        if (this._frameGuard.run(() => this.renderFrame(timestamp))) this._scheduleFrame();
     };
 
     /** The loop: the next animation frame, or the first one the GPU has caught up by. */
@@ -32,7 +33,7 @@ export function applyRenderLoopMethods(Target) {
         // must not leave two loops running.
         if (this.frameHandle) cancelAnimationFrame(this.frameHandle);
         this.frameHandle = this.isRunning && !this.frameHeld
-            ? requestAnimationFrame(() => { if (this._gpuIsBehind()) this._scheduleFrame(); else this.render(); })
+            ? requestAnimationFrame((timestamp) => { if (this._gpuIsBehind()) this._scheduleFrame(); else this.render(timestamp); })
             : null;
     };
 
@@ -44,61 +45,51 @@ export function applyRenderLoopMethods(Target) {
     /** Count the frame just submitted until the GPU has finished it. */
     Target.prototype._trackSubmittedFrame = function() {
         // Per device: work of a lost device must not hold up its successor.
-        if (this._inFlight.device !== this.device) this._inFlight = { device: this.device, frames: 0 };
+        if (this._inFlight.device !== this.device) this._inFlight = { device: this.device, frames: 0, doneAt: 0 };
         const inFlight = this._inFlight;
         inFlight.frames++;
-        const done = () => { inFlight.frames--; };
+        const steps = this._plannedSteps.length;
+        const submittedAt = performance.now();
+        const done = () => {
+            inFlight.frames--;
+            const now = performance.now();
+            // GPU work of this frame alone: it could not start before the last one ended.
+            if (steps) this._gpuStepMsBound = (now - Math.max(submittedAt, inFlight.doneAt)) / steps;
+            inFlight.doneAt = now;
+        };
         this.device.queue.onSubmittedWorkDone().then(done, done);
     };
 
-    /** Step the field and draw one frame. */
-    Target.prototype.renderFrame = function() {
+    /**
+     * Step the field and draw one frame.
+     * @param {number} [timestamp] The animation frame's: takes the steps due by
+     *   then (src/sim-clock.js). Omitted: exactly one step.
+     */
+    Target.prototype.renderFrame = function(timestamp) {
         const frameStartedAt = performance.now();
+        const { device } = this;
 
-        if (this.tms) {
-    const elapsed = performance.now() - this.tms.startTime;
-    if (elapsed > this.tms.duration) {
-        this.tms = null;
-        this.params.tmsActive = 0.0;
-        this.params.tmsPulse = 0.0;
-    } else {
-        const rawProgress = elapsed / this.tms.duration;
-        // smooth 0 -> 1 -> 0 pulse using sine
-        this.params.tmsPulse = Math.sin(rawProgress * Math.PI) * this.tms.strength;
+        // [Sim Clock] Routine events, stimuli and the per-step parameters. An
+        // event may do anything to the renderer, so this runs before the frame
+        // reads its state — and a lost device ends the frame.
+        this.advanceSimulation(timestamp);
+        if (this.device !== device || this.isContextLost) return;
 
-        // Add volumetric bias (energy impact)
-        // We'll do this by injecting stimulus each frame of the pulse
-        const pulseIntensity = this.params.tmsPulse * 0.1;
-        if (pulseIntensity > 0.01) {
-            this.injectStimulus(this.params.tmsCenterX, this.params.tmsCenterY, this.params.tmsCenterZ, pulseIntensity, 0.0);
-        }
-    }
-        }
         if (this.geometryDirty && (!this.lastGeometryRebuildTime || performance.now() - this.lastGeometryRebuildTime >= this.geometryRebuildIntervalMs)) {
     this.rebuildGeometry();
         }
         
-        const load = Math.max(0, Math.min(1, this.params.cognitiveLoad));
-        const scale = Math.max(0.1, 1.0 - load); // Stronger load = more aggressive downscaling
-
-        // Never more than the device can allocate: an 8K wall or a browser zoomed
-        // out would otherwise fail createTexture() on every frame.
-        const { width: targetWidth, height: targetHeight } = clampCanvasSize(
-            this.canvas.clientWidth * scale, this.canvas.clientHeight * scale, this.device.limits.maxTextureDimension2D);
-
-        if (Math.abs(this.canvas.width - targetWidth) > 20 || Math.abs(this.canvas.height - targetHeight) > 20) {
-    this.canvas.width = targetWidth;
-    this.canvas.height = targetHeight;
-    this.depthTexture.destroy();
-    this.depthTexture = this.device.createTexture({ size: [targetWidth, targetHeight], format: 'depth32float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
-
-    // Resize Render Target
-    this.createRenderTarget(targetWidth, targetHeight);
-    console.log(`[BrainRenderer] LoD adjusted: ${targetWidth}x${targetHeight} (load=${load.toFixed(2)})`);
+        // [Render Scale] Device pixels, never more than the device can allocate:
+        // an 8K wall would otherwise fail createTexture() on every frame.
+        const { width, height } = drawingBufferSize(this.renderScale, this.canvas, device.limits.maxTextureDimension2D);
+        if (this.canvas.width !== width || this.canvas.height !== height) {
+            this.canvas.width = width;
+            this.canvas.height = height;
+            this.depthTexture.destroy();
+            this.depthTexture = device.createTexture({ size: [width, height], format: 'depth32float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+            this.createRenderTarget(width, height);
         }
 
-        this.time += 0.016;
-        this.updateAltitudeState(); // Update altitude/hypoxia parameters before uniforms
         // [Clipmap] Decide the brick/patch work for this frame before the
         // uniforms are written — updateUniforms() reads clipmapFrame.
         this.updateClipmapFrame();
@@ -109,48 +100,9 @@ export function applyRenderLoopMethods(Target) {
         const commandEncoder = this.device.createCommandEncoder();
         if (this.gpuTimer) this.gpuTimer.beginFrame();
 
-        // Skip physics simulation when tensor playback is driving the voxel buffer directly
-        if (!this.tensorPlaybackMode) {
-    if (this.wasmMode && this.wasmEngine.available) {
-        // [Phase 1 WASM] Hybrid path: C++ engine runs simulation on CPU,
-        // result is uploaded to the WebGPU storage buffer.
-        // The stimulus block travels separately because it is renderer state,
-        // not a slider value; the bridge writes both into one TensorParams
-        // image laid out by COMPUTE_UNIFORM_OFFSETS.
-        // [Phase D] The engine steps in a Worker: update() only requests a
-        // step, and getTensorData() returns a step that completed since the
-        // last frame, or null (the buffer keeps the previous field). So the
-        // field is one frame behind the params, and a 64³ step that takes
-        // longer than a frame costs field updates, not render frames
-        // (docs/wasm-engine.md → Off the main thread).
-        this.wasmEngine.update(this.time, this.params, this.stimulus);
-        const tensorData = this.wasmEngine.getTensorData();
-        if (tensorData) {
-            this._lastHumanTensor.set(tensorData);
-            // Upload the renderer's own copy: on an isolated page tensorData
-            // is a view of the engine's SharedArrayBuffer, valid only now.
-            this.device.queue.writeBuffer(this.tensorBuffer, 0, this._lastHumanTensor);
-        }
-    } else {
-        // Default path: WebGPU compute shader handles tensor physics on GPU.
-        const computePass = commandEncoder.beginComputePass({
-            // [Clipmap] Timed alongside the brick and render passes (GPU HUD + budget governor).
-            timestampWrites: this.gpuTimer ? this.gpuTimer.timestampWrites('field') : undefined
-        });
-        computePass.setPipeline(this.computePipeline);
-        computePass.setBindGroup(0, this.computeBindGroup);
-        computePass.dispatchWorkgroups(Math.ceil(this.voxelBufferSize / 64));
-        computePass.end();
-        // [Tensor Physics] The step wrote tensorScratchBuffer (§6: never in
-        // place); publish it before the brick and render passes read the field.
-        commandEncoder.copyBufferToBuffer(this.tensorScratchBuffer, 0, this.tensorBuffer, 0, this.voxelBufferSize * 4);
-    }
-        }
-        
-        // [Clipmap] Fine brick step: after the coarse pass (it reads the coarse
-        // field that pass wrote — or, in WASM/playback mode, the upload above),
-        // before the scene pass (which samples the brick it writes).
-        this.encodeBrickPass(commandEncoder);
+        // [Sim Clock] The coarse field's steps, each followed by the brick's:
+        // before the scene pass, which samples both.
+        this.encodeSimulation(commandEncoder);
 
         // --- PASS 1: RENDER SCENE TO TEXTURE ---
         const renderPass = commandEncoder.beginRenderPass({
@@ -280,7 +232,7 @@ export function applyRenderLoopMethods(Target) {
         postPass.draw(6); // Draw full-screen quad
         postPass.end();
 
-        if (this.gpuTimer) this.gpuTimer.resolve(commandEncoder);
+        if (this.gpuTimer) this.gpuTimer.resolve(commandEncoder, this._plannedSteps.length);
         this.device.queue.submit([commandEncoder.finish()]);
         this.framesRendered++;
         this._trackSubmittedFrame();

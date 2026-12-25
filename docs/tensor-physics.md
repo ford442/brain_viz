@@ -247,8 +247,8 @@ once in `src/shaders/uniform-layout.js` (`COMPUTE_UNIFORM_LAYOUT`). That one
 declaration generates:
 
 - the WGSL `struct TensorParams` the compute shader interpolates,
-- the `Float32Array`/`DataView` offsets `src/brain-renderer/uniforms.js` and
-  `src/wasm-engine.js` write at,
+- the `DataView` offsets `writeTensorParams()` (`src/wasm-engine.js`) writes at,
+  for the compute shader and the WASM engine alike,
 - the C `BrainTensorParams` struct in `wasm/brain_tensor_params.h`, via
   `scripts/gen_wasm_params.mjs`.
 
@@ -275,9 +275,10 @@ implementation gains a parameter the others cannot see.
 One step reads the whole field and writes a new one; the source and destination
 never alias. Stages run in this order for every voxel.
 
-On the GPU that means two buffers: the coarse compute pass reads
-`tensorBuffer` and writes `tensorScratchBuffer`, and the frame copies the
-scratch back before anything else reads the field. (Until the WGSL oracle,
+When steps happen, and which stimuli each one takes, is §12.
+
+On the GPU that means two buffers: a step reads `tensorBuffer`, writes
+`tensorScratchBuffer`, and swaps the two names (§12.4). (Until the WGSL oracle,
 §9.2, was built, the shader stepped `tensorBuffer` in place, so a voxel's
 neighbour reads raced with the neighbour's own write and the result depended
 on dispatch order.)
@@ -396,6 +397,12 @@ The upstream read is **trilinear** in the CPU model and nearest-voxel in WGSL
 
 - **paint**: `val += stimulusActive * signal`
 - **erase** (`stimulusErase > 0.5`): `val *= clamp01(1 - stimulusActive * signal)`
+
+Then the same for each of the first `stimulusExtraCount` entries (at most
+`STIMULUS_EXTRA_MAX = 7`) of `stimulusExtra`, in order, each acting on the value
+the previous one left. An entry is two `vec4`: `(x, y, z, active)`,
+`(radius, erase, 0, 0)`. A step with none is the step as it was before the field
+existed: no fixture or hash moved. Which stimuli a step gets is §12.3.
 
 ### 6.10 Environmental hazards
 - **Electrical**: where `hash(x, y, z, frame) > 0.95`, `val += electricalActive * 5`.
@@ -575,7 +582,7 @@ per-step `normalize` — a follow-up, not done with §3.4.
 
 ## 9. The golden fixture
 
-`tests/golden-scenario.js` defines three scenarios, each 24 steps at
+`tests/golden-scenario.js` defines four scenarios, each 24 steps at
 `dt = 0.016`, with a live paint-radius stimulus, partial hypoxia, fluid
 advection, criticality drive and both hazard paths switched on, so a step that
 an implementation skips shows up in the diff instead of hiding behind a zero
@@ -586,6 +593,7 @@ parameter.
 | `baseline-v1` | `tensor-field-golden.{bin,json}` | Neuromodulators at their defaults. **This fixture predates §3.4 and was not regenerated**: it is the proof that the defaults are an identity. |
 | `neuromod-v1` | `tensor-field-golden-neuromod.{bin,json}` | The same run with `decayRate`, `diffusionRate` and all four `retentionBias` lobes off their baselines, so §3.4 is compared between implementations rather than multiplied by 1. |
 | `atlas-v1` | `tensor-field-golden-atlas.{bin,json}` | `neuromod-v1`'s parameters over `shells-v1`, a synthetic non-box atlas (`tests/golden-atlases.js`): two labels in one zone with different physics, a flow bias outside the frontal zone, an inert positive one, and a zone-0 row that is not the Default. Proves the lookup, not just the procedural table. |
+| `stimuli-v1` | `tensor-field-golden-stimuli.{bin,json}` | `baseline-v1` with four more stimuli per step (§6.9): paint over paint, an erase between two paints, default and explicit radii. `spikeThreshold` is out of reach, because the overlaps put voxels on the §6.5 gate. |
 
 Both pre-atlas fixtures step with the procedural atlas (§3.1.1). **Neither was
 regenerated when the region tests became an atlas lookup**: they reproduce
@@ -609,7 +617,7 @@ npm run test:golden                   # C++ engine must match each within epsilo
 intermediate precision and libm's last ulp, so the measured figures sit far
 inside it — at the time of writing, `baseline-v1` mean `2.0e-7` and max
 `4.9e-4`, `neuromod-v1` mean `2.1e-7` and max `5.6e-4`, `atlas-v1` mean
-`1.2e-7` and max `1.9e-4`, stable across `-O0`, `-O2` and `-O3`. A sudden jump
+`1.2e-7` and max `1.9e-4`, `stimuli-v1` max `4.2e-7`, stable across `-O0`, `-O2` and `-O3`. A sudden jump
 toward the tolerance means an algorithm changed, not that rounding got worse —
 with one known exception: a voxel crossing the §6.5 gate (slope ~150) in the
 last steps turns a ~1e-5 difference into a few 1e-3. The first `shells-v1`
@@ -654,9 +662,11 @@ buffers exactly as `src/brain-renderer/pipelines.js` does, uploads the same
 reference tract field the fixtures use (§7.2) and the scenario's region atlas
 (§3.1; label texture + table uniform), steps, reads the field back and
 compares it with `stepTensorField` over the same parameters and atlas.
-Its three scenarios follow the golden ones: `structured-baseline` and
-`structured-neuromod` over the procedural atlas, `structured-atlas` over
-`shells-v1`.
+Its four scenarios follow the golden ones: `structured-baseline`,
+`structured-neuromod` and `structured-stimuli` over the procedural atlas,
+`structured-atlas` over `shells-v1`. The 24 steps go in five submits of 3, 8, 5, 1
+and 7, through the uniform ring and the ping-pong of §12.4: writing one uniform
+buffer per step instead would fail here.
 
 A bit-identical match is not the goal and is not possible (§8.1, §8.3). The
 oracle therefore runs scenarios in which the deliberate divergences are inert:
@@ -757,7 +767,7 @@ When the window moves, a voxel inside both the old and the new window keeps
 its state (toroidal storage puts it in the same texel). A voxel the old window
 did not cover — and every voxel when there was no previous window, or the
 brick was idle — is **seeded** with the coarse field, trilinear at its
-position, and not stepped that frame.
+position, and not stepped then.
 
 During tensor or session playback (`mode = 1`) every voxel is seeded every
 frame: the brick refines the recording and adds no dynamics of its own.
@@ -791,3 +801,135 @@ its own tap spacing every step.)
 - It never writes the coarse field (§8.5).
 - It is not recorded by NWS1 and not pinned by the golden fixture.
 - It does not run on the CPU reference, the C++ engine or the WebGL fallback.
+
+---
+
+## 12. Stepping and time
+
+The step (§6) says what one step does. This section says when steps happen and
+what each one consumes. It is the same on every path: WebGPU, WebGL2, WebXR,
+the WASM engine and the fine brick are all driven by `src/sim-clock.js` and
+`src/sim-frame.js`.
+
+Until this section existed, both backends added `0.016` to `time` and took one
+step per animation frame, so the simulation ran at the display's refresh rate:
+0.96 simulated seconds per real second at 60 Hz, 2.3 at 144 Hz, 0.14 on a device
+drawing 9 frames a second.
+
+### 12.1 `FIELD_DT`
+
+**`FIELD_DT = 0.016` s, and there is one step per `FIELD_DT` of simulated time.**
+It is a constant, not a setting: the coefficients of §6 (decay, diffusion, the
+0.98 of §3.4) are per step, so a different `dt` would be different physics. The
+time a step reads is `n · FIELD_DT` for step `n`, computed from the step count,
+never accumulated.
+
+Simulated time follows real time at `speed` (1 by default). At each animation
+frame, with that frame's own timestamp (the XR frame's in XR):
+
+- `pending += (timestamp − last) · speed`; the frame takes
+  `floor(pending / FIELD_DT)` steps and keeps the remainder. A frame can take no
+  step (a 144 Hz display) or several (a slow device). `alpha`, the remainder over
+  `FIELD_DT`, moves only what the shaders draw with `time` between steps.
+- **At most `MAX_SUBSTEPS = 8` per frame**, enough for real time at 7.8 frames a
+  second, and fewer when a step is slow (`substepLimit()`: 32 ms of field per
+  frame), so that a device whose step takes longer than 16 ms does not also draw
+  eight times slower. Steps over the cap are **dropped, not owed**.
+- **A gap over 1 s is a suspension** (hidden tab, stall): at most one step, the
+  rest is dropped.
+- Everything dropped is added to `droppedTime`. The routine timeline is told
+  about it, up to 1 s per frame, so that it stays with its narration.
+- `paused` stops steps without owing them. `advance(n)` takes exactly `n` steps
+  whatever the time is; `renderFrame()` without a timestamp is `advance(1)`.
+
+### 12.2 Order within a frame
+
+For each step, before the field is touched:
+
+1. `time = n · FIELD_DT`;
+2. listeners, with `FIELD_DT`: `RoutinePlayer` fires the events due and moves its
+   lerps, a held paint brush injects;
+3. altitude: the hypoxia parameters, and their onset over 1800 steps (28.8 s);
+4. a running TMS pulse: its envelope, and a stimulus of a tenth of it;
+5. the parameters are read and the stimuli taken (§12.3), and the step runs.
+
+So an event lands on the same step at every frame rate, and **the same routine
+gives the same field at the same simulated time**. `tests/test_sim_clock.js`
+holds the CPU path to that bit for bit; `npm run verify:sim-clock` does it in the
+app on both backends, within §9.2's bounds on WebGPU.
+
+### 12.3 The stimulus queue
+
+`injectStimulus()` appends to a queue (`src/stimulus-queue.js`); a step takes
+what is due from it. Injecting between two steps never loses an earlier
+injection. (It used to: there was one slot.)
+
+**What acts.** An injection with neither `duration` nor `decayHalfLife` acts on
+one step. `duration` ramps it linearly to zero; `decayHalfLife` halves it every
+that many seconds, wins over `duration`, and ends below `0.001`. Both are
+simulated time, applied after the step. An intensity of 0 adds nothing.
+
+**Order.** One step applies its stimuli in arrival order, each to the value the
+one before left (§6.9). The order matters when paint and erase overlap.
+
+**Merge rule.** A new injection with the same radius, the same paint/erase flag
+and the same kind (one-shot or lasting) as a queued one:
+
+- within 0.05 world units, is the same touch reported again. It replaces the
+  queued one; if that one has not acted yet, the stronger intensity is kept. One
+  step never applies the same touch twice, so the number of pointer events per
+  step does not change the deposit;
+- both with a half-life, and further away but within one sigma, is a held brush
+  that moved. The old position stops acting, after one step if it had none yet.
+
+Any other pair adds up.
+
+**Limits.** A step applies at most 8 stimuli: the `stimulus*` fields and
+`STIMULUS_EXTRA_MAX = 7` more. Beyond that, those that have not acted yet go
+first, oldest first, then the newest of the others. The rest wait and are not
+aged. The queue holds 64; one more pushes out the oldest.
+
+`injectElectrical()` and `injectMercury()` (§6.10) set one level each for the
+next step. `resetActivity()` empties the queue.
+
+### 12.4 Several steps in one submit (WebGPU)
+
+`queue.writeBuffer()` takes effect before the command buffer submitted after it.
+Rewriting one uniform buffer between passes would therefore give every step of
+the frame the *last* step's `time` and stimuli, with no error. Instead:
+
+- `computeUniformBuffer` is a **ring** of `MAX_SUBSTEPS` `TensorParams` slots,
+  written once per frame; each dispatch selects its slot by dynamic offset. The
+  brick's `BrickParams` buffer is a ring in the same way.
+- The coarse field **ping-pongs**. `tensorBuffer` always names the newest field
+  and `tensorScratchBuffer` the next destination; a step swaps the two and every
+  bind group that names them (`swapFieldBuffers()`,
+  `src/brain-renderer/field-pass.js`). Create such a bind group with
+  `createFieldBindGroup()`, and read `this.tensorBuffer` when encoding rather
+  than keeping it.
+- The brick steps after the coarse step it nests in, before the next one
+  replaces it: after every step at the full tier, every other one at the reduced
+  tier. Only the first brick step of a frame carries a placement change (§11.2).
+
+The WASM worker takes a frame's steps as one batch, one `TensorParams` image
+each, and publishes the last field. One batch is in flight; what is requested
+meanwhile waits for the next, and `stepCapacity` keeps that to one batch, so the
+field lags by at most two batches (`docs/wasm-engine.md`).
+
+### 12.5 What stays on real time
+
+On purpose, because it concerns the viewer or the machine and not the
+simulation. None of it is read by the field.
+
+| | Why |
+| --- | --- |
+| Camera smoothing, brick and patch fades | What the eye follows. Eased per second (`frameEase()`), so equally fast at any frame rate; it used to be per frame. |
+| Camera shake | Noise on the view, a new value per drawn frame. |
+| Clipmap focus on the last stimulus (3 s) | How long the viewer looks there. |
+| Budget, resolution and render-scale governors, geometry rebuild throttle | They measure the machine. |
+| Audio, narration, training sessions, recordings' timestamps | They belong to a sound card, a person or a file. |
+
+Inputs that arrive in real time (a held XR controller, audio onsets, BCI
+packets) are sampled once per frame or packet and act from the next step on.
+That makes a live performance follow the performer; it is not reproducible, and
+a recording of it is.

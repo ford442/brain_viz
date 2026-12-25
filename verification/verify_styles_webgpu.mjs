@@ -68,7 +68,7 @@ async function renderStyle({ style, frames }) {
     if ('autoFrame' in r) r.autoFrame = false;
     r.resetActivity();
     r.setPartnerTensorData(new Float32Array(r.voxelCount));
-    r.time = 0;
+    r.simClock.stepCount = 0; // simulated time 0
     r.injectStimulus(0.0, 0.3, 0.6, 1.0);
     // [Async Pipelines] Connectome and SynaptiX-bridge pipelines compile on
     // first use, off the main thread; a pinned render must not race them.

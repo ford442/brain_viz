@@ -258,6 +258,7 @@ class StubGPURenderer {
         this.aiTensorBuffer = { destroy: () => this.log.push('destroy:ai') };
         this.fiberDirectionBuffer = { destroy: () => this.log.push('destroy:fiber') };
     }
+    discardPlannedSteps() { this.log.push('discardSteps'); }
     createTensorStorageBuffers() { this.log.push('createBuffers'); }
     rebuildGeometry() { this.log.push('rebuildGeometry'); }
     createRenderBindGroups() { this.log.push('renderBindGroups'); }
@@ -283,7 +284,7 @@ assert.ok(Math.abs(gpu._lastHumanTensor[voxelCountFor(64) >> 1] - 0.4) < 1e-6,
 
 assert.deepEqual(
     gpu.log,
-    ['destroy:tensor', 'destroy:ai', 'destroy:fiber', 'createBuffers', 'rebuildGeometry',
+    ['discardSteps', 'destroy:tensor', 'destroy:ai', 'destroy:fiber', 'createBuffers', 'rebuildGeometry',
      'renderBindGroups', 'computeBindGroup', 'brickBindGroups'],
     'buffers must be recreated before the bind groups that capture them'
 );

@@ -21,6 +21,7 @@
 // two CPUs: the `fract(sin(...))` hash and the hard `step()` cascade gate.
 
 import { DEFAULT_VOXEL_DIM } from '../voxel-dim.js';
+import { STIMULUS_EXTRA_MAX } from '../shaders/uniform-layout.js';
 
 /**
  * World-space half-extent of the voxel grid. Mirrors CONSTANTS.BRAIN_RANGE.
@@ -75,6 +76,17 @@ function smoothstep(edge0, edge1, x) {
 function gaussianPulse(dist, width) {
     const k = 4.0 / (width * width);
     return Math.exp(-k * dist * dist);
+}
+
+/**
+ * §6.9 One stimulus acting on one voxel, (dx, dy, dz) away from its centre.
+ * §8.4: the whole Gaussian, with no cutoff where the brush fades out.
+ */
+function applyStimulus(val, dx, dy, dz, active, radius, erase, mitochondrialFunction) {
+    const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    const sigma = radius > 0.0001 ? radius : 0.5;
+    const signal = gaussianPulse(d, sigma) * mitochondrialFunction;
+    return erase > 0.5 ? val * clamp01(1.0 - active * signal) : val + active * signal;
 }
 
 /**
@@ -199,6 +211,8 @@ export const DEFAULT_REGION = Object.freeze({
     flowBias: 0.0,
 });
 
+/** §6.9 with one stimulus or none. */
+const NO_EXTRA_STIMULI = new Float32Array(0);
 /** The table of a field with no atlas. */
 const NO_ATLAS_REGIONS = Object.freeze([DEFAULT_REGION]);
 
@@ -384,6 +398,7 @@ export const DEFAULT_FIELD_PARAMS = Object.freeze({
     stimulusActive: 0.0,
     stimulusRadius: 0.0,
     stimulusErase: 0.0,
+    stimulusExtraCount: 0,
     hypoxiaStress: 0.0,
     metabolicRate: 1.0,
     mitochondrialFunction: 1.0,
@@ -413,9 +428,10 @@ export const DEFAULT_FIELD_PARAMS = Object.freeze({
  * neuromodulator-profile `retentionBias: {frontal, occipital, temporal, parietal}`).
  *
  * @param {Object<string, any>} [partial]
- * @returns {Object<string, number>}
+ * @returns {Object<string, any>}
  */
 export function resolveFieldParams(partial = {}) {
+    /** @type {Object<string, any>} */
     const p = { ...DEFAULT_FIELD_PARAMS };
     for (const key of Object.keys(DEFAULT_FIELD_PARAMS)) {
         const v = partial[key];
@@ -425,6 +441,10 @@ export function resolveFieldParams(partial = {}) {
         p.stimulusPosX = partial.stimulusPos[0];
         p.stimulusPosY = partial.stimulusPos[1];
         p.stimulusPosZ = partial.stimulusPos[2];
+    }
+    // §6.9 (pos.xyz, active), (radius, erase, 0, 0) per extra stimulus.
+    if (Array.isArray(partial.stimulusExtra) || ArrayBuffer.isView(partial.stimulusExtra)) {
+        p.stimulusExtra = Float32Array.from(/** @type {any} */ (partial.stimulusExtra));
     }
     const rb = partial.retentionBias;
     if (rb && typeof rb === 'object' && !ArrayBuffer.isView(rb)) {
@@ -488,7 +508,7 @@ export function makeReferenceFiberAffinities(dim) {
  * @param {Float32Array} field   current activity, dim³
  * @param {Float32Array} next    destination, dim³ (may not alias `field`)
  * @param {Object} opts
- * @param {Object<string, number>} opts.params  resolved TensorParams values
+ * @param {Object<string, any>} opts.params  resolved TensorParams values (numbers; `stimulusExtra` is a Float32Array)
  * @param {Float32Array|null} [opts.fiberAffinity]  dim³*12 tract affinities,
  *        already unit-normalised by normalizeFiberAffinities()
  * @param {Float32Array|null} [opts.aiField]        dim³ SynaptiX AI tensor
@@ -533,6 +553,9 @@ export function stepTensorField(field, next, { params, fiberAffinity = null, aiF
     // §6.11 Ambient drive: the low-amplitude "heartbeat" that keeps the field
     // alive between stimuli. `amplitude`/`frequency` feed only this term.
     const ambientWave = Math.sin(p.time * p.frequency) * 0.5 + 0.5;
+    // §6.9 Stimuli beyond the first (§12.3).
+    const extra = p.stimulusExtra ?? NO_EXTRA_STIMULI;
+    const extraStimuli = Math.min(p.stimulusExtraCount | 0, STIMULUS_EXTRA_MAX, extra.length >> 3);
 
     for (let index = 0; index < total; index++) {
         const z = (index / dim2) | 0;
@@ -712,21 +735,15 @@ export function stepTensorField(field, next, { params, fiberAffinity = null, aiF
 
         // §6.9 Stimulus injection (paint radius + eraser).
         if (p.stimulusActive > 0.0) {
-            const dx = wx - p.stimulusPosX;
-            const dy = wy - p.stimulusPosY;
-            const dz = wz - p.stimulusPosZ;
-            const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-            const sigma = p.stimulusRadius > 0.0001 ? p.stimulusRadius : 0.5;
-            const signal = gaussianPulse(d, sigma) * p.mitochondrialFunction;
-            // §8.4: WGSL early-outs at `signal > 0.01`. That is an optimisation,
-            // and a discontinuity exactly where the brush fades out; the CPU
-            // model applies the whole Gaussian so the two implementations do not
-            // disagree by a full 0.01·intensity on a ring of voxels.
-            if (p.stimulusErase > 0.5) {
-                val *= clamp01(1.0 - p.stimulusActive * signal);
-            } else {
-                val += p.stimulusActive * signal;
-            }
+            val = applyStimulus(val, wx - p.stimulusPosX, wy - p.stimulusPosY, wz - p.stimulusPosZ,
+                p.stimulusActive, p.stimulusRadius, p.stimulusErase, p.mitochondrialFunction);
+        }
+        for (let e = 0; e < extraStimuli; e++) {
+            const at = e * 8;
+            const active = extra[at + 3];
+            if (active <= 0.0) continue;
+            val = applyStimulus(val, wx - extra[at], wy - extra[at + 1], wz - extra[at + 2],
+                active, extra[at + 4], extra[at + 5], p.mitochondrialFunction);
         }
 
         // §6.10 Environmental hazards.

@@ -15,6 +15,11 @@ import { applyClipmapMethods } from './brain-renderer/clipmap.js';
 import { applyRegionAtlasMethods } from './brain-renderer/region-atlas.js';
 import { defaultRegionAtlas } from './anatomy/atlas-state.js';
 import { applyCameraFramingMethods } from './camera-framing.js';
+import { SimClock } from './sim-clock.js';
+import { applySimulationMethods } from './sim-frame.js';
+import { StimulusQueue } from './stimulus-queue.js';
+import { RenderScale, applyRenderScaleMethods } from './render-scale.js';
+import { applyFieldPassMethods } from './brain-renderer/field-pass.js';
 import { DEFAULT_VOXEL_DIM, voxelCountFor } from './voxel-dim.js';
 import { createDefaultRendererParams } from './renderer-params.js';
 import { pendingCapabilities } from './renderer-capabilities.js';
@@ -53,8 +58,8 @@ export class BrainRenderer {
         this.onRenderFailed = null;
         /** @type {import('./frame-guard.js').FrameGuard|undefined} */
         this._frameGuard = undefined;
-        /** Frames submitted to `device` that it has not finished (render-loop.js). @type {{ device: GPUDevice|null, frames: number }} */
-        this._inFlight = { device: null, frames: 0 };
+        /** Frames submitted to `device` that it has not finished (render-loop.js). @type {{ device: GPUDevice|null, frames: number, doneAt: number }} */
+        this._inFlight = { device: null, frames: 0, doneAt: 0 };
         /** @type {number|null} Pending requestAnimationFrame of the render loop. */
         this.frameHandle = null;
         this.lastGPUError = null;
@@ -130,30 +135,27 @@ export class BrainRenderer {
         this.regionAtlas = defaultRegionAtlas(this.voxelDim);
         this.synaptixCouplingState = null;
 
-        // Stimulus State (V2.2 Initialized)
-        // Stores position and intensity for compute shader injection
-        this.stimulus = {
-            pos: [0, 0, 0],
-            active: 0.0,
-            electricalActive: 0.0,
-            mercuryActive: 0.0,
-            decayRate: 0.0,
-            lastTime: 0,
-            // [Paint Energy]
-            radius: 0.0,
-            erase: false,
-            decayHalfLife: 0.0,
-            lastDecayTime: 0,
-            // [Clipmap] performance.now() of the last injectStimulus(); -Infinity = never.
-            injectedAt: Number.NEGATIVE_INFINITY
-        };
-
-        // Altitude/Hypoxia Internal State
-        // Tracks activation time for cumulative hypoxia effects
-        this._altitudeInternal = {
-            activationTime: 0,
-            lastAltitude: 0.0
-        };
+        // [Sim Clock] Simulated time and what each field step consumes, shared by
+        // both backends (docs/tensor-physics.md §12, src/sim-frame.js).
+        this.simClock = new SimClock();
+        /** Called with the simulated seconds passed, before each field step (RoutinePlayer). @type {Set<(seconds: number) => void>} */
+        this.simListeners = new Set();
+        this.stimulusQueue = new StimulusQueue();
+        /** The latest injection. The field reads stimulusQueue. */
+        this.stimulus = { pos: [0, 0, 0], injectedAt: Number.NEGATIVE_INFINITY };
+        /** Pulse started by triggerTMS(). @type {import('./sim-frame.js').TmsPulse|null} */
+        this.tms = null;
+        this._altitudeInternal = { activationSteps: 0 };
+        /** Real seconds since the last frame; undefined on a manual one. @type {number|undefined} */
+        this.frameSeconds = undefined;
+        // [Render Scale] Pixels per CSS pixel (src/render-scale.js).
+        this.renderScale = new RenderScale();
+        /** This frame's field steps (field-pass.js). @type {ArrayBuffer[]} */
+        this._plannedSteps = [];
+        /** @type {Record<string, GPUBindGroup>} */
+        this._fieldAlternates = {};
+        /** Upper bound on a step's GPU time where there are no timestamps. @type {number|null} */
+        this._gpuStepMsBound = null;
 
         this.renderTarget = null;
         this.sampler = null;
@@ -182,3 +184,6 @@ applyResolutionMethods(BrainRenderer);
 applyClipmapMethods(BrainRenderer);
 applyRegionAtlasMethods(BrainRenderer);
 applyCameraFramingMethods(BrainRenderer);
+applyFieldPassMethods(BrainRenderer);
+applySimulationMethods(BrainRenderer);
+applyRenderScaleMethods(BrainRenderer);

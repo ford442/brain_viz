@@ -51,7 +51,8 @@ await test('The WebGPU loop waits for a GPU that is behind, but a direct render(
         isRunning = true;
         frameHandle = null;
         device = { queue: { onSubmittedWorkDone: () => new Promise((r) => { finish.push(r); }) } };
-        _inFlight = { device: null, frames: 0 };
+        _inFlight = { device: null, frames: 0, doneAt: 0 };
+        _plannedSteps = [];
         drawn = 0;
     }
     applyRenderLoopMethods(Fake);

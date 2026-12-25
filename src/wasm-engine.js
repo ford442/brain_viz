@@ -173,10 +173,9 @@ async function importModuleFactory(urls) {
 }
 
 /**
- * The stimulus block the renderer keeps (`renderer.stimulus`). It travels
- * separately from the slider params because it is renderer state.
- * @typedef {{pos?: number[], active?: number, radius?: number, erase?: boolean,
- *            electricalActive?: number, mercuryActive?: number}} TensorStimulus
+ * What one step applies (StimulusQueue.takeStep(), src/stimulus-queue.js). It
+ * travels separately from the slider params because it is renderer state.
+ * @typedef {Partial<import('./stimulus-queue.js').StepStimuli>} TensorStimulus
  */
 
 /**
@@ -217,6 +216,12 @@ export function writeTensorParams(view, voxelDim, time, params, stimulus = null)
     f('stimulusActive', stimulus?.active ?? 0.0);
     f('stimulusRadius', stimulus?.radius ?? 0.0);
     f('stimulusErase', stimulus?.erase ? 1.0 : 0.0);
+    // [Stimulus Queue] §6.9 the step's other stimuli, already packed.
+    const extra = stimulus?.extra;
+    if (extra?.length) {
+        view.setUint32(cOff('stimulusExtraCount'), extra.length / 8, true);
+        extra.forEach((value, i) => view.setFloat32(cOff('stimulusExtra') + i * 4, value, true));
+    }
 
     f('hypoxiaStress', params.hypoxiaStress ?? 0.0);
     f('metabolicRate', params.metabolicRate ?? 1.0);
@@ -228,8 +233,8 @@ export function writeTensorParams(view, voxelDim, time, params, stimulus = null)
     f('stress', params.stress ?? 0.0);
     f('heavyMetal', params.heavyMetal ?? 0.0);
 
-    // SynaptiX coupling is visual-only on the WebGPU path too — see the
-    // matching note in brain-renderer/uniforms.js.
+    // [SynaptiX] The coupling is visual-only: partner data never feeds back into
+    // the field, on any path.
     f('aiInfluence', 0.0);
     f('resonanceThreshold', params.resonanceThreshold ?? 0.2);
     f('synaptiXActive', 0.0);

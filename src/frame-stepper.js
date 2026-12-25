@@ -4,8 +4,10 @@
 // advance an exact number of frames instead of waiting and hoping software
 // rendering drew enough of them. See docs/smoke-prod.md.
 
-/** Seconds per stepped frame: what both backends add to `renderer.time` for one field step. */
-export const FRAME_SECONDS = 0.016;
+import { FIELD_DT } from './sim-clock.js';
+
+/** Seconds per stepped frame: one field step. */
+export const FRAME_SECONDS = FIELD_DT;
 
 /**
  * @param {import('./renderer-contract.js').AppRenderer} renderer

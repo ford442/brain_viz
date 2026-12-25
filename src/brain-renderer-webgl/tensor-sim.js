@@ -97,8 +97,9 @@ export function applyTensorSimMethods(Klass) {
          * `TensorParams` shape. Names match COMPUTE_UNIFORM_LAYOUT, so a new
          * field the WebGPU path uploads reaches this path by being read here —
          * not by someone re-deriving an effect in a private loop.
+         * `stimuli` is what this step applies (StimulusQueue#takeStep).
          */
-        collectFieldParams() {
+        collectFieldParams(stimuli) {
             const p = this.params;
             return resolveFieldParams({
                 voxelDim: this.voxelDim,
@@ -128,25 +129,28 @@ export function applyTensorSimMethods(Klass) {
                 // renderer's uniform upload (see brain-renderer/uniforms.js).
                 synaptiXActive: 0.0,
                 aiInfluence: 0.0,
-                electricalActive: this.stimulus.electricalActive,
-                mercuryActive: this.stimulus.mercuryActive,
-                stimulusPosX: this.stimulus.pos[0],
-                stimulusPosY: this.stimulus.pos[1],
-                stimulusPosZ: this.stimulus.pos[2],
-                stimulusActive: this.stimulus.active,
-                stimulusRadius: this.stimulus.radius,
-                stimulusErase: this.stimulus.erase ? 1.0 : 0.0,
+                electricalActive: stimuli.electricalActive,
+                mercuryActive: stimuli.mercuryActive,
+                stimulusPosX: stimuli.pos[0],
+                stimulusPosY: stimuli.pos[1],
+                stimulusPosZ: stimuli.pos[2],
+                stimulusActive: stimuli.active,
+                stimulusRadius: stimuli.radius,
+                stimulusErase: stimuli.erase ? 1.0 : 0.0,
+                stimulusExtraCount: stimuli.extra.length / 8,
+                stimulusExtra: stimuli.extra,
             });
         },
 
-        updateTensorSimulation() {
-            // [Clipmap] Reported by getFrameTimings(): the CPU cost this backend pays per frame.
+        // One field step.
+        updateTensorSimulation(stimuli) {
+            // [Clipmap] Reported by getFrameTimings(): the CPU cost this backend pays per step.
             const stepStartedAt = performance.now();
             const affinity = this._normalizedFiberAffinity
                 ?? (this.fiberAffinityData ? this.prepareFiberAffinities() : null);
 
             stepTensorField(this._lastHumanTensor, this._nextHumanTensor, {
-                params: this.collectFieldParams(),
+                params: this.collectFieldParams(stimuli),
                 fiberAffinity: affinity,
                 frame: this._tensorFrame | 0,
                 // [Anatomy] §3.1 the renderer's region atlas, at voxelDim.
@@ -155,26 +159,6 @@ export function applyTensorSimMethods(Klass) {
             this._lastHumanTensor.set(this._nextHumanTensor);
             this._tensorFrame = (this._tensorFrame | 0) + 1;
             this._lastFieldStepMs = performance.now() - stepStartedAt;
-
-            // [Paint Energy] Exponential half-life decay (set by injectStimulus()
-            // when a caller passes decayHalfLife, e.g. the paint brush) takes
-            // priority over the legacy immediate single-shot reset below.
-            // lastDecayTime is re-stamped on every injectStimulus() call, so
-            // active intensity only actually decays once injections stop.
-            if (this.stimulus.active > 0.0 && this.stimulus.decayHalfLife > 0) {
-                const now = performance.now();
-                const dt = (now - this.stimulus.lastDecayTime) / 1000.0;
-                this.stimulus.active *= Math.pow(0.5, dt / this.stimulus.decayHalfLife);
-                this.stimulus.lastDecayTime = now;
-                if (this.stimulus.active < 0.001) {
-                    this.stimulus.active = 0.0;
-                    this.stimulus.decayHalfLife = 0.0;
-                }
-            } else {
-                this.stimulus.active = 0.0;
-            }
-            this.stimulus.electricalActive = 0.0;
-            this.stimulus.mercuryActive = 0.0;
         },
     }));
 }

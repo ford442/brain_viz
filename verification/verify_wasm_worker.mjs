@@ -5,7 +5,7 @@
 // loads `?renderer=webgpu` on SwiftShader and, at each field resolution,
 // measures two windows — WebGPU compute (the baseline), then hybrid WASM:
 //
-//   engine ms   synchronous main-thread time inside wasmEngine.update() and
+//   engine ms   synchronous main-thread time inside wasmEngine.requestSteps() and
 //               getTensorData(), wrapped in the page. This is the direct
 //               attribution: it is the time the step costs the render loop.
 //   long tasks  PerformanceObserver 'longtask' entries > 50 ms (any cause;
@@ -94,7 +94,7 @@ try {
         const calls = { count: 0, maxMs: 0, totalMs: 0, overLongTask: 0 };
         const restore = [];
         if (wasm) {
-            for (const name of ['update', 'getTensorData']) {
+            for (const name of ['requestSteps', 'getTensorData']) {
                 const original = engine[name];
                 restore.push(() => { engine[name] = original; });
                 engine[name] = function (...args) {

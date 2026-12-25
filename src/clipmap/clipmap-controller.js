@@ -16,6 +16,7 @@
 // zero, the brick stops being stepped at all.
 
 import { Mat4 } from '../math-utils.js';
+import { frameEase } from '../sim-clock.js';
 import {
     BRICK_CHUNK_DIM,
     BRICK_DIM,
@@ -77,6 +78,9 @@ export const DEFAULT_CLIPMAP_OPTIONS = Object.freeze({
 
 /** How long after an injection 'auto' focus keeps following the stimulus, ms. */
 const STIMULUS_FOCUS_MS = 3000;
+
+/** Fraction of a fade covered per 60 Hz frame. */
+const FADE_RATE = 0.12;
 
 /** How far inside the cortical surface the camera focus sits, world units. */
 const CAMERA_FOCUS_INSET = 0.18;
@@ -180,7 +184,7 @@ export class ClipmapController {
         this.valid = false;
         this.weight = 0;
         this.focusPoint = [0, 0, 0];
-        this.frameCounter = 0;
+        this.stepCounter = 0;
         this.lastFrame = this._idleFrame(BRICK_TIERS.OFF);
 
         /** Chunk keys whose real affinity is in the atlas for the current placement. */
@@ -279,6 +283,8 @@ export class ClipmapController {
         return {
             active: false,
             dispatch: false,
+            /** @type {number[]} */
+            dispatchSteps: [],
             mode: 0,
             tier,
             lodLoad: this.budget ? this.budget.lodLoad : 0,
@@ -454,10 +460,14 @@ export class ClipmapController {
      *   voxelDim: number,
      *   stimulus?: { pos?: number[], injectedAt?: number } | null,
      *   now?: number,
-     * }} inputs
+     *   steps?: number,
+     *   frameSeconds?: number,
+     * }} inputs `steps`: coarse field steps this frame takes; `frameSeconds`:
+     *   real time since the last frame (undefined: one 60 Hz frame), for the fades.
      */
     update(inputs) {
         const now = inputs.now ?? this.now();
+        const fade = frameEase(FADE_RATE, inputs.frameSeconds);
         const tier = this.budget.chooseTier(inputs.cognitiveLoad, now, { auto: this.options.autoQuality });
         const style = Number(inputs.style) || 0;
         // Consumers of the brick: the organic/cyber shell (and its patch) and
@@ -468,7 +478,7 @@ export class ClipmapController {
         const zoomWeight = 1 - smoothstep(CLIPMAP_ZOOM.brickFull, CLIPMAP_ZOOM.brickStart, inputs.zoom);
         const canRun = this.supported && this.options.enabled && this.geometry && brickStyle && tier > BRICK_TIERS.OFF;
         const target = canRun ? zoomWeight : 0;
-        this.weight = approach(this.weight, target, 0.12);
+        this.weight = approach(this.weight, target, fade);
 
         if ((this.weight <= 0 && target <= 0) || (target <= 0 && !(this.valid && this.stepOrigin))) {
             // Idle: stop stepping, and forget the state — by the time the brick
@@ -485,7 +495,7 @@ export class ClipmapController {
             // computed. The last step's brick stays on screen, frozen, while
             // its weight eases to zero — the frames where the budget was blown
             // are exactly the ones that must not keep paying for the brick.
-            this.patchBlend = approach(this.patchBlend, 0, 0.12);
+            this.patchBlend = approach(this.patchBlend, 0, fade);
             this.lastFrame = {
                 ...this._idleFrame(tier),
                 active: true,
@@ -505,8 +515,22 @@ export class ClipmapController {
         if (moved || this.affinityDirty) this._place(origin);
 
         const placementChanged = !this.stepOrigin || origin.some((g, i) => g !== this.stepOrigin?.[i]);
-        const dispatch = tier === BRICK_TIERS.FULL || !this.valid || placementChanged || (this.frameCounter % 2 === 0);
-        this.frameCounter++;
+        // Which of this frame's coarse steps the brick follows: all of them, or
+        // every other one at the reduced tier; one that has to be (re)seeded
+        // starts at once. Playback has no steps: the brick refines each frame.
+        const turns = inputs.playback ? 1 : inputs.steps ?? 1;
+        const dispatchSteps = [];
+        for (let i = 0; i < turns; i++) {
+            const stale = dispatchSteps.length === 0 && (!this.valid || placementChanged);
+            if (tier === BRICK_TIERS.FULL || stale || this.stepCounter % 2 === 0) dispatchSteps.push(i);
+            this.stepCounter++;
+        }
+        const dispatch = dispatchSteps.length > 0;
+        if (!dispatch && !this.valid) {
+            // Nothing in the brick yet, and no step this frame to seed it.
+            this.lastFrame = this._idleFrame(tier);
+            return this.lastFrame;
+        }
         const prevOrigin = this.stepOrigin ? [...this.stepOrigin] : [...origin];
         const prevValid = this.valid && this.stepOrigin ? 1 : 0;
         if (dispatch) {
@@ -535,12 +559,13 @@ export class ClipmapController {
 
         const patchZoom = 1 - smoothstep(CLIPMAP_ZOOM.patchFull, CLIPMAP_ZOOM.patchStart, inputs.zoom);
         const patchTarget = patchZone && this.patch ? patchZoom * Math.min(1, this.weight / 0.6) : 0;
-        this.patchBlend = approach(this.patchBlend, patchTarget, 0.12);
+        this.patchBlend = approach(this.patchBlend, patchTarget, fade);
         const patch = this._patchFrame(tier < BRICK_TIERS.FULL);
 
         this.lastFrame = {
             active: true,
             dispatch,
+            dispatchSteps,
             // Tensor playback drives the coarse buffer from a recording; the
             // brick then only refines it (interpolates) rather than adding
             // dynamics the recording does not contain.

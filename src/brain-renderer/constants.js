@@ -4,6 +4,7 @@ import {
     RENDER_UNIFORM_FLOAT_COUNT as LAYOUT_RENDER_UNIFORM_FLOAT_COUNT,
     COMPUTE_UNIFORM_BYTE_SIZE,
 } from '../shaders/uniform-layout.js';
+import { MAX_SUBSTEPS } from '../sim-clock.js';
 
 export const UNIFORM_BUFFER_ALIGNMENT = 256;
 
@@ -17,7 +18,12 @@ export const RENDER_UNIFORM_BUFFER_SIZE = Math.ceil(
     RENDER_UNIFORM_BYTE_SIZE / UNIFORM_BUFFER_ALIGNMENT
 ) * UNIFORM_BUFFER_ALIGNMENT;
 
-// Compute `TensorParams` is bound as a whole struct, so its exact generated
-// size is the buffer size (no 256-byte rounding needed for a uniform buffer
-// that is bound at offset 0 with its full range).
-export const COMPUTE_UNIFORM_BUFFER_SIZE = COMPUTE_UNIFORM_BYTE_SIZE;
+// [Sim Clock] One `TensorParams` slot per substep a frame may take, addressed by
+// dynamic offset. queue.writeBuffer() lands before the command buffer runs, so
+// one slot rewritten per substep would give every substep the last one's params
+// (docs/tensor-physics.md §12.4). A slot is the struct rounded up to the
+// dynamic-offset alignment.
+export const COMPUTE_UNIFORM_SLOT_BYTES = Math.ceil(
+    COMPUTE_UNIFORM_BYTE_SIZE / UNIFORM_BUFFER_ALIGNMENT
+) * UNIFORM_BUFFER_ALIGNMENT;
+export const COMPUTE_UNIFORM_BUFFER_SIZE = COMPUTE_UNIFORM_SLOT_BYTES * MAX_SUBSTEPS;

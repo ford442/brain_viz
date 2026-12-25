@@ -56,6 +56,9 @@ npm run verify:gpu-context
 # Region atlas in the app (WebGPU SwiftShader + WebGL2): upload, setVoxelDim(48|64) resampling, bind-group rebuild, clipmap brick
 npm run verify:region-atlas
 
+# Simulation clock (WebGPU SwiftShader + WebGL2): same field at any frame rate, two stimuli in one frame, hidden tab, canvas at DPR 2
+npm run verify:sim-clock
+
 # Standalone: both renderer backends implement src/renderer-contract.js
 npm run check:facade
 ```

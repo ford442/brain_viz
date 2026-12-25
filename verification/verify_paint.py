@@ -92,6 +92,10 @@ def verify() -> None:
             if not box:
                 raise AssertionError("Canvas has no bounding box")
 
+            # Start-up activity is still dying away here, at a rate that depends
+            # on how long loading took. Measure from a settled field instead.
+            page.evaluate("() => window.routineEngine.renderer.resetActivity()")
+            page.wait_for_timeout(1000)
             baseline_sum = tensor_sum(page)
 
             # Drag stroke across two distinct points on the canvas.

@@ -45,6 +45,17 @@ struct StepFrame {
     int32_t frame;
 };
 
+// §6.9 One stimulus acting on one voxel, (dx, dy, dz) away from its centre.
+// §8.4: the whole Gaussian, with no cutoff where the brush fades out.
+inline float apply_stimulus(float val, float dx, float dy, float dz, float active,
+                            float radius, float erase, float mitochondrialFunction)
+{
+    const float d = std::sqrt(dx * dx + dy * dy + dz * dz);
+    const float sigma = radius > 0.0001f ? radius : 0.5f;
+    const float signal = gaussian_pulse(d, sigma) * mitochondrialFunction;
+    return erase > 0.5f ? val * clamp01(1.0f - active * signal) : val + active * signal;
+}
+
 // §6 for the planes z in [z0, z1), using one thread's scratch.
 void step_slab(const BrainTensorEngine& eng, const StepFrame& f,
                uint32_t z0, uint32_t z1, const SlabScratch& s)
@@ -68,6 +79,8 @@ void step_slab(const BrainTensorEngine& eng, const StepFrame& f,
     const bool hasFibers = f.hasFibers;
     const bool synaptiX = f.synaptiX;
     const int32_t frame = f.frame;
+    // §6.9 Stimuli beyond the first (§12.3).
+    const uint32_t extraStimuli = std::min(p.stimulusExtraCount, BTE_STIMULUS_EXTRA_MAX);
     const AxisTables& axis = eng.axis;
     const StencilRow& row = s.row;
     const FiberRow& fiber = s.fiber;
@@ -213,20 +226,15 @@ void step_slab(const BrainTensorEngine& eng, const StepFrame& f,
 
         // §6.9 Stimulus injection (paint radius + eraser).
         if (p.stimulusActive > 0.0f) {
-            const float dx = wx - p.stimulusPos[0];
-            const float dy = wy - p.stimulusPos[1];
-            const float dz = wz - p.stimulusPos[2];
-            const float d = std::sqrt(dx * dx + dy * dy + dz * dz);
-            const float sigma = p.stimulusRadius > 0.0001f ? p.stimulusRadius : 0.5f;
-            const float signal = gaussian_pulse(d, sigma) * p.mitochondrialFunction;
-            // §8.4: WGSL early-outs at `signal > 0.01`; the CPU model applies the
-            // whole Gaussian so the brush's outer ring cannot disagree by a full
-            // 0.01 * intensity between implementations.
-            if (p.stimulusErase > 0.5f) {
-                val *= clamp01(1.0f - p.stimulusActive * signal);
-            } else {
-                val += p.stimulusActive * signal;
-            }
+            val = apply_stimulus(val, wx - p.stimulusPos[0], wy - p.stimulusPos[1], wz - p.stimulusPos[2],
+                                 p.stimulusActive, p.stimulusRadius, p.stimulusErase, p.mitochondrialFunction);
+        }
+        for (uint32_t e = 0u; e < extraStimuli; ++e) {
+            const float* site = p.stimulusExtra[e * 2u];
+            const float* brush = p.stimulusExtra[e * 2u + 1u];
+            if (site[3] <= 0.0f) continue;
+            val = apply_stimulus(val, wx - site[0], wy - site[1], wz - site[2],
+                                 site[3], brush[0], brush[1], p.mitochondrialFunction);
         }
 
         // §6.10 Environmental hazards. §8.1: the electrical spike is seeded from

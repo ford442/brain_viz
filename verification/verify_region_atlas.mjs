@@ -66,10 +66,13 @@ async function snapshot() {
     window.__atlasGroupIds ??= new WeakMap();
     let nextId = window.__atlasNextId ?? 1;
     for (const key of ['bindGroup', 'avatarABindGroup', 'partnerBindGroup', 'computeBindGroup', 'brickBindGroup']) {
-        const g = r[key];
-        if (!g) { out.groups[key] = null; continue; }
-        if (!window.__atlasGroupIds.has(g)) window.__atlasGroupIds.set(g, nextId++);
-        out.groups[key] = window.__atlasGroupIds.get(g);
+        // Two of each, swapped after every field step (field-pass.js).
+        const pair = [r[key], r._fieldAlternates[key]].filter(Boolean);
+        if (!pair.length) { out.groups[key] = null; continue; }
+        out.groups[key] = pair.map((g) => {
+            if (!window.__atlasGroupIds.has(g)) window.__atlasGroupIds.set(g, nextId++);
+            return window.__atlasGroupIds.get(g);
+        }).sort((a, b) => a - b);
     }
     window.__atlasNextId = nextId;
 
@@ -171,8 +174,9 @@ async function runBackend(browser, backend) {
         check(s.voxelDim === dim && s.dim === dim && s.proceduralMatch, `${tag}: setVoxelDim(${dim}) regenerates the procedural atlas at ${dim}³`, `counts ${s.counts.join('/')}`);
         if (gpu) {
             check(s.texture.join() === `${dim},${dim},${dim}` && s.gpuMismatches === 0, `${tag}: ${dim}³ label texture recreated and uploaded`, `${s.texture.join('×')}, ${s.gpuMismatches} mismatches`);
-            const rebuilt = Object.keys(previousGroups).filter((k) => previousGroups[k] !== null && s.groups[k] !== previousGroups[k]);
-            const kept = Object.keys(previousGroups).filter((k) => previousGroups[k] !== null && s.groups[k] === previousGroups[k]);
+            const shares = (k) => previousGroups[k].some((id) => s.groups[k]?.includes(id));
+            const rebuilt = Object.keys(previousGroups).filter((k) => previousGroups[k] !== null && !shares(k));
+            const kept = Object.keys(previousGroups).filter((k) => previousGroups[k] !== null && shares(k));
             check(kept.length === 0, `${tag}: ${dim}³ every bind group holding the atlas was rebuilt`, `rebuilt ${rebuilt.join(', ')}${kept.length ? `; KEPT ${kept.join(', ')}` : ''}`);
             previousGroups = s.groups;
             check(!s.gpuError, `${tag}: ${dim}³ no GPU validation error`, s.gpuError);
@@ -186,7 +190,7 @@ async function runBackend(browser, backend) {
         `${tag}: a 32³ label volume set at 64³ is mode-filtered to 64³`, `counts ${s.counts.join('/')}`);
     if (gpu) {
         check(s.gpuMismatches === 0, `${tag}: the new atlas is what the GPU reads`, `${s.gpuMismatches} mismatches`);
-        check(Object.keys(previousGroups).every((k) => s.groups[k] === previousGroups[k]),
+        check(Object.keys(previousGroups).every((k) => String(s.groups[k]) === String(previousGroups[k])),
             `${tag}: same-dim setRegionAtlas rewrites contents, keeps the bind groups`);
     }
     const t0 = s.time;

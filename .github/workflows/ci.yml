@@ -293,6 +293,11 @@ jobs:
       - name: Region atlas in the app (WebGPU + WebGL2)
         continue-on-error: true
         run: npm run verify:region-atlas
+      # Simulated time (docs/tensor-physics.md §12): the same field at any frame
+      # rate, two stimuli in one frame, a hidden tab, the canvas at DPR 2.
+      - name: Simulation clock in the app (WebGPU + WebGL2)
+        continue-on-error: true
+        run: npm run verify:sim-clock
       - uses: actions/upload-artifact@v5
         if: always()
         with:

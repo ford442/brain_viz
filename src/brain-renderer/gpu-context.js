@@ -7,9 +7,10 @@
 // initialize().  The renderer keeps ownership of the returned device — this
 // module only creates, configures, and tears it down.
 
-import { RENDER_UNIFORM_BUFFER_SIZE, COMPUTE_UNIFORM_BUFFER_SIZE } from './constants.js';
+import { RENDER_UNIFORM_BUFFER_SIZE, COMPUTE_UNIFORM_SLOT_BYTES } from './constants.js';
 import { REGION_TABLE_BYTE_SIZE } from '../anatomy/region-table.js';
 import { DEFAULT_VOXEL_DIM, MAX_VOXEL_DIM } from '../voxel-dim.js';
+import { MAX_SUBSTEPS } from '../sim-clock.js';
 import { MAX_BRICK_DIM } from '../clipmap/brick-layout.js';
 import {
     FIELD_WORKGROUP_SIZE,
@@ -77,7 +78,7 @@ export function wantedLimits() {
     const clipmap = clipmapLimitRequirements(MAX_BRICK_DIM);
     // Largest uniform binding across the render / compute contracts and the
     // §3.1 region table.
-    const maxUniformBytes = Math.max(RENDER_UNIFORM_BUFFER_SIZE, COMPUTE_UNIFORM_BUFFER_SIZE, REGION_TABLE_BYTE_SIZE, 256);
+    const maxUniformBytes = Math.max(RENDER_UNIFORM_BUFFER_SIZE, COMPUTE_UNIFORM_SLOT_BYTES, REGION_TABLE_BYTE_SIZE, 256);
     return {
         // Volumetric tensor + fiber affinity storage buffers.
         maxStorageBufferBindingSize: field.maxStorageBufferBindingSize,
@@ -374,19 +375,30 @@ export function destroyGPUResources(renderer) {
     ]) {
         if (key in renderer) renderer[key] = null;
     }
+    renderer._fieldAlternates = {};
 }
 
 /**
- * [Clipmap] Passes the GPU timer can time, in encoder order. Two timestamp
- * slots each (beginning / end of pass).
- *   field — the coarse tensor compute pass
- *   brick — the fine-brick compute pass
+ * [Clipmap] Passes the GPU timer can time. Two timestamp slots each (beginning
+ * / end of pass).
+ *   field — the coarse tensor compute passes
+ *   brick — the fine-brick compute passes
  *   scene — the main render pass
  *   post  — the post-processing pass to the swap chain
  */
-const GPU_TIMER_SPANS = Object.freeze(['field', 'brick', 'scene', 'post']);
 const GPU_COMPUTE_SPANS = Object.freeze(['field', 'brick']);
+// [Sim Clock] A frame encodes one compute pass per substep at most, each with
+// its own slots ('field', 'field#1', …), summed per span in the readback.
+const GPU_TIMER_SPANS = Object.freeze([
+    ...GPU_COMPUTE_SPANS.flatMap((span) => Array.from({ length: MAX_SUBSTEPS }, (_, i) => spanSlot(span, i))),
+    'scene', 'post',
+]);
 const GPU_RENDER_SPANS = Object.freeze(['scene', 'post']);
+
+/** @param {string} span @param {number} index Which of the span's passes this frame. */
+function spanSlot(span, index) {
+    return index ? `${span}#${index}` : span;
+}
 
 /**
  * Per-span durations in ms from a resolved timestamp block. A span the frame
@@ -449,12 +461,15 @@ export class GPUTimer {
         this.lastTotalMs = null;
         /** @type {Record<string, number>|null} */
         this.lastSpanMs = null;
+        /** Compute time per field step, from the last frame that took any. @type {number|null} */
+        this.lastStepMs = null;
         this.samples = 0;
         this._reading = false;
         /** @type {Set<string>} */
         this._written = new Set();
         /** @type {Set<string>|null} */
         this._pendingSpans = null;
+        this._pendingSteps = 0;
         if (!this.enabled) return;
         this.device = device;
         const count = spans.length * 2;
@@ -479,17 +494,22 @@ export class GPUTimer {
     /**
      * Pass-descriptor `timestampWrites` for `span`, or undefined when disabled.
      * @param {string} [span] - Defaults to 'scene' (the only pass timed before).
+     * @param {number} [index] - Which of the span's passes this is, from 0.
      */
-    timestampWrites(span = 'scene') {
+    timestampWrites(span = 'scene', index = 0) {
         if (!this.enabled) return undefined;
-        const index = this.spans.indexOf(span);
-        if (index < 0) return undefined;
-        this._written.add(span);
-        return { querySet: this.querySet, beginningOfPassWriteIndex: index * 2, endOfPassWriteIndex: index * 2 + 1 };
+        const slot = this.spans.indexOf(spanSlot(span, index));
+        if (slot < 0) return undefined;
+        this._written.add(this.spans[slot]);
+        return { querySet: this.querySet, beginningOfPassWriteIndex: slot * 2, endOfPassWriteIndex: slot * 2 + 1 };
     }
 
-    /** Queue the resolve + copy for this frame. Call before encoder.finish(). */
-    resolve(encoder) {
+    /**
+     * Queue the resolve + copy for this frame. Call before encoder.finish().
+     * @param {GPUCommandEncoder} encoder
+     * @param {number} [steps] Field steps the frame encoded.
+     */
+    resolve(encoder, steps = 0) {
         if (!this.enabled || this._reading || this._written.size === 0) return;
         // Only reachable when `enabled` is true, which is the same branch that
         // populates these buffers in the constructor.
@@ -500,23 +520,31 @@ export class GPUTimer {
         encoder.resolveQuerySet(querySet, 0, count, resolveBuffer, 0);
         encoder.copyBufferToBuffer(resolveBuffer, 0, readbackBuffer, 0, count * 8);
         this._pendingSpans = new Set(this._written);
+        this._pendingSteps = steps;
     }
 
     /** Kick the async map for the frame just submitted. Call after submit(). */
     readback() {
         if (!this.enabled || !this._pendingSpans || this._reading) return;
         const spansWritten = this._pendingSpans;
+        const steps = this._pendingSteps;
         this._pendingSpans = null;
         this._reading = true;
         const readbackBuffer = /** @type {GPUBuffer} */ (this.readbackBuffer);
         readbackBuffer.mapAsync(GPUMapMode.READ).then(() => {
             const times = new BigUint64Array(readbackBuffer.getMappedRange().slice(0));
             readbackBuffer.unmap();
-            const ms = spanDurationsMs(times, this.spans, spansWritten);
+            /** @type {Record<string, number>} */
+            const ms = {};
+            for (const [slot, duration] of Object.entries(spanDurationsMs(times, this.spans, spansWritten))) {
+                const span = slot.split('#')[0];
+                ms[span] = (ms[span] ?? 0) + duration;
+            }
             this.lastSpanMs = ms;
             this.lastComputeMs = GPU_COMPUTE_SPANS.reduce((sum, span) => sum + (ms[span] || 0), 0);
             this.lastFrameMs = GPU_RENDER_SPANS.reduce((sum, span) => sum + (ms[span] || 0), 0);
             this.lastTotalMs = this.lastComputeMs + this.lastFrameMs;
+            if (steps) this.lastStepMs = this.lastComputeMs / steps;
             this.samples++;
             this._reading = false;
         }).catch(() => {

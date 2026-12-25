@@ -13,9 +13,10 @@
 //                                        the SharedArrayBuffer of the shared
 //                                        handoff, or null for transfer.
 //   {type:'step', seq, epoch, params, buffer?}
-//                                        load the TensorParams image `params`
-//                                        (an ArrayBuffer), step once, publish
-//                                        the field, post {type:'stepped'}.
+//                                        `params` is one TensorParams image
+//                                        (an ArrayBuffer) per step: load and
+//                                        step each in order, publish the last
+//                                        field, post {type:'stepped'}.
 //   {type:'inject'|'fibers'|'ai'|'tensor'|'reset', …}  engine inputs; no reply.
 //   {type:'benchmark'|'threads', id, …}  RPCs; reply {type:'reply', id, result}.
 //
@@ -35,6 +36,8 @@
 //
 // `epoch` lets the main thread discard a step that was in flight when it reset
 // or overwrote the field — that step's result predates the change.
+
+import { COMPUTE_UNIFORM_BYTE_SIZE } from './shaders/uniform-layout.js';
 
 /** Int32 indices into the shared header. */
 export const SHARED_CTRL = Object.freeze({
@@ -138,10 +141,14 @@ export function createWasmEngineHost({ post, createEngine, now = () => performan
     function step(eng, msg) {
         /** @type {string|null} */
         let error = null;
+        const steps = msg.params.byteLength / COMPUTE_UNIFORM_BYTE_SIZE;
         const t0 = now();
         try {
-            eng.setParamsImage(new Uint8Array(msg.params));
-            eng.step();
+            // [Sim Clock] One TensorParams image per step, back to back.
+            for (let i = 0; i < steps; i++) {
+                eng.setParamsImage(new Uint8Array(msg.params, i * COMPUTE_UNIFORM_BYTE_SIZE, COMPUTE_UNIFORM_BYTE_SIZE));
+                eng.step();
+            }
             if (shared) {
                 const { ctrl, slots } = shared;
                 const back = 1 - Atomics.load(ctrl, SHARED_CTRL.FRONT);
@@ -158,10 +165,10 @@ export function createWasmEngineHost({ post, createEngine, now = () => performan
         }
         const ms = now() - t0;
         if (shared) {
-            post({ type: 'stepped', seq: msg.seq, epoch: msg.epoch, ms, error });
+            post({ type: 'stepped', seq: msg.seq, epoch: msg.epoch, steps, ms, error });
         } else {
             // The buffer goes back even on error: the main thread owns two.
-            post({ type: 'stepped', seq: msg.seq, epoch: msg.epoch, ms, error, buffer: msg.buffer }, [msg.buffer]);
+            post({ type: 'stepped', seq: msg.seq, epoch: msg.epoch, steps, ms, error, buffer: msg.buffer }, [msg.buffer]);
         }
     }
 

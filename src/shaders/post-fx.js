@@ -97,7 +97,7 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 
     // Cheap bright-pass bloom for connectome sparks and hot fibre bundles
     if (uniforms.style >= 2.0) {
-        let texel = 1.0 / vec2<f32>(textureDimensions(tDiffuse));
+        let texel = uniforms.pixelRatio / vec2<f32>(textureDimensions(tDiffuse));
         var bloom = vec3<f32>(0.0);
         var bloomWeight = 0.0;
         for (var i = -1; i <= 1; i++) {
@@ -115,7 +115,8 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         }
     }
 
-    let texelSize = 1.0 / vec2<f32>(textureDimensions(tDiffuse));
+    // [Render Scale] One CSS pixel, so the effects below look the same at any density.
+    let texelSize = uniforms.pixelRatio / vec2<f32>(textureDimensions(tDiffuse));
 
     // [Neuro-Weaver] Visual cortex filter: Sobel luminance edges, tinted cyan.
     if (uniforms.edgeDetection > 0.0) {

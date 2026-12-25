@@ -88,6 +88,30 @@ export const ATLAS_SCENARIO = Object.freeze({
 });
 
 /**
+ * §6.9 with several stimuli in one step (§12.3): the baseline's, then a second
+ * brush elsewhere, an eraser overlapping the first (so order matters), an inert
+ * entry between live ones, and one on the default sigma. The §6.5 cascade is
+ * off: the hotter field left voxels on its gate, where rounding decides (§9).
+ */
+export const STIMULI_SCENARIO = Object.freeze({
+    name: 'stimuli-v1',
+    voxelDim: GOLDEN_SCENARIO.voxelDim,
+    steps: GOLDEN_SCENARIO.steps,
+    dt: GOLDEN_SCENARIO.dt,
+    params: Object.freeze({
+        ...GOLDEN_SCENARIO.params,
+        spikeThreshold: 2.0,
+        stimulusExtraCount: 4,
+        stimulusExtra: Object.freeze([
+            -0.5, 0.3, -0.4, 0.6, /**/ 0.3, 0, 0, 0,
+            0.5, -0.1, 0.6, 0.5, /**/ 0.25, 1, 0, 0,
+            0, 0, 0, 0, /*      */ 0.4, 0, 0, 0,
+            0.1, 0.8, 0.2, 0.2, /**/ 0, 0, 0, 0,
+        ]),
+    }),
+});
+
+/**
  * Every fixture, by file stem under tests/fixtures/. `baseline-v1` predates
  * §3.4 and was deliberately not regenerated when it landed — it is the proof
  * that the neuromodulator defaults are an exact identity. Neither it nor
@@ -97,6 +121,7 @@ export const GOLDEN_FIXTURES = Object.freeze([
     Object.freeze({ stem: 'tensor-field-golden', scenario: GOLDEN_SCENARIO }),
     Object.freeze({ stem: 'tensor-field-golden-neuromod', scenario: NEUROMOD_SCENARIO }),
     Object.freeze({ stem: 'tensor-field-golden-atlas', scenario: ATLAS_SCENARIO }),
+    Object.freeze({ stem: 'tensor-field-golden-stimuli', scenario: STIMULI_SCENARIO }),
 ]);
 
 /**

@@ -11,7 +11,7 @@ import { releaseGLResources } from './context.js';
 // count is dim³.
 //
 // The capability matrix in docs/webgl-fallback.md records what this costs: the
-// fallback steps the whole field on the CPU every frame, so 64³ is an
+// fallback steps the whole field on the CPU every step, so 64³ is an
 // eightfold step cost, not a free upgrade.
 
 import {
