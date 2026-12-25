@@ -308,7 +308,7 @@ export function initTooltips() {
     window.addEventListener('resize', hide);
 }
 
-export function flashButton(btn) {
+function flashButton(btn) {
     if (!btn) return;
     btn.classList.remove('flashing');
     void btn.offsetWidth;
@@ -316,7 +316,7 @@ export function flashButton(btn) {
     setTimeout(() => btn.classList.remove('flashing'), 600);
 }
 
-export function glowRegionButtons() {
+function glowRegionButtons() {
     document.querySelectorAll('.btn-region').forEach(btn => {
         btn.classList.remove('calm-glow');
         void btn.offsetWidth;

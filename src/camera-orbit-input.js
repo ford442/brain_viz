@@ -6,9 +6,9 @@
 // `touch-action: none` (tokens.css) so the browser does not scroll or zoom the
 // page under the gesture.
 
-export const ROTATE_PER_PX = 0.01;
-export const ZOOM_MIN = 2;
-export const ZOOM_MAX = 10;
+const ROTATE_PER_PX = 0.01;
+const ZOOM_MIN = 2;
+const ZOOM_MAX = 10;
 const PINCH_ZOOM_PER_PX = 0.02;
 
 /**
@@ -19,7 +19,7 @@ const PINCH_ZOOM_PER_PX = 0.02;
  */
 
 /** @param {number} z */
-export function clampZoom(z) {
+function clampZoom(z) {
     return Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z));
 }
 
@@ -28,7 +28,7 @@ export function clampZoom(z) {
  * @param {number} dx
  * @param {number} dy
  */
-export function applyOrbitDrag(target, dx, dy) {
+function applyOrbitDrag(target, dx, dy) {
     target.targetRotation.y += dx * ROTATE_PER_PX;
     target.targetRotation.x += dy * ROTATE_PER_PX;
     target.targetRotation.x = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, target.targetRotation.x));

@@ -88,4 +88,3 @@ for (const [name, source] of wgslSources) {
         }
     }
 }
-console.log(`test_shader passed (${wgslSources.length} WGSL sources free of reserved identifiers)`);

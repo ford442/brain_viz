@@ -36,15 +36,18 @@ void fill_reference_fiber_affinities(BrainTensorEngine& eng)
         for (uint32_t y = 0; y < dim; ++y) {
             for (uint32_t x = 0; x < dim; ++x) {
                 const uint32_t index = eng.idx(x, y, z);
+                const int32_t hx = static_cast<int32_t>(x);
+                const int32_t hy = static_cast<int32_t>(y);
+                const int32_t hz = static_cast<int32_t>(z);
                 for (uint32_t slot = 0; slot < FIBER_SLOTS; ++slot) {
                     const size_t base = static_cast<size_t>(index) * FIBER_STRIDE + slot * 4u;
                     const int32_t s = static_cast<int32_t>(slot) * 7;
                     // Raw directions; normalize_fiber_affinities() below makes
                     // them unit vectors with the same op order as the JS side.
-                    eng.fibers[base + 0] = hash_voxel(x, y, z, 1 + s) * 2.0f - 1.0f;
-                    eng.fibers[base + 1] = hash_voxel(x, y, z, 2 + s) * 2.0f - 1.0f;
-                    eng.fibers[base + 2] = hash_voxel(x, y, z, 3 + s) * 2.0f - 1.0f;
-                    const float w = hash_voxel(x, y, z, 4 + s);
+                    eng.fibers[base + 0] = hash_voxel(hx, hy, hz, 1 + s) * 2.0f - 1.0f;
+                    eng.fibers[base + 1] = hash_voxel(hx, hy, hz, 2 + s) * 2.0f - 1.0f;
+                    eng.fibers[base + 2] = hash_voxel(hx, hy, hz, 3 + s) * 2.0f - 1.0f;
+                    const float w = hash_voxel(hx, hy, hz, 4 + s);
                     eng.fibers[base + 3] = (slot == 0u)
                         ? (w > 0.45f ? 0.08f + (w - 0.45f) * 0.30f : 0.0f)
                         : (w > 0.82f ? 0.03f + (w - 0.82f) * 0.30f : 0.0f);

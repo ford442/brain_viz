@@ -5,6 +5,7 @@
 // RoutinePlayer's `if: "live.…"` condition sugar parses the same features.
 
 import assert from 'node:assert/strict';
+import test from 'node:test';
 
 // Node has no `localStorage` global before v22 (and it's not guaranteed
 // available here); live-input-bus.js only touches it inside try/catch calls
@@ -31,7 +32,7 @@ function makeRenderer() {
 
 // --- 1. Source registration & sampling ---------------------------------
 
-{
+await test('Source registration & sampling', async () => {
     const renderer = makeRenderer();
     const bus = new LiveInputBus(renderer);
     bus.registerSource('audio', { hz: 1000, features: ['bass', 'energy'], sample: () => ({ bass: 0.5, energy: 0.2 }) });
@@ -47,11 +48,11 @@ function makeRenderer() {
     assert.equal(bus.getFeatureValue('unknown-source', 'bass'), 0, 'unknown source reads as 0');
 
     assert.throws(() => bus.registerSource('bad', { features: [] }), /needs a sample/);
-}
+});
 
 // --- 2. hz throttling: a slow source only re-samples on its own period -----
 
-{
+await test('hz throttling: a slow source only re-samples on its own period', async () => {
     const renderer = makeRenderer();
     const bus = new LiveInputBus(renderer);
     let calls = 0;
@@ -69,12 +70,12 @@ function makeRenderer() {
     bus.tick(0.05, 1100); // t=1100ms: >= 1000ms since last sample, due again
     assert.equal(bus.getFeatureValue('slow', 'x'), 3);
     assert.equal(calls, 2);
-}
+});
 
 // --- 3. Mapping applies scale, attack/release smoothing, and offsets from
 //        a baseline captured on first use (multiple mappings can share a sink) ---
 
-{
+await test('Mapping applies scale, attack/release smoothing, and offsets from a baseline captured on first use (multiple mappings can share a sink)', async () => {
     const renderer = makeRenderer();
     const bus = new LiveInputBus(renderer);
     let bass = 0;
@@ -111,11 +112,11 @@ function makeRenderer() {
     bus.tick(1, 4000);
     assert.ok(Math.abs(renderer.params.flowSpeed - (baselineFlowSpeed + 0.5 * 1)) < 1e-6,
         'disabled mapping should stop contributing');
-}
+});
 
 // --- 4. localStorage round-trip -----------------------------------------
 
-{
+await test('localStorage round-trip', async () => {
     localStorage.removeItem('neuroWeaver.liveInputBus.mappings');
     const renderer = makeRenderer();
     const bus = new LiveInputBus(renderer);
@@ -136,18 +137,18 @@ function makeRenderer() {
     const fresh = new LiveInputBus(renderer);
     localStorage.removeItem('neuroWeaver.liveInputBus.mappings');
     assert.equal(fresh.loadFromLocalStorage(), false, 'no persisted mappings yet');
-}
+});
 
 // --- 5. createMapping falls back to a valid sink for a bad value -----------
 
-{
+await test('createMapping falls back to a valid sink for a bad value', async () => {
     const mapping = createMapping({ sink: 'not-a-real-sink' });
     assert.equal(mapping.sink, LIVE_INPUT_SINKS[0]);
-}
+});
 
 // --- 6. evaluateCondition: RoutinePlayer's `if: "live.…"` sugar -----------
 
-{
+await test('evaluateCondition: RoutinePlayer\'s `if: "live.…"` sugar', async () => {
     const renderer = makeRenderer();
     const bus = new LiveInputBus(renderer);
     bus.registerSource('bci', { hz: 1000, features: ['alpha'], sample: () => ({ alpha: 0.7 }) });
@@ -159,10 +160,10 @@ function makeRenderer() {
     assert.equal(bus.evaluateCondition('live.nope > 0.1'), true, 'unresolvable feature fails open');
     assert.equal(bus.evaluateCondition('not an expression'), true, 'unparsable expression fails open');
     assert.equal(bus.evaluateCondition(42), true, 'non-string input fails open');
-}
+});
 
 // --- 7. MIDI: permissions, channels, note-off, hotplug and cleanup --------
-{
+await test('MIDI: permissions, channels, note-off, hotplug and cleanup', async () => {
     class Input extends EventTarget {
         constructor() { super(); this.state = 'connected'; }
         send(...bytes) {
@@ -202,10 +203,10 @@ function makeRenderer() {
     const denied = new LiveMidiSource(async () => { throw new Error('denied'); });
     await assert.rejects(denied.connect(), /denied/);
     assert.match(denied.status, /denied/);
-}
+});
 
 // --- 8. BLE heart rate formats, bus mapping, errors and disconnect -------
-{
+await test('BLE heart rate formats, bus mapping, errors and disconnect', async () => {
     class Characteristic extends EventTarget {
         async startNotifications() { return this; }
         async stopNotifications() { return this; }
@@ -254,10 +255,10 @@ function makeRenderer() {
     const denied = new LiveHrSource({ requestDevice: async () => { throw new Error('denied'); } });
     await assert.rejects(denied.connect(), /denied/);
     assert.match(denied.status, /denied/);
-}
+});
 
 // --- 9. External packets expose only valid numeric channels --------------
-{
+await test('External packets expose only valid numeric channels', async () => {
     const { setupLiveInputIntegration } = await import('../src/main-live-input-integration.js');
     const windowMock = new EventTarget();
     windowMock.location = { search: '?external=wss%3A%2F%2Fexample.test%2Flive' };
@@ -288,6 +289,4 @@ function makeRenderer() {
     assert.equal(changes, 1, 'known channels do not repeatedly rebuild the UI');
     delete globalThis.window;
     delete globalThis.WebSocket;
-}
-
-console.log('Live Input Bus tests passed.');
+});

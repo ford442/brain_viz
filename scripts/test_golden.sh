@@ -11,6 +11,12 @@
 #       and requires every build to print the SAME hashes: the Phase D z-slab
 #       step must be bit-identical at any thread count (wasm/src/thread_pool.h).
 #       3 is there because 48 planes do not split evenly into 3 slabs.
+#   BTE_SANITIZE=address,undefined bash scripts/test_golden.sh
+#   BTE_SANITIZE=thread bash scripts/test_golden.sh
+#       the same builds under ASan+UBSan or TSan; `npm run test:golden:sanitize`
+#       runs both. A report aborts the test. TSan on a kernel with high-entropy
+#       ASLR may stop with "unexpected memory mapping": lower it with
+#       `sudo sysctl vm.mmap_rnd_bits=28`.
 #   GOLDEN_WASM=1 bash scripts/test_golden.sh
 #       additionally builds the same test with em++ three ways — the release
 #       target flags (-O3 -flto -msimd128), the same without -msimd128, and with
@@ -122,6 +128,12 @@ if [[ "${GOLDEN_WASM:-0}" == "1" ]]; then
     echo "${out}"
     [[ ${status} -eq 0 ]] || exit "${status}"
     WASM_REF="$(echo "${out}" | hash_lines)"
+    # Exit 0 with no output means main() never ran; equal empty hash lists must
+    # not count as agreement. (Debian's emsdk 3.1.6 with a newer LLVM does this.)
+    if [[ -z "${WASM_REF}" ]]; then
+        echo "[test_golden] FAIL: the wasm SIMD build printed no golden hashes." >&2
+        exit 1
+    fi
 
     out="$(node "${BUILD_DIR}/golden_step_test_scalar.cjs" "${FIXTURE_DIR}")" || { echo "${out}"; exit 1; }
     require_same_hashes "wasm scalar" "wasm SIMD" "${WASM_REF}" "$(echo "${out}" | hash_lines)"

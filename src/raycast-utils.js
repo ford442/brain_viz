@@ -14,7 +14,7 @@ import { Mat4, raySphere } from './math-utils.js';
 
 // Radius of the sphere used for hit-testing against the brain mesh. Mirrors
 // webxr-manager.js's VR raycast (1.55 * model.scale, with scale=1 on desktop).
-export const PAINT_HIT_RADIUS = 1.55;
+const PAINT_HIT_RADIUS = 1.55;
 
 // Coordinates painted into the tensor volume are clamped the same as
 // injectStimulus()'s own BOUNDARY_LIMIT (defense in depth).

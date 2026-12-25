@@ -6,6 +6,7 @@ import { MINI_ROUTINES } from './mini-routines.js';
 import { DOPAMINE_PATHWAY_DEMO } from './pathways.js';
 import { FIT_ZOOM } from './camera-framing.js';
 import { setupGpuRecovery } from './main-gpu-recovery.js';
+import { createFrameStepper } from './frame-stepper.js';
 import { showToast } from './ui/toast.js';
 
 export function setupRoutineEngine(renderer, modeSelector) {
@@ -77,8 +78,9 @@ export function setupRoutineEngine(renderer, modeSelector) {
     window.visualizerAPI = player.getAPI();
     // [Verification] verification/verify_routine_webgpu.mjs and
     // verify_styles_webgpu.mjs read playback state through this, like
-    // window.__clipmapDebug. Read-only by convention.
-    window.__routineDebug = { player, renderer };
+    // window.__clipmapDebug. Read-only by convention, except `frames`: the
+    // smoke test steps the app by hand with it (src/frame-stepper.js).
+    window.__routineDebug = { player, renderer, frames: createFrameStepper(renderer, player) };
 
     player.registerSubRoutines({ ...MINI_ROUTINES, 'dopamine-pathway-demo': DOPAMINE_PATHWAY_DEMO });
 

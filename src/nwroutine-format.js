@@ -28,8 +28,6 @@ export const KNOWN_EVENT_TYPES = new Set(listKnownEventTypes());
 const KNOWN_PARAMS = Object.keys(DEFAULT_RENDERER_PARAMS);
 const PHENOMENON_IDS = new Set(PHENOMENON_PRESETS.map((preset) => preset.id));
 
-export { validatePhenomenon };
-
 // Event types that are structurally valid but disallowed in imported
 // community packages by default: they can pause/redirect playback in ways
 // that let a routine surprise the host page (e.g. hijack signals it doesn't

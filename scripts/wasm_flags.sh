@@ -19,6 +19,9 @@
 #   OUT_DIR          output directory (default: $REPO_ROOT/public/wasm)
 #   OUT_NAME         output basename without extension (default: brain_tensor_engine)
 #   WASM_PTHREADS=1  opt into pthreads (off by default — see below)
+#   BTE_SANITIZE     instrument the HOST build: "address,undefined" or "thread"
+#                    (`npm run test:golden:sanitize` runs both)
+#   BTE_WERROR=1     make any compiler warning an error (CI sets it)
 #
 # Sets:
 #   BTE_SRCS             the engine's translation units (array; spec-section split,
@@ -65,6 +68,10 @@ BTE_CLANG_FLAGS=(
     -I"${REPO_ROOT}/wasm"
     -Wall
     -Wextra
+    -Wshadow
+    # Clang's -Wconversion includes -Wsign-conversion and GCC's C++ one does
+    # not, so the CI sanitizer job builds with clang to hold the stricter line.
+    -Wconversion
 
     # Never fuse a*b+c into an FMA. The JS reference rounds every operation,
     # and the golden epsilon must stay a property of the algorithm, not of the
@@ -73,6 +80,9 @@ BTE_CLANG_FLAGS=(
     # aarch64) it is load-bearing.
     -ffp-contract=off
 )
+if [[ "${BTE_WERROR:-0}" == "1" ]]; then
+    BTE_CLANG_FLAGS+=(-Werror)
+fi
 
 # The golden test's build: the same language setup, optimised like a release
 # but with no Emscripten anywhere (CI has only a host compiler). -pthread links
@@ -83,6 +93,27 @@ BTE_HOST_FLAGS=(
     -O2
     -pthread
 )
+
+# Sanitizers are a host-only instrument: they change no result (the golden
+# hashes are the same), they only abort on the first report. -O1 keeps the
+# stacks readable and, being last, overrides the -O2 above.
+BTE_SANITIZE="${BTE_SANITIZE:-}"
+case "${BTE_SANITIZE}" in
+    "") ;;
+    address,undefined | thread)
+        BTE_HOST_FLAGS+=(
+            -fsanitize="${BTE_SANITIZE}"
+            -fno-sanitize-recover=all
+            -fno-omit-frame-pointer
+            -g
+            -O1
+        )
+        ;;
+    *)
+        echo "[wasm_flags] BTE_SANITIZE must be 'address,undefined' or 'thread', got '${BTE_SANITIZE}'" >&2
+        return 1
+        ;;
+esac
 
 # 128-bit SIMD. A target feature, not an optimisation level, so the debug build
 # runs the same §6.2 kernel the release does (src/stencil.cpp). Baseline simd128

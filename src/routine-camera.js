@@ -1,6 +1,6 @@
 import { FIT_ZOOM } from './camera-framing.js';
 
-export const CAMERA_PRESETS = {
+const CAMERA_PRESETS = {
     'frontal': { rotation: { x: 0.1, y: 0 }, zoom: 3.0 },     // Face on
     'occipital': { rotation: { x: 0.2, y: Math.PI }, zoom: 3.0 }, // Back
     'temporal': { rotation: { x: 0, y: -Math.PI / 2 }, zoom: 3.5 }, // Right Side

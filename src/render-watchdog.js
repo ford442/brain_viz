@@ -61,7 +61,8 @@ export function watchRenderHealth(renderer, { intervalMs = 500 } = {}) {
         const state = health.tick(now - last, {
             frames: renderer.framesRendered ?? 0,
             visible: document.visibilityState === 'visible',
-            active: Boolean(renderer.isRunning) && renderer.isContextLost !== true,
+            // A held renderer draws only when a check steps it (src/frame-stepper.js).
+            active: Boolean(renderer.isRunning) && !renderer.frameHeld && renderer.isContextLost !== true,
         });
         last = now;
         if (state === 'stalled' && !shown) {

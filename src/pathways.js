@@ -44,7 +44,7 @@ export const DOPAMINE_PATHWAY_DEMO = Object.freeze([
     { time: 25.5, type: 'debug', message: 'Mesocorticolimbic dopamine demo complete' },
 ]);
 
-export function voxelToWorld(voxel) {
+function voxelToWorld(voxel) {
     return voxel.map((value) => ((value / VOXEL_MAX) * 2 - 1) * BRAIN_RANGE);
 }
 

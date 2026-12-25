@@ -121,17 +121,21 @@ The WebGL2 path shares the same geometry generator, tensor buffers, camera state
 
 ## Continuous Integration
 
-`.github/workflows/ci.yml` runs on every push and pull request to `main`:
+`.github/workflows/ci.yml` runs on every push and pull request to `main`, one job per
+kind of check, so a failure in one does not hide the others:
 
-1. `npm ci`
-2. `npm test` — headless Node assertions (uniform layout, shaders, and the neural-field golden fixture).
-3. `npm run test:golden` — compiles the C++ neural-field engine with the runner's own C++17 compiler (no Emscripten) and compares it against the same fixture.
-4. `npm run build` (equivalent to `npx vite build`) — frontend-only production build. CI does not provision an Emscripten SDK, so it never runs `build:full`/`build:wasm`; the WASM engine is optional at runtime (see [docs/wasm-engine.md](docs/wasm-engine.md)).
-5. `npm run smoke:prod` — production-build smoke test in a real browser (gating legs: static, WebGL2, unsupported browser; the WebGPU leg is reported, not gating) and `npm run verify:hardening` (gating). See [docs/smoke-prod.md](docs/smoke-prod.md) and [docs/performance.md](docs/performance.md).
-6. `pip install playwright` + `playwright install chromium` — sets up the Python Playwright runtime used by the verification scripts.
-7. `python3 verification/verify_suite.py` — runs the Playwright-based visual verification suite against the `?renderer=webgl` fallback (WebGPU/SwiftShader is too unreliable for headless CI).
+| Job | What it runs |
+|---|---|
+| `static` (×4) | `npm run lint`, `typecheck`, `check:facade`, `knip` |
+| `unit` | `npm run test:unit` with `REQUIRE_NAGA=1` |
+| `golden`, `sanitize` | The C++ neural field against the JS reference's fixtures (clang), then under ASan+UBSan and TSan (g++). No Emscripten |
+| `build` | `npm run build` and `check:bundle`; uploads `dist/` for the browser jobs |
+| `smoke`, `hardening`, `ui-audit` | The production build in a real browser ([docs/smoke-prod.md](docs/smoke-prod.md), [docs/performance.md](docs/performance.md)) |
+| `verification` | `python3 verification/verify_suite.py` against the `?renderer=webgl` fallback |
+| `webgpu-smoke`, `webgpu-checks` | The same on SwiftShader WebGPU: reported, not gating |
 
-`node_modules` and the Playwright browser cache are cached between runs. On failure, any screenshots written to `verification/` are uploaded as a build artifact for debugging. The WASM build is never a CI gate — it stays a local/manual step until an Emscripten toolchain is added to the workflow.
+The WASM build is never a CI gate: CI does not provision an Emscripten SDK, and the
+engine is optional at runtime ([docs/wasm-engine.md](docs/wasm-engine.md)).
 
 ## Custom Neuromodulator UI
 In Phase 21, we introduced a live-editable neuromodulator interface. Located in the right-side control panel, you can now toggle between predefined chemical profiles (Dopamine, Serotonin, Acetylcholine, GABA) or create your own custom profile.

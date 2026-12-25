@@ -49,7 +49,7 @@ export const REQUIRED_GPU_FEATURES = [];
 /** Opportunistic features: requested only when the adapter advertises them.
  * @type {GPUFeatureName[]}
  */
-export const OPTIONAL_GPU_FEATURES = ['timestamp-query'];
+const OPTIONAL_GPU_FEATURES = ['timestamp-query'];
 
 /**
  * The device limits this renderer asks for. Every value is a *maximum* the
@@ -314,7 +314,7 @@ export async function createGPUContext({ canvas, onDeviceLost, onUncapturedError
  * creation code it mirrors so device-loss recovery can free them all before
  * reallocating instead of leaking a full set per recovery.
  */
-export const GPU_BUFFER_KEYS = [
+const GPU_BUFFER_KEYS = [
     'vertexBuffer', 'normalBuffer', 'indexBuffer',
     'fiberBuffer', 'fiberNormalBuffer', 'fiberMetaBuffer', 'fiberPathBuffer', 'pathwayMetaBuffer',
     'tensorBuffer', 'tensorScratchBuffer', 'aiTensorBuffer', 'fiberDirectionBuffer', 'pathwayStateBuffer',
@@ -330,7 +330,7 @@ export const GPU_BUFFER_KEYS = [
     'brickUniformBuffer', 'patchVertexBuffer', 'patchIndexBuffer', 'patchSomaBuffer'
 ];
 
-export const GPU_TEXTURE_KEYS = [
+const GPU_TEXTURE_KEYS = [
     'depthTexture', 'renderTarget',
     // [Clipmap] src/brain-renderer/clipmap.js
     'brickStateTextureA', 'brickStateTextureB', 'brickRenderTexture', 'brickAffinityTexture', 'brickMeansTexture',
@@ -384,9 +384,9 @@ export function destroyGPUResources(renderer) {
  *   scene — the main render pass
  *   post  — the post-processing pass to the swap chain
  */
-export const GPU_TIMER_SPANS = Object.freeze(['field', 'brick', 'scene', 'post']);
-export const GPU_COMPUTE_SPANS = Object.freeze(['field', 'brick']);
-export const GPU_RENDER_SPANS = Object.freeze(['scene', 'post']);
+const GPU_TIMER_SPANS = Object.freeze(['field', 'brick', 'scene', 'post']);
+const GPU_COMPUTE_SPANS = Object.freeze(['field', 'brick']);
+const GPU_RENDER_SPANS = Object.freeze(['scene', 'post']);
 
 /**
  * Per-span durations in ms from a resolved timestamp block. A span the frame

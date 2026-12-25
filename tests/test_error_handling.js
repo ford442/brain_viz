@@ -4,6 +4,7 @@
 // download, a GPU that keeps dying, feature chunks that do not arrive, and a
 // garbage ?renderer=. Headless; the browser side is npm run verify:hardening.
 import assert from 'node:assert/strict';
+import test from 'node:test';
 
 let now = 0;
 globalThis.performance = /** @type {any} */ ({ now: () => now });
@@ -23,7 +24,7 @@ const { RoutinePlayer } = await import('../src/routine-player.js');
 const { applyRenderLoopMethods, MAX_FRAMES_IN_FLIGHT } = await import('../src/brain-renderer/render-loop.js');
 
 // 1. FrameGuard: a glitch costs one frame; a loop that always fails is given up once.
-{
+await test('FrameGuard: a glitch costs one frame; a loop that always fails is given up once', async () => {
     const givenUp = [];
     const guard = new FrameGuard('test', (e) => givenUp.push(e), 3);
     const boom = () => { throw new Error('boom'); };
@@ -36,11 +37,11 @@ const { applyRenderLoopMethods, MAX_FRAMES_IN_FLIGHT } = await import('../src/br
     assert.equal(guard.run(() => {}), true, 'a restart gets a full allowance');
     const badReporter = new FrameGuard('test', () => { throw new Error('reporter'); }, 1);
     assert.equal(badReporter.run(boom), false, 'a throwing reporter does not escape');
-}
+});
 
 // 1b. The WebGPU loop waits for a GPU that is behind, but a direct render() always draws:
 // checks step the field with render() in a row.
-{
+await test('The WebGPU loop waits for a GPU that is behind, but a direct render() always draws', async () => {
     /** @type {Array<() => void>} */
     const pending = [];
     const realRaf = globalThis.requestAnimationFrame;
@@ -67,7 +68,7 @@ const { applyRenderLoopMethods, MAX_FRAMES_IN_FLIGHT } = await import('../src/br
     for (let i = 0; i < 24; i++) r.render();
     assert.equal(r.drawn, MAX_FRAMES_IN_FLIGHT + 25, 'a direct render() is never skipped');
     globalThis.requestAnimationFrame = realRaf;
-}
+});
 
 // 2. Drawing-buffer size: never 0, never past the GPU's limit, aspect kept.
 assert.deepEqual(clampCanvasSize(1920, 1080, 8192), { width: 1920, height: 1080 });
@@ -75,7 +76,7 @@ assert.deepEqual(clampCanvasSize(0, 0, 8192), { width: 1, height: 1 });
 assert.deepEqual(clampCanvasSize(16384, 8192, 8192), { width: 8192, height: 4096 });
 
 // 3. Automatic GPU recovery is bounded.
-{
+await test('Automatic GPU recovery is bounded', async () => {
     const history = [];
     for (let i = 0; i < MAX_AUTO_RECOVERIES; i++) {
         assert.equal(mayAutoRecover(history, i), true);
@@ -83,7 +84,7 @@ assert.deepEqual(clampCanvasSize(16384, 8192, 8192), { width: 8192, height: 4096
     }
     assert.equal(mayAutoRecover(history, 100), false);
     assert.equal(mayAutoRecover(history, RECOVERY_WINDOW_MS + 100), true, 'old losses are forgiven');
-}
+});
 
 // 4. Which uncaught errors count.
 assert.equal(isBenignError(null, 'ResizeObserver loop completed with undelivered notifications.'), true);
@@ -98,7 +99,7 @@ for (const [value, expected] of [['webgl', 'webgl'], [' WebGL2 ', 'webgl'], ['we
 assert.ok(logged.some((l) => l.includes('Unknown renderer')));
 
 // 6. Features: one failure costs that feature only, dependants still load, and the tab retries it.
-{
+await test('Features: one failure costs that feature only, dependants still load, and the tab retries it', async () => {
     assert.equal(new Set(FEATURES.map((f) => f.id)).size, FEATURES.length);
     for (const [i, f] of FEATURES.entries()) for (const dep of f.after ?? []) assert.ok(FEATURES.slice(0, i).some((g) => g.id === dep), `${f.id} is listed before its dependency ${dep}`);
 
@@ -123,10 +124,10 @@ assert.ok(logged.some((l) => l.includes('Unknown renderer')));
     button.onclick();
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.deepEqual(features.a, { a: 1 }, 'opening the tab retries the download');
-}
+});
 
 // 7. A throwing event handler stops the routine, is announced, and does not escape tick().
-{
+await test('A throwing event handler stops the routine, is announced, and does not escape tick()', async () => {
     const renderer = { backendType: 'webgl', isRunning: true, params: {}, setParams() {} };
     const player = new RoutinePlayer(/** @type {any} */ (renderer));
     const events = [];
@@ -138,16 +139,13 @@ assert.ok(logged.some((l) => l.includes('Unknown renderer')));
     player.tick();
     assert.equal(player.isPlaying, false);
     assert.ok(events.includes('routine_error'));
-}
+});
 
 // 8. loadRoutineFromFile rejects instead of playing nothing.
-{
+await test('loadRoutineFromFile rejects instead of playing nothing', async () => {
     const player = new RoutinePlayer(/** @type {any} */ ({ params: {}, setParams() {} }));
     const answers = [{ ok: false, status: 404 }, { ok: true, json: async () => ({ not: 'a list' }) }];
     globalThis.fetch = /** @type {any} */ (async () => answers.shift());
     await assert.rejects(player.loadRoutineFromFile('x.json'), /HTTP 404/);
     await assert.rejects(player.loadRoutineFromFile('x.json'), /not a routine/);
-}
-
-process.stdout.write('test_error_handling: ok\n');
-process.exit(0);
+});

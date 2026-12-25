@@ -28,7 +28,7 @@ function valueBytes(value) {
     return new Uint8Array(value.buffer, value.byteOffset || 0, value.byteLength);
 }
 
-export function encodeMuseCommand(command) {
+function encodeMuseCommand(command) {
     const text = new TextEncoder().encode(command);
     const result = new Uint8Array(text.length + 2);
     result[0] = text.length + 1;
@@ -37,7 +37,7 @@ export function encodeMuseCommand(command) {
     return result;
 }
 
-export function decodeClassicEEG(value) {
+function decodeClassicEEG(value) {
     const bytes = value instanceof Uint8Array ? value : valueBytes(value);
     const payload = bytes.subarray(2);
     const samples = new Float32Array(Math.floor(payload.length * 2 / 3));
@@ -64,7 +64,7 @@ function unpackLSB14(bytes, count) {
     return output;
 }
 
-export function decodeAthenaEEG(bytes, channelCount) {
+function decodeAthenaEEG(bytes, channelCount) {
     const sampleCount = channelCount === 4 ? 4 : 2;
     const values = unpackLSB14(bytes.subarray(0, 28), sampleCount * channelCount);
     const channels = Array.from({ length: channelCount }, () => new Float32Array(sampleCount));

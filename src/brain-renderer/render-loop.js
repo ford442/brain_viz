@@ -31,7 +31,7 @@ export function applyRenderLoopMethods(Target) {
         // The handle is replaced, never added to: start() while a frame is pending
         // must not leave two loops running.
         if (this.frameHandle) cancelAnimationFrame(this.frameHandle);
-        this.frameHandle = this.isRunning
+        this.frameHandle = this.isRunning && !this.frameHeld
             ? requestAnimationFrame(() => { if (this._gpuIsBehind()) this._scheduleFrame(); else this.render(); })
             : null;
     };

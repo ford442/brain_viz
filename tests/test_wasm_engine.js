@@ -90,5 +90,3 @@ const pkg = JSON.parse(read('package.json'));
 assert.ok(pkg.scripts['verify:isolation'], 'package.json must have verify:isolation (deploy/nginx-isolation.conf points at it)');
 assert.ok(read('deploy/nginx-isolation.conf').includes('location ^~ /brain-viz/'),
     'deploy/nginx-isolation.conf must recommend a ^~ location (a regex location otherwise strips the headers from .js)');
-
-console.log('test_wasm_engine passed');

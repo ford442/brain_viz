@@ -263,5 +263,3 @@ export class WebXRManager {
         this.onStatus?.({ status: this.status, support: { ...this.support }, presenting: this.isPresenting, mode: this.mode });
     }
 }
-
-export { LOBE_PRESETS };

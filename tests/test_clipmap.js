@@ -21,6 +21,7 @@
 //      levels emit it; brick reads only appear where the brick is bound.
 
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -117,7 +118,7 @@ for (const center of [[0, 0, 0], [1.59, -1.59, 0.3], [-1.6, 1.6, -1.2], [0.33, -
     }
 }
 // Hysteresis: a small drift keeps the placement, a large one moves it.
-{
+await test('Hysteresis: a small drift keeps the placement, a large one moves it', async () => {
     const origin = brickOriginFor([0.1, 0.0, -1.2]);
     const c = brickCenterWorld(origin);
     // The dead zone is ±¾ chunk = ±12 fine voxels (0.15 world units) around the brick centre.
@@ -127,19 +128,19 @@ for (const center of [[0, 0, 0], [1.59, -1.59, 0.3], [-1.6, 1.6, -1.2], [0.33, -
     assert.notDeepEqual(far, origin, 'leaving the dead zone must move the brick');
     // 0.3 world units = 24 fine voxels: the nearest whole-chunk re-centring is one chunk.
     assert.equal(far[0] - origin[0], BRICK_CHUNK_DIM, 'and move it by whole chunks toward the focus');
-}
+});
 
 assert.equal(chunksInBrick([0, 0, 0]).length, (BRICK_DIM / BRICK_CHUNK_DIM) ** 3);
 assert.equal(chunksExposedByMove(null, [64, 64, 64]).length, (BRICK_DIM / BRICK_CHUNK_DIM) ** 3,
     'a first placement exposes every chunk');
 assert.equal(chunksExposedByMove([64, 64, 64], [64, 64, 64]).length, 0, 'no move exposes nothing');
-{
+await test('Chunks: a one-chunk move exposes one slab', async () => {
     const moved = chunksExposedByMove([64, 64, 64], [80, 64, 64]);
     assert.equal(moved.length, (BRICK_DIM / BRICK_CHUNK_DIM) ** 2, 'a one-chunk move exposes one slab');
     for (const chunk of moved) assert.equal(chunk[0], 64 + BRICK_DIM, 'only the leading slab is new');
     const focused = chunksExposedByMove(null, [64, 64, 64], latticeToWorldVec([64, 64, 64]));
     assert.deepEqual(focused[0], [64, 64, 64], 'chunks are ordered nearest-first to the focus');
-}
+});
 const centre = brickCenterWorld([96, 96, 96]);
 assert.ok(centre.every((w) => Math.abs(w - latticeToWorld(96 + (BRICK_DIM - 1) / 2)) < 1e-12));
 
@@ -152,7 +153,7 @@ function latticeToWorldVec(g) {
 const geometry = new BrainGeometry();
 geometry.generate(24, 24);
 
-{
+await test('Affinity: a block bakes the same voxels as the whole lattice', async () => {
     // A block of the coarse lattice baked on its own equals the same voxels of
     // the whole-lattice bake: splats outside the block are dropped, not
     // clamped onto its border, while the lattice's own edges still clamp.
@@ -171,9 +172,9 @@ geometry.generate(24, 24);
     const viaMap = new BrainGeometry({ voxelDim: dim });
     viaMap.generate(24, 24);
     assert.deepEqual(viaMap.getFiberAffinityData(), full, 'buildFiberAffinityMap is the whole-lattice region bake');
-}
+});
 
-{
+await test('Affinity: fine chunks assemble into the monolithic fine bake', async () => {
     // Fine chunks assemble into the monolithic fine bake.
     const origin = [96, 112, 32];
     const size = 2 * BRICK_CHUNK_DIM;
@@ -198,9 +199,9 @@ geometry.generate(24, 24);
     }
     assert.equal(mismatches, 0, 'chunked fine bakes must equal the monolithic bake');
     assert.ok(tractVoxels > 0, 'the test region should contain tracts (it would prove nothing otherwise)');
-}
+});
 
-{
+await test('Affinity: the coarse map is cached per geometry and dim', async () => {
     // The coarse map is cached per geometry and dim; voxelDim alone does not change the key.
     const cache = new AffinityCache();
     const a = new BrainGeometry({ voxelDim: 32 });
@@ -220,9 +221,9 @@ geometry.generate(24, 24);
     const e = new BrainGeometry({ voxelDim: 64 });
     e.generatedRows = e.generatedCols = 24;
     assert.equal(a.getFiberGeometryKey(), e.getFiberGeometryKey(), 'voxelDim must not change the tract key');
-}
+});
 
-{
+await test('Affinity: planar layout and empty detection', async () => {
     // Planar layout + empty detection.
     const n = BRICK_CHUNK_DIM;
     const empty = new Float32Array(n ** 3 * 12);
@@ -233,9 +234,9 @@ geometry.generate(24, 24);
     assert.ok(planar instanceof Float32Array);
     assert.equal(planar.length, n ** 3 * 4 * AFFINITY_SLOTS);
     assert.deepEqual([...planar.subarray(n ** 3 * 4 + 5 * 4, n ** 3 * 4 + 5 * 4 + 4)], [0.25, 0.5, 0.75, Math.fround(0.9)]);
-}
+});
 
-{
+await test('Affinity cache: a byte-bounded LRU', async () => {
     // Byte-bounded LRU.
     const cache = new AffinityCache(1000);
     cache.set('a', new Float32Array(100)); // 400 B
@@ -244,9 +245,9 @@ geometry.generate(24, 24);
     cache.set('c', new Float32Array(100)); // 1200 B > 1000: evict LRU = b
     assert.ok(cache.has('a') && cache.has('c') && !cache.has('b'));
     assert.ok(cache.bytes <= 1000);
-}
+});
 
-{
+await test('Affinity baker: honours its time budget across pumps', async () => {
     // The baker honours its time budget and completes chunks across pumps.
     let clock = 0;
     const fakeGeometry = {
@@ -274,11 +275,11 @@ geometry.generate(24, 24);
     const before = clock;
     baker.pump(100, (chunk) => ready.push(chunkKey(chunk)));
     assert.equal(clock, before, 'a cached chunk is served without baking');
-}
+});
 
 // --- 3. Budget governor ---------------------------------------------------------
 
-{
+await test('Budget governor', async () => {
     const budget = new FrameBudget({ budgetMs: 10 });
     for (let i = 0; i < 100; i++) budget.observe({ gpuMs: 5 });
     assert.equal(budget.pressure, 0, 'half the budget is no pressure');
@@ -331,11 +332,11 @@ geometry.generate(24, 24);
     assert.equal(interval.pressure, 0, 'a 5 s stall (tab switch) is not a cost');
     for (let i = 0; i < 200; i++) interval.observe({ intervalMs: 1000 / 30 });
     assert.ok(interval.pressure > 0.95, 'a 30 fps frame interval is full pressure');
-}
+});
 
 // --- 4. Controller --------------------------------------------------------------
 
-{
+await test('Clipmap controller', async () => {
     for (let i = 0; i < 20; i++) {
         const rotation = { x: (i * 0.37) % 1.4 - 0.7, y: i * 0.91 };
         const d = cameraDirectionInModel(rotation);
@@ -446,11 +447,11 @@ geometry.generate(24, 24);
     // cognitiveLoad ≥ 0.75 is the OFF tier.
     for (let i = 0; i < 80; i++) f = frame({ zoom: 2.4, cognitiveLoad: 0.9 });
     assert.equal(f.active, false);
-}
+});
 
 // --- 5. Cortical patch ----------------------------------------------------------
 
-{
+await test('Cortical patch', async () => {
     const frame = patchFrameFor(geometry, brickCenterWorld(brickOriginFor([0, 0, -1.3])));
     const steps = generateCorticalPatch(geometry, frame, { seed: 7 });
     let result = steps.next();
@@ -494,7 +495,7 @@ geometry.generate(24, 24);
     let r2 = again.next();
     while (!r2.done) r2 = again.next();
     assert.deepEqual(r2.value.somas, patch.somas, 'patches are deterministic per placement');
-}
+});
 
 // --- 6. Shaders -----------------------------------------------------------------
 
@@ -542,20 +543,18 @@ assert.ok(shaders.fragmentShader.includes('patchFootprint(input.modelPos)'), 'th
 
 assert.deepEqual(REQUIRED_GPU_FEATURES, [],
     'the brick must not require optional features (rgba16float render copy is filterable in core)');
-{
+await test('GPU plumbing: the adapter limits the clipmap needs', async () => {
     const adapter = { limits: new Proxy({}, { get: () => 1 << 30 }) };
     const { limits, shortfalls } = deriveRequiredLimits(/** @type {any} */ (adapter));
     assert.deepEqual(shortfalls, [], 'an adapter above every request has no shortfalls');
     assert.ok(limits.maxTextureDimension3D >= MAX_BRICK_DIM * AFFINITY_SLOTS, 'the affinity atlas must fit the 3D limit');
     assert.ok(limits.maxStorageTexturesPerShaderStage >= 2);
-}
-{
+});
+await test('GPU plumbing: timestamp spans', async () => {
     const times = new BigUint64Array([100n, 2_100_100n, 0n, 0n, 5_000_000n, 1_000_000n, 10n, 1_000_010n]);
     const ms = spanDurationsMs(times, ['field', 'brick', 'scene', 'post'], ['field', 'scene', 'post']);
     assert.equal(ms.field, 2.1);
     assert.equal(ms.brick, 0, 'an unwritten span reads 0, never a stale value');
     assert.equal(ms.scene, 0, 'out-of-order timestamps clamp to 0');
     assert.equal(ms.post, 1);
-}
-
-console.log('test_clipmap passed');
+});

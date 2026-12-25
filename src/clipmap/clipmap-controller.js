@@ -40,7 +40,7 @@ export const CLIPMAP_ZOOM = Object.freeze({
     patchFull: 2.3,
 });
 
-export const CLIPMAP_FOCUS_MODES = Object.freeze(['auto', 'camera', 'stimulus']);
+const CLIPMAP_FOCUS_MODES = Object.freeze(['auto', 'camera', 'stimulus']);
 
 /**
  * @typedef {Object} ClipmapOptions

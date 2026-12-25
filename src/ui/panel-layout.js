@@ -10,10 +10,10 @@
 // (collapsed or not) and keeps the toggle's ARIA in step. On every size the
 // header's toggle hides the panel body, so the brain can always be got back.
 
-export const PHONE_QUERY = '(max-width: 767px)';
+const PHONE_QUERY = '(max-width: 767px)';
 
 /** @returns {boolean} */
-export function isPhoneLayout() {
+function isPhoneLayout() {
     return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(PHONE_QUERY).matches;
 }
 

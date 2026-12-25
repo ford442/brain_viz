@@ -1,3 +1,5 @@
+> **Archived.** A one-off report on `RoutinePlayer` as it was. Its method and line references no longer match the code; the clock now lives in `src/routine-engine/` and event handlers in `src/routine-handlers/`.
+
 ## Neuro-Script Implementation Cycle Verification Report
 
 The requested features for the "Neuro-Script Implementation Cycle" are already fully implemented in `src/routine-player.js`. Below are the file and line references verifying each requirement:

@@ -9,6 +9,7 @@
 //   2. The struct a shader actually emits drifts from RENDER_UNIFORM_LAYOUT.
 //   3. The JS-side offsets/buffer sizes stop matching WGSL alignment rules.
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -253,7 +254,7 @@ for (const field of COMPUTE_UNIFORM_LAYOUT) {
 // `cognitiveDissonance` shifted every later field by 4 bytes and left the
 // struct at 176 — so the bridge also compares this hash. It must see exactly
 // that kind of change.
-{
+await test('[Tensor Physics] The C ABI\'s layout fingerprint (docs/tensor-physics.md §5)', async () => {
     assert.ok(
         generateTensorParamsHeader().includes(`#define BTE_PARAMS_LAYOUT_HASH 0x${COMPUTE_UNIFORM_LAYOUT_HASH.toString(16).padStart(8, '0')}u`),
         'the generated header must carry COMPUTE_UNIFORM_LAYOUT_HASH'
@@ -271,6 +272,4 @@ for (const field of COMPUTE_UNIFORM_LAYOUT) {
     assert.notEqual(layoutHash(renamed), COMPUTE_UNIFORM_LAYOUT_HASH, 'the layout hash must see a rename');
     assert.ok(!COMPUTE_UNIFORM_LAYOUT.some((f) => f.name === 'cognitiveDissonance'),
         'cognitiveDissonance was removed from TensorParams (§6.14); give it a §6 meaning before re-adding it');
-}
-
-console.log('test_uniform_layout passed');
+});

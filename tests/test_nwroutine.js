@@ -5,6 +5,7 @@
 // package survives a serialize/parse round trip. docs/nwroutine.md.
 
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,7 +42,7 @@ const HOST_TYPES = ['synaptix', 'mirror_coupling', 'empathy_pulse', 'divergence_
 
 // --- 1. Catalog <-> public/routines/*.json -------------------------------
 
-{
+await test('Catalog <-> public/routines/*.json', async () => {
   const onDisk = readdirSync(ROUTINES_DIR).filter(f => f.endsWith('.json')).sort();
   const listed = BUILTIN_ROUTINES.map(r => r.file).sort();
   assert.deepEqual(listed, onDisk, 'every public/routines/*.json needs a BUILTIN_ROUTINES entry (and no entry may point at a missing file)');
@@ -52,7 +53,7 @@ const HOST_TYPES = ['synaptix', 'mirror_coupling', 'empathy_pulse', 'divergence_
     assert.ok(!ids.has(entry.id), `duplicate id ${entry.id}`);
     ids.add(entry.id);
   }
-}
+});
 
 // --- 2. Every built-in validates as a package, with no unknown types -----
 
@@ -65,7 +66,7 @@ for (const entry of BUILTIN_ROUTINES) {
 }
 
 // loadBuiltinPackage goes through fetch; serve it from disk.
-{
+await test('loadBuiltinPackage goes through fetch; serve it from disk', async () => {
   const fetchImpl = async (url) => {
     const file = String(url).split('/').pop();
     const text = readFileSync(join(ROUTINES_DIR, file), 'utf8');
@@ -78,11 +79,11 @@ for (const entry of BUILTIN_ROUTINES) {
   assert.equal(result.package.manifest.id, 'builtin:mirror_neuron_reach');
   assert.equal(result.package.manifest.parentId, null);
   assert.ok(result.package.routine.some(e => e.type === 'multi_brain'));
-}
+});
 
 // --- 3. Sandbox: untrusted files cannot open or actuate devices ----------
 
-{
+await test('Sandbox: untrusted files cannot open or actuate devices', async () => {
   assert.deepEqual([...SANDBOX_DISALLOWED_TYPES].sort(), ['bci_connect', 'drug_delivery']);
 
   for (const type of SANDBOX_DISALLOWED_TYPES) {
@@ -113,11 +114,11 @@ for (const entry of BUILTIN_ROUTINES) {
     const hiddenResult = importRoutineFile({ text: serializePackage(hidden), fileName: 'hidden.nwroutine' });
     assert.equal(hiddenResult.valid, false, `${type}: sandboxed type in a sub-routine is rejected`);
   }
-}
+});
 
 // --- 4. Bare arrays are wrapped and titled after the file ----------------
 
-{
+await test('Bare arrays are wrapped and titled after the file', async () => {
   const result = importRoutineFile({ text: JSON.stringify([{ time: 0, type: 'calm' }]), fileName: 'my_cool-routine.json' });
   assert.equal(result.valid, true);
   assert.equal(result.package.manifest.title, 'my cool routine');
@@ -127,11 +128,11 @@ for (const entry of BUILTIN_ROUTINES) {
   const broken = importRoutineFile({ text: '{ nope', fileName: 'x.nwroutine' });
   assert.equal(broken.valid, false);
   assert.match(broken.errors[0], /invalid JSON/);
-}
+});
 
 // --- 5. Fork lineage ----------------------------------------------------
 
-{
+await test('Fork lineage', async () => {
   const entry = BUILTIN_ROUTINES[0];
   const source = builtinPackage(entry, [{ time: 0, type: 'calm' }]);
   const fork = forkPackage(source);
@@ -164,11 +165,11 @@ for (const entry of BUILTIN_ROUTINES) {
   // A legacy package with no id has nothing to point back to.
   const legacy = { ...source, manifest: { title: 'Old', author: 'x' } };
   assert.equal(forkPackage(legacy).manifest.parentId, null);
-}
+});
 
 // --- 6. Round trip + manifest id rules ----------------------------------
 
-{
+await test('Round trip + manifest id rules', async () => {
   const pkg = forkPackage(builtinPackage(BUILTIN_ROUTINES[1], [{ time: 0, type: 'calm' }]));
   const text = serializePackage(pkg);
   const parsed = parsePackage(text);
@@ -182,11 +183,11 @@ for (const entry of BUILTIN_ROUTINES) {
 
   assert.equal(packageFileName({ title: 'SynaptiX: Two Minds (fork)' }), 'synaptix-two-minds-fork.nwroutine');
   assert.equal(packageFileName({ title: '!!!' }), 'routine.nwroutine');
-}
+});
 
 // --- 7. Package ids without crypto.randomUUID (insecure context) ---------
 
-{
+await test('Package ids without crypto.randomUUID (insecure context)', async () => {
   const a = generatePackageId();
   assert.match(a, /^[0-9a-f-]{32,36}$/);
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
@@ -196,11 +197,11 @@ for (const entry of BUILTIN_ROUTINES) {
   } finally {
     Object.defineProperty(globalThis, 'crypto', descriptor);
   }
-}
+});
 
 // --- 8. RoutinePlayer.loadPackage + the multi_brain event ----------------
 
-{
+await test('RoutinePlayer.loadPackage + the multi_brain event', async () => {
   const renderer = { params: { style: 0, dualAvatarEnabled: false }, setParams(p) { Object.assign(this.params, p); } };
   const player = new RoutinePlayer(renderer, {}, {});
   assert.ok(KNOWN_EVENT_TYPES.has('multi_brain'), 'multi_brain is a known event type');
@@ -226,6 +227,4 @@ for (const entry of BUILTIN_ROUTINES) {
   player.executeEvent({ time: 0, type: 'multi_brain', enabled: false });
   assert.equal(renderer.params.dualAvatarEnabled, false);
   assert.equal(renderer.params.style, 4.0, 'disabling leaves the style alone');
-}
-
-console.log('test_nwroutine passed');
+});

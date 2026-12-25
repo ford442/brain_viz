@@ -14,7 +14,7 @@ import { showErrorCard, hideErrorCard, switchToWebGLAction } from './ui/error-ca
 import { showToast } from './ui/toast.js';
 
 /** How long the view may go without a frame after an error before the card replaces it. */
-export const FROZEN_AFTER_MS = 4000;
+const FROZEN_AFTER_MS = 4000;
 const POLL_MS = 250;
 
 /** @type {import('./renderer-contract.js').AppRenderer|null} */

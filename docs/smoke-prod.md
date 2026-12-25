@@ -10,12 +10,33 @@ npm run smoke:prod -- http://localhost:4173/brain-viz/      # an already-running
 npm run smoke:prod -- https://test.1ink.us/brain-viz/       # staging
 npm run smoke:prod -- <url> --legs static,webgl --out smoke-out
 npm run smoke:prod -- <url> --expect-sha "$(git rev-parse HEAD)"
+npm run smoke:prod -- --cpu-throttle 4                     # as on a machine 4× slower
 ```
 
 Options: `--legs static,webgl,webgpu,unsupported,stalled` (default all), `--out <dir>`
 (default `smoke-out/`, git-ignored), `--expect-sha <sha>` (fail unless `version.json`
 matches; defaults to `HEAD` when it serves `dist/` itself), `--require-webgpu`
-(no adapter fails instead of skipping the WebGPU leg). Exit 0 = pass, 1 = failure.
+(no adapter fails instead of skipping the WebGPU leg), `--cpu-throttle <factor>`
+(Chromium's CPU throttling on every page). Exit 0 = pass, 1 = failure.
+
+## Nothing depends on how fast the machine draws
+
+Software rendering draws a handful of frames a second, and how many varies from run
+to run. So a step never waits for a length of time: it waits for a condition
+(`framesRendered`, `elapsedTime`, a field value), and where the number of frames
+matters it takes the app off wall time with `window.__routineDebug.frames`
+(`src/frame-stepper.js`):
+
+```js
+const { frames } = window.__routineDebug;
+frames.hold();                 // no more animation frames or routine ticks
+await frames.step(10);         // exactly 10 frames, one field step each, 0.016 s of routine time each
+await frames.step(1, 0.05);    // one frame, the routine advanced by 0.05 s
+frames.release();              // back to the animation-frame loop and the wall clock
+```
+
+Assert on the field as well as on pixels: `renderer.getVoxelDataSnapshot()` says what
+was stimulated and where, whatever the camera makes of it.
 
 ## What fails the run
 
@@ -49,14 +70,18 @@ Each runs on a freshly loaded page, asserts no console/network errors and a draw
 
 1. **Styles** — keys `1`–`5`, then the five style tabs (each tab switch must read back
    in `params.style` and visibly change the frame).
-2. **Stimulus** — every Stimulus-tab button (two hazards, five regions, random pulse,
-   Calm, Reset), and a frontal+occipital pulse must change the frame.
+2. **Stimulus** — with the loop held, every Stimulus-tab button (two hazards, five
+   regions, random pulse, Calm, Reset) must leave its mark on the field (a region
+   button at that region; Calm and Reset leave it quiet), and a frontal pulse must
+   light the frontal region and change the frame.
 3. **Tabs** — all 12 control-panel tabs open.
 4. **Field resolution** — 32³ → 48³ → 32³ (skipped with a note when the adapter does not
    offer 48³).
 5. **Routines** — every bundled `public/routines/*.json` is served and parses; `deep_thought`
-   is loaded from the Exchange tab, plays for 5 s (the clock advances), pauses (the clock
-   stops) and resumes; then the first `.nwroutine` gallery entry is played.
+   is loaded from the Exchange tab and stepped to exactly 2.2 s (its occipital stimulus
+   is in the field), pauses (60 more steps would have moved it), resumes from where it
+   stopped, and then keeps advancing on its own loop; then the first `.nwroutine`
+   gallery entry is played.
 6. **SynaptiX** — style 4, generate a code-native pattern and run the showcase; phantom
    frames must exist and the partner-energy meter must leave 0 %.
 
@@ -66,14 +91,23 @@ Each runs on a freshly loaded page, asserts no console/network errors and a draw
 (errors and warnings), page error, failed request and HTTP error, and the full network
 list; plus the build's `version.json` and entry chunk. `screenshots/<leg>/NN-<step>.png`
 — the page as a user sees it after each flow, and `FAIL-…` / `blank-…` captures on a
-failure. CI uploads `smoke-out/` as the `smoke-prod` artifact.
+failure. CI uploads `smoke-out/` as the `smoke-gating` artifact (`webgpu-smoke` for
+the WebGPU leg).
+
+## Stimulus and frames
+
+The renderers hold one stimulus at a time and apply it in the next field step, so a
+second injection before that step replaces the first
+([issue 454](https://github.com/ford442/brain_viz/issues/454)). A check that clicks two
+stimulus buttons must draw a frame between them.
 
 ## CI
 
-`.github/workflows/ci.yml`: **gating** — `--legs static,webgl,unsupported,stalled`;
-**reported, not gating** — `--legs webgpu` (`continue-on-error`) while headless
-SwiftShader WebGPU is not proven reliable on the runner. It replaced
-`scripts/test_run.py`, which only pinged a server.
+`.github/workflows/ci.yml`: the `smoke` job is **gating**
+(`--legs static,webgl,unsupported,stalled`), on the `dist/` the `build` job uploads;
+the `webgpu-smoke` job runs `--legs webgpu`, **reported, not gating**
+(`continue-on-error`), while headless SwiftShader WebGPU is not proven reliable on
+the runner.
 
 ## Findings this test exists to keep fixed
 

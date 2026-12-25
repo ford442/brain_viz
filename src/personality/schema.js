@@ -23,9 +23,9 @@ export const PERSONALITY_MODULATORS = Object.freeze(['dopamine', 'serotonin', 'a
 /** Optional trait dimensions (0..1). Illustrative inputs to the default region/modulator mix only. */
 export const PERSONALITY_DIMENSIONS = Object.freeze(['openness', 'conscientiousness', 'extraversion', 'agreeableness', 'neuroticism']);
 
-export const PERSONALITY_SOURCE_KINDS = Object.freeze(['character', 'user_impersonation', 'hand_authored', 'captured']);
+const PERSONALITY_SOURCE_KINDS = Object.freeze(['character', 'user_impersonation', 'hand_authored', 'captured']);
 
-export const VOLUME_ENCODINGS = Object.freeze(['u8-base64', 'f32-base64']);
+const VOLUME_ENCODINGS = Object.freeze(['u8-base64', 'f32-base64']);
 
 const TOP_LEVEL_KEYS = new Set([
     'format', 'version', 'id', 'name', 'description', 'source', 'traits', 'tags',
@@ -220,7 +220,7 @@ function parseProfile(v) {
  * @param {string} s
  * @returns {number}
  */
-export function hashString(s) {
+function hashString(s) {
     let h = 0x811c9dc5;
     for (let i = 0; i < s.length; i++) {
         h ^= s.charCodeAt(i);

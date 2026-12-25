@@ -311,7 +311,7 @@ export class TrainingEngine {
     }
 }
 
-export function addHistoryEntry(entry) {
+function addHistoryEntry(entry) {
     const history = readHistory();
     history.unshift(entry);
     writeHistory(history);

@@ -8,7 +8,7 @@
 // fails every frame is stopped and reported instead of spinning for ever.
 
 /** Consecutive failed frames (half a second at 60 FPS) before a loop is given up. */
-export const MAX_CONSECUTIVE_FAILURES = 30;
+const MAX_CONSECUTIVE_FAILURES = 30;
 
 export class FrameGuard {
     /**

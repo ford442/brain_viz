@@ -6,7 +6,7 @@
 import { PNG } from 'pngjs';
 
 /** A pixel counts as "drawn" when some channel differs from the frame's modal colour by more than this. */
-export const CHANNEL_TOLERANCE = 6;
+const CHANNEL_TOLERANCE = 6;
 /** Fewer drawn pixels than this fraction is a blank canvas. A dim idle organic brain is ~20%+; a cleared or white canvas is 0%. */
 export const MIN_DRAWN_FRACTION = 0.02;
 /** Two frames "differ" when at least this fraction of pixels changed by more than CHANNEL_TOLERANCE. */

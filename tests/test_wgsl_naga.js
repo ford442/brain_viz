@@ -11,10 +11,11 @@
 // class in Node, without a GPU.
 //
 // naga is a dev tool, not a dependency: `cargo install naga-cli`, or point
-// $NAGA at a binary. Without one this test says loudly that WGSL was NOT
-// validated and exits 0 (the posture `npm run test:golden` takes without a C++
+// $NAGA at a binary. Without one this test is reported as skipped, saying that
+// WGSL was NOT validated (the posture `npm run test:golden` takes without a C++
 // compiler) — unless REQUIRE_NAGA=1, which makes the skip a failure.
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -47,45 +48,38 @@ function findNaga() {
     return null;
 }
 
-const sources = await collectWgslSources();
-assert.ok(sources.length > 15, `expected to find the WGSL entry-point sources, found ${sources.length}`);
+await test('naga accepts every WGSL entry-point source', async (t) => {
+    const sources = await collectWgslSources();
+    assert.ok(sources.length > 15, `expected to find the WGSL entry-point sources, found ${sources.length}`);
 
-const naga = findNaga();
-if (!naga) {
-    const banner = [
-        '',
-        '!!! test_wgsl_naga SKIPPED — naga not found. WGSL was NOT validated. !!!',
-        `!!! ${sources.length} shader sources went unchecked. Install: cargo install naga-cli`,
-        '!!! (or set $NAGA). Set REQUIRE_NAGA=1 to make this a failure.',
-        '',
-    ].join('\n');
-    console.warn(banner);
-    if (process.env.REQUIRE_NAGA === '1') {
-        console.error('[test_wgsl_naga] REQUIRE_NAGA=1 and naga is missing.');
-        process.exit(1);
+    const naga = findNaga();
+    if (!naga) {
+        const why = `naga not found: ${sources.length} WGSL sources were NOT validated (cargo install naga-cli, or set $NAGA)`;
+        assert.notEqual(process.env.REQUIRE_NAGA, '1', `REQUIRE_NAGA=1 and ${why}`);
+        t.skip(why);
+        return;
     }
-    process.exit(0);
-}
 
-const workDir = mkdtempSync(join(tmpdir(), 'wgsl-naga-'));
-const failures = [];
-try {
-    for (const { id, file, code } of sources) {
-        const path = join(workDir, file);
-        writeFileSync(path, code);
-        // With only an input file, naga parses and validates and writes nothing.
-        const result = spawnSync(naga.bin, [path], { encoding: 'utf8' });
-        if (result.status !== 0) {
-            failures.push(`${id}\n${(result.stderr || result.stdout || '').trim()}`);
+    const workDir = mkdtempSync(join(tmpdir(), 'wgsl-naga-'));
+    const failures = [];
+    try {
+        for (const { id, file, code } of sources) {
+            const path = join(workDir, file);
+            writeFileSync(path, code);
+            // With only an input file, naga parses and validates and writes nothing.
+            const result = spawnSync(naga.bin, [path], { encoding: 'utf8' });
+            if (result.status !== 0) {
+                failures.push(`${id}\n${(result.stderr || result.stdout || '').trim()}`);
+            }
         }
+    } finally {
+        rmSync(workDir, { recursive: true, force: true });
     }
-} finally {
-    rmSync(workDir, { recursive: true, force: true });
-}
 
-assert.equal(
-    failures.length, 0,
-    `naga rejected ${failures.length} of ${sources.length} WGSL sources. Each would fail ` +
-    `createShaderModule() in the browser:\n\n${failures.join('\n\n')}`
-);
-console.log(`test_wgsl_naga passed (${sources.length} WGSL sources validated by naga ${naga.version.replace(/^naga\s*/i, "")})`);
+    assert.equal(
+        failures.length, 0,
+        `naga rejected ${failures.length} of ${sources.length} WGSL sources. Each would fail ` +
+        `createShaderModule() in the browser:\n\n${failures.join('\n\n')}`
+    );
+    t.diagnostic(`${sources.length} WGSL sources validated by naga ${naga.version.replace(/^naga\s*/i, '')}`);
+});

@@ -32,4 +32,3 @@ assert.equal(changedFraction(disc, disc), 0);
 assert.ok(changedFraction(disc, shifted) > MIN_CHANGED_FRACTION, 'moved disc differs');
 assert.equal(changedFraction(disc, black) > MIN_CHANGED_FRACTION, true);
 assert.equal(changedFraction(disc, frame(10, 10, () => [0, 0, 0])), 1, 'size change counts as changed');
-console.log('test_smoke_pixels: OK');

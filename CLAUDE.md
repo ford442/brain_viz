@@ -6,11 +6,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```bash
 npm install                    # Install dependencies
-npm test                       # Headless Node assertions (uniform layout, shaders, naga WGSL validation, tensor physics, routine clock + engine, renderer facade) + lint + typecheck + knip
+npm test                       # Every headless check, side by side: test:unit, check:facade, lint, typecheck, knip
+npm run test:unit              # node --test, one file per topic (uniform layout, shaders, naga, tensor physics, routines, …)
 npm run test:golden            # C++ neural field vs the JS reference (needs a host C++ compiler)
 GOLDEN_WASM=1 npm run test:golden  # + the em++ -msimd128 build under node (needs emsdk)
 npm run bench:wasm             # WASM bte_update() ms/step at 32³/48³/64³ (needs emsdk)
 npm run gen:compile-commands   # clangd graph for wasm/ (host flags; :wasm for the Emscripten graph)
+npm run test:golden:sanitize   # the host golden test under ASan+UBSan, then TSan
 npm run test:all               # npm test + npm run test:golden
 npm run test:wgsl              # WGSL compute shader vs the JS reference on SwiftShader WebGPU (needs a Playwright Chromium)
 npm run typecheck              # tsc --noEmit, checkJs on for src/ minus the @ts-nocheck backlog (see §3b)
@@ -38,7 +40,7 @@ python3 verification/verify_clipmap_webgpu.py  # Optional WebGPU-only clipmap ch
 
 **Neuro-Weaver** is a high-performance 3D volumetric brain visualization engine built with WebGPU and WGSL, with a WebGL2 fallback/debug renderer. It renders stylized brain animations driven by tensor data, supporting five visualization styles (Organic surface, Cyber wireframe, Connectome fibers, Heatmap thermal, and SynaptiX comparative human/AI mode).
 
-**Key tech:** Vanilla JavaScript (ES Modules, no TypeScript), WebGPU graphics API, WGSL compute/rendering shaders, Vite build tool.
+**Key tech:** Vanilla JavaScript (ES Modules, no TypeScript), WebGPU graphics API, WGSL compute/rendering shaders, Vite 8 (Rolldown) build tool.
 
 ## Architecture & Core Components
 
@@ -358,7 +360,8 @@ frames stay over budget.
 5. A script that measures or screenshots a resolution opens `?autoResolution=0`.
 
 ### 4. Minimal Automated Tests
-`npm test` runs headless Node assertions (`tests/test_uniform_layout.js`,
+`npm run test:unit` (part of `npm test`) runs headless Node assertions under
+`node --test`, one file per topic (`tests/test_uniform_layout.js`,
 `tests/test_shader.js`, `tests/test_tensor_physics.js`, `tests/test_region_atlas.js`,
 `tests/test_voxel_dim.js`, `tests/test_clipmap.js`, `tests/test_gpu_capabilities.js`, …) — no WebGPU, no browser — covering uniform-struct
 alignment/drift, fiber geometry, WGSL reserved words, the neural-field

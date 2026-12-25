@@ -31,17 +31,16 @@ Key capabilities:
 | **Graphics API** | WebGPU |
 | **Shading Language** | WGSL (Vertex, Fragment, Compute, Post-Process) |
 | **Math** | Custom `Mat4` library (`math-utils.js`), column-major |
-| **Build Tool** | Vite (minimal config, dev server + bundling) |
+| **Build Tool** | Vite 8, Rolldown (minimal config, dev server + bundling) |
 | **ML Runtime** | ONNX Runtime Web (`onnxruntime-web`) |
 | **[Phase 1] WASM** | Emscripten (C++ → WASM); `BrainTensorEngine` in `wasm/`; JS bridge in `src/wasm-engine.js` |
-| **Test/Verify** | Playwright (in deps), Python scripts for smoke tests and visual verification |
+| **Test/Verify** | `node --test`, Playwright (dev dependency), Python scripts for visual verification |
 | **Deployment** | Manual: `npm run build && npm run deploy` (root `deploy.py`, bundle upload to the storage service; token from `DEPLOY_TOKEN`) |
 
 **Dependencies (`package.json`):**
-- `marked` — Markdown rendering (used in narrative overlays)
 - `onnxruntime-web` — ONNX inference in the browser
-- `playwright` — Browser automation (verification)
-- `vite` — Dev server and build
+
+Dev dependencies include `vite` (dev server and build) and `playwright` (browser checks).
 
 **Browser Requirements:**
 - Chrome 113+ or Edge 113+ with WebGPU enabled for the primary renderer.
@@ -69,7 +68,7 @@ brain_viz/
 │   ├── routine-player.js       # Timed sequence engine (extensible event system)
 │   ├── tensor-player.js        # BCI tensor frame playback + synthetic pattern generators
 │   ├── bci/                     # Live EEG adapters, DSP, tensor projection, recording/replay
-│   ├── tensor-utils.js         # Lightweight `Tensor` helper class (data + shape ops)
+│   ├── tensor-utils.js         # Per-lobe activity statistics of a field
 │   ├── webxr-manager.js        # XR session, stereo rig, navigation, ray stimuli
 │   ├── wasm-engine.js          # [Phase 1] JS loader + bridge for C++ BrainTensorEngine WASM module
 │   ├── inference-engine.js     # SqueezeNet wrapper for AI mode; loads onnx-runtime.js on first use
@@ -100,7 +99,7 @@ brain_viz/
 │   ├── smoke-prod.mjs      # Production smoke test in a real browser — any URL (docs/smoke-prod.md; §4, §7)
 │   ├── smoke-prod.allowlist.json  # The (short, reasoned) list of console/network noise it tolerates
 │   └── lib/pixels.mjs      # Blank-canvas / changed-frame pixel metrics (tests/test_smoke_pixels.js)
-├── tests/                  # Headless Node assertions run by `npm test` (see §7)
+├── tests/                  # Headless `node --test` files, one per topic (see §7)
 │   ├── test_uniform_layout.js  # Uniform-struct alignment/drift against src/shaders/uniform-layout.js
 │   ├── test_shader.js          # Shader/fiber-geometry contract checks
 │   ├── test_tensor_physics.js  # Neural-field fixture (see docs/tensor-physics.md, golden-scenario.js)
@@ -156,7 +155,7 @@ brain_viz/
 - **`routine-player.js`** — Orchestrates timed events (stimulus, camera, lerp, audio, text, choice/branching). Supports sub-routines, procedural generation, CSV parsing, and an extensible handler registry.
 - **`tensor-player.js`** — Generates synthetic BCI patterns (alpha waves, working memory, visual burst, seizure spread, meditation) and loads `.bin`, `.npy`, and `.csv` tensor series.
 - **`bci/`** — Normalizes Muse Classic/Athena and OpenBCI samples, derives alpha/beta/gamma features, projects them into the human tensor, and owns local `.nwbci` recording/replay.
-- **`tensor-utils.js`** — Lightweight `Tensor` helper class providing data validation, `reshape()`, and `normalize()` operations for Float32Array-based tensors.
+- **`tensor-utils.js`** — `computeLobeStats()`: mean and variance of the field per lobe, for sonification.
 - **`webxr-manager.js`** — Owns immersive VR/AR session lifecycle, per-eye WebGL matrices, controller/hand input, lobe viewpoints, and routine-driven XR rig state.
 - **`wasm-engine.js`** — [Phase 1] JavaScript loader and bridge for the C++ `BrainTensorEngine` WASM module. Provides `WasmTensorEngine` class with `init()`, `update()`, `injectStimulus()`, `getTensorData()`, `benchmark()`, and `dispose()`. Gracefully falls back when WASM build is absent.
 - **`main.js`** — Wires the DOM UI to the renderer, sets up keyboard shortcuts, initializes `RoutinePlayer`, `AudioReactor`, `TensorPlayer`, and `InferenceEngine`, runs the main update loop, then loads the feature chunks (`main-features.js`). Also wires the WASM engine toggle UI.
@@ -518,15 +517,17 @@ Automated coverage is deliberately narrow and headless — no Jest/Vitest, no
 browser:
 
 ```bash
-npm test             # uniform layout, shaders, neural-field fixture, routine clock + routine engine, renderer facade check, then lint + typecheck + knip
+npm test             # every headless check side by side, each run to the end: test:unit, check:facade, lint, typecheck, knip
+npm run test:unit    # node --test, one file per topic: uniform layout, shaders, neural-field fixture, routine clock + engine, …
 npm run test:golden  # the C++ engine against the same fixtures (host C++ compiler)
 GOLDEN_WASM=1 npm run test:golden  # + the em++ SIMD build under node (needs emsdk)
 npm run bench:wasm   # bte_update() ms/step at 32³/48³/64³, SIMD vs scalar (needs emsdk)
-npm run test:all     # both
+npm run test:golden:sanitize  # the host golden test under ASan+UBSan, then TSan
+npm run test:all     # npm test + npm run test:golden
 npm run test:wgsl    # the WGSL compute shader against the CPU reference (Playwright Chromium, SwiftShader)
 npm run typecheck    # tsc --noEmit, checkJs on for src/ minus the @ts-nocheck backlog (see §3 and CLAUDE.md)
 npm run lint         # ESLint: eslint:recommended + JSDoc tag validity + bare-32 / routine-clock rules, no formatting rules
-npm run knip         # no orphan modules (knip.json lists script entry points)
+npm run knip         # no unused files, exports or dependencies (knip.json lists script entry points)
 npm run check:bundle # after `npm run build`: entry chunk ≤ 400 kB, first-visit budget, dist/assets/* within 10% of scripts/bundle-budget.json
 npm run verify:hardening # after `npm run build`: device loss, context loss, uncaught errors, bad files, offline, … each end in a recovery or a designed message (docs/performance.md)
 npm run verify:cache -- <url>  # a deployed host's Cache-Control against docs/performance.md § Caching
@@ -585,20 +586,31 @@ python verification/verify_live_input_bus.py    # Live tab mapping matrix UI + o
 
 ### 7.1 CI Contract
 
-`.github/workflows/ci.yml` runs on every push/PR to `main` and gates on:
+`.github/workflows/ci.yml` runs on every push/PR to `main`, one job per kind of check,
+so a failure in one never skips the others. `.github/actions/setup` does `npm ci` and,
+for browser jobs, installs Python Playwright's Chromium.
 
-1. `npm ci`
-2. `npm test` (with `REQUIRE_NAGA=1`, after a cached `cargo install naga-cli`) — headless Node assertions: uniform layout, shaders (including a WGSL reserved-word scan and naga validation of every WGSL source), the neural-field golden fixtures, field resolution, the clipmap (`tests/test_clipmap.js`), and `scripts/check-renderer-facade.mjs` (both renderer backends implement `src/renderer-contract.js`)
-3. (inside `npm test`) `npm run lint` — ESLint (`eslint.config.js`), `npm run typecheck` — `tsc -p jsconfig.json --noEmit` with `checkJs` on for `src/`, minus files marked `// @ts-nocheck — checkJs backlog` — and `npm run knip` (no orphan modules)
-4. `npm run test:golden` — compiles the C++ engine (`BTE_SRCS` in `scripts/wasm_flags.sh`) with the runner's own C++17 compiler (no Emscripten) and checks it against the same fixtures
-5. `npm run build` — frontend-only vite build; the `prebuild` WASM check is advisory and never fails — then `npm run check:bundle` (entry chunk, first visit and per-file size budgets, gating)
-6. `pip install playwright && playwright install chromium`
-7. `npm run smoke:prod -- --legs static,webgl,unsupported,stalled` — the production build in a real browser (`docs/smoke-prod.md`); **gating**, as is `npm run verify:hardening`. The WebGPU leg (`--legs webgpu`) runs next, reported not gating, but it fails (never skips) when an adapter comes up and the canvas is blank
-8. `npm run test:wgsl` — the WGSL oracle (`docs/tensor-physics.md` §9.2); **reported, not gating** (`continue-on-error`), because headless SwiftShader WebGPU is not reliable enough to block on
-9. `npm run verify:webgpu-routine` and `npm run verify:webgpu-styles` — routine playback and per-style pixel regression (pixelmatch vs `verification/goldens/`) on SwiftShader WebGPU; **reported, not gating**, like the oracle. Style diffs are uploaded as the `style-diffs` artifact, and `npm run verify:region-atlas` (the region atlas on both backends, §5.4b) is reported the same way
-10. `python3 verification/verify_suite.py` — the WebGL-fallback (`?renderer=webgl`) Playwright suite described above
+**Gating:**
 
-`node_modules` and the Playwright browser cache are cached across runs. Verification screenshots are uploaded as a build artifact when the job fails. The WASM build (`npm run build:wasm`) stays a local/manual step and is **not** a CI gate unless an Emscripten toolchain is added to the workflow later.
+1. `static` — a matrix of `npm run lint`, `typecheck` (`tsc -p jsconfig.json --noEmit`, `checkJs` on for `src/` minus files marked `// @ts-nocheck — checkJs backlog`), `check:facade` and `knip`.
+2. `unit` — `npm run test:unit` (`node --test`) with `REQUIRE_NAGA=1`, after a cached `cargo install naga-cli`: uniform layout, shaders (WGSL reserved words and naga validation of every WGSL source), the neural-field golden fixtures, field resolution, the clipmap.
+3. `golden` — the C++ engine (`BTE_SRCS` in `scripts/wasm_flags.sh`) built with clang, no Emscripten, against the same fixtures; `BTE_WERROR=1`.
+4. `sanitize` — `npm run test:golden:sanitize` (ASan+UBSan, then TSan) with g++ and `BTE_WERROR=1`.
+5. `build` — `npm run build` and `npm run check:bundle` (entry chunk, first visit and per-file budgets); uploads `dist/`.
+6. `smoke` — `npm run smoke:prod -- --legs static,webgl,unsupported,stalled` on that `dist/` (`docs/smoke-prod.md`).
+7. `hardening` — `npm run verify:hardening`.
+8. `ui-audit` — `npm run ui:audit -- --renderers webgl`.
+9. `verification` — `python3 verification/verify_suite.py`, the WebGL-fallback (`?renderer=webgl`) Playwright suite described above.
+
+**Reported, not gating** (step-level `continue-on-error`, because headless SwiftShader
+WebGPU is not reliable enough to block on):
+
+- `webgpu-smoke` — the WebGPU smoke leg (it fails, never skips, when an adapter comes up and the canvas is blank) and the WebGPU UI audit matrix.
+- `webgpu-checks` — `npm run test:wgsl` (the WGSL oracle, `docs/tensor-physics.md` §9.2), `verify:webgpu-routine`, `verify:webgpu-styles` (pixelmatch vs `verification/goldens/`, diffs uploaded as `style-diffs`) and `verify:region-atlas` (§5.4b).
+
+The WASM build (`npm run build:wasm`) stays a local/manual step and is **not** a CI gate unless an Emscripten toolchain is added to the workflow later.
+
+A browser check never depends on frame rate: it waits for a condition, or holds the loop and steps frames (`window.__routineDebug.frames`, `docs/smoke-prod.md`).
 
 ---
 
@@ -676,6 +688,6 @@ This file is the source of truth other agent-guardrail files sync from — `CLAU
 Dependencies are refreshed automatically on startup by the update script (`npm install`, plus the Python Playwright + Chromium install used by the verification suite). The notes below are non-obvious caveats; standard commands live in §4 and §7 and `package.json`.
 
 - **Use the WebGL renderer for all headless/automated/manual testing in this VM.** WebGPU is not available in the automation browser, so open `http://localhost:5173/?renderer=webgl`. The default `?renderer=webgpu` will show an error overlay or blank canvas here.
-- **The verification suite uses Python Playwright, not the npm `playwright` dependency.** It needs `pip install playwright` and `python3 -m playwright install chromium` (both handled by the update script). Run it with `python3 verification/verify_suite.py`. Each script spawns its *own* dev server on port `5181` (`--strictPort`), so it is independent of any `npm run dev` you have running on `5173`.
+- **The verification suite uses Python Playwright, not the npm `playwright` dependency.** It needs `pip install playwright` and `python3 -m playwright install chromium` (both handled by the update script). Run it with `python3 verification/verify_suite.py`. Each script spawns its *own* dev server (`--strictPort`, ports 5180–5196), running Vite's bin directly (so `terminate()` stops it) with `--bypass-lock` (Vite 8 otherwise refuses a second dev server in one project), so it is independent of any `npm run dev` you have running on `5173`.
 - **`npm run build` is runnable as-is** — it is `vite build` plus an advisory `prebuild` check (`scripts/check_wasm.sh`) that only warns, never fails, when no WASM build is present. It does **not** run `npm run build:wasm` or need Emscripten. Only `npm run build:full` (or `npm run build:wasm` directly) sources Emscripten from `/root/emsdk/emsdk_env.sh` (not installed here) — the WASM engine is optional with a graceful runtime fallback, so only install/activate emsdk if you specifically need WASM hybrid mode.
 - **`verification/` and `dist/` are gitignored**, so screenshots produced by the verify scripts and the Vite build output never dirty the working tree.

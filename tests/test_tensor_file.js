@@ -2,6 +2,7 @@
 // Tensor imports (src/tensor-file.js): good files load, and every malformed one
 // is refused with a message meant for the person who chose it.
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { readBinTensor, readCsvValues, readNpyTensor, readRegionSeries, splitFrames } from '../src/tensor-file.js';
 import { userFacingMessage } from '../src/ui/toast.js';
 import { DEFAULT_VOXEL_DIM, fitField, voxelCountFor } from '../src/voxel-dim.js';
@@ -66,7 +67,7 @@ await refuses(series('time,frontal\n5,1\n1,1'), /increase/);
 await refuses(series('time,frontal\n0,1\n1e9,1'), /longest series/);
 
 // Loaded frames survive a resolution change.
-{
+await test('Loaded frames survive a resolution change', async () => {
     const shown = [];
     const renderer = { voxelDim: DEFAULT_VOXEL_DIM, tensorPlaybackMode: true, setVoxelData: (f) => shown.push(f.length) };
     const player = new TensorPlayer(/** @type {any} */ (renderer));
@@ -77,6 +78,4 @@ await refuses(series('time,frontal\n0,1\n1e9,1'), /longest series/);
     assert.deepEqual(shown, [COUNT, voxelCountFor(48)]);
     const odd = new Float32Array(7);
     assert.equal(fitField(odd, 48), odd, 'a size that fits no grid is left for the caller to refuse');
-}
-
-console.log('test_tensor_file: ok');
+});

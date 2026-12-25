@@ -35,9 +35,6 @@ export const BRICK_CHUNK_DIM = 16;
 /** Tract slots per voxel, as in the coarse `fiberDirections` buffer. */
 export const AFFINITY_SLOTS = 3;
 
-/** Floats per voxel in a baked affinity block: AFFINITY_SLOTS × (dir.xyz, weight). */
-export const AFFINITY_STRIDE = AFFINITY_SLOTS * 4;
-
 /**
  * The largest brick the WebGPU device is provisioned for. `deriveRequiredLimits()`
  * asks for the 3D-texture limit from this (clamped to the adapter, see

@@ -5,6 +5,7 @@
 // on the facing sides.
 
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import {
   avatarLocalMatrices,
   forEachBridgeVertex,
@@ -29,7 +30,7 @@ assert.equal(isMultiBrainActive({}), false);
 
 // --- 2. Avatar transforms (column-major: translation in 12..14) ----------
 
-{
+await test('Avatar transforms (column-major: translation in 12..14)', async () => {
   const { avatarA, partner } = avatarLocalMatrices();
   close(avatarA[12], -MULTI_BRAIN_OFFSET_X, 'avatar A sits left');
   close(partner[12], MULTI_BRAIN_OFFSET_X, 'partner sits right');
@@ -40,11 +41,11 @@ assert.equal(isMultiBrainActive({}), false);
     close(m[13], 0, 'no y offset');
     close(m[14], 0, 'no z offset');
   }
-}
+});
 
 // --- 3. Bridges ------------------------------------------------------------
 
-{
+await test('Bridges', async () => {
   const vertices = [];
   const count = forEachBridgeVertex({}, 0, (position, color) => vertices.push({ position: [...position], color: [...color] }));
   assert.equal(count, BRIDGE_MAX_VERTICES);
@@ -66,14 +67,14 @@ assert.equal(isMultiBrainActive({}), false);
   const coupled = [];
   forEachBridgeVertex({ regions: { frontal: 1 } }, 0, (p, color) => coupled.push([...color]));
   assert.deepEqual(coupled[0].map(v => +v.toFixed(3)), [1, 0.82, 0.35]);
-}
+});
 
 // --- 4. injectAIStimulus lands where the region is ----------------------
 // The partner-side stimulus the mirror-neuron demo uses. Its world -> voxel
 // mapping must invert docs/tensor-physics.md §4.1, or lobe targets fall off
 // the grid and only 'deep' (the origin) ever draws.
 
-{
+await test('injectAIStimulus lands where the region is', async () => {
   const regions = { frontal: [0, 0, 1.2], parietal: [0, 1.0, 0], deep: [0, 0, 0] };
   let written = null;
   const renderer = {
@@ -96,6 +97,4 @@ assert.equal(isMultiBrainActive({}), false);
 
   player.executeEvent({ time: 0, type: 'injectAIStimulus', target: 'parietal', intensity: 0 });
   assert.ok(written.every(v => v === 0), 'intensity 0 clears the partner field (not a full-strength blob)');
-}
-
-console.log('test_multi_brain passed');
+});

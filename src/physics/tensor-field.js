@@ -34,13 +34,13 @@ import { DEFAULT_VOXEL_DIM } from '../voxel-dim.js';
 export const BRAIN_RANGE = Math.fround(1.6);
 
 /** Fiber affinity slots per voxel (each slot is a vec4: dir.xyz, weight). */
-export const FIBER_SLOTS = 3;
+const FIBER_SLOTS = 3;
 
 /** Floats per voxel in a fiber affinity buffer. */
 export const FIBER_STRIDE = FIBER_SLOTS * 4;
 
 /** §8.2 Width of the soft band replacing WGSL's hard `step()` cascade gate. */
-export const CASCADE_GATE_WIDTH = 0.01;
+const CASCADE_GATE_WIDTH = 0.01;
 
 /** Directional sample distance, as a fraction of a voxel. float32 — it quantises. */
 const VOXEL_STEP_SCALE = Math.fround(0.9);
@@ -61,18 +61,18 @@ const VOXEL_STEP_SCALE = Math.fround(0.9);
  */
 const fr = Math.fround;
 
-export const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
-export const clamp01 = (v) => clamp(v, 0, 1);
-export const mix = (a, b, t) => a + (b - a) * t;
+const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+const clamp01 = (v) => clamp(v, 0, 1);
+const mix = (a, b, t) => a + (b - a) * t;
 
-export function smoothstep(edge0, edge1, x) {
+function smoothstep(edge0, edge1, x) {
     if (edge1 === edge0) return x < edge0 ? 0 : 1;
     const t = clamp01((x - edge0) / (edge1 - edge0));
     return t * t * (3 - 2 * t);
 }
 
 /** gaussian_pulse() from render-shared.js HELPERS. */
-export function gaussianPulse(dist, width) {
+function gaussianPulse(dist, width) {
     const k = 4.0 / (width * width);
     return Math.exp(-k * dist * dist);
 }
@@ -173,14 +173,14 @@ export function hypoxiaPhysics(hypoxiaStress, metabolicRate, mitochondrialFuncti
 }
 
 /** §3.3 `avalancheCriticality()`. */
-export function avalancheCriticality(cognitiveLoad, stress, fluidActive) {
+function avalancheCriticality(cognitiveLoad, stress, fluidActive) {
     return clamp01(cognitiveLoad * 0.75 + stress * 0.9 + fluidActive * 0.35);
 }
 
 /** §3.4 `decayRate` at which `lossScale` is exactly 1 (the renderer default). */
-export const DECAY_RATE_BASELINE = 0.96;
+const DECAY_RATE_BASELINE = 0.96;
 /** §3.4 `diffusionRate` at which `diffusionScale` is exactly 1 (the renderer default). */
-export const DIFFUSION_RATE_BASELINE = 0.1;
+const DIFFUSION_RATE_BASELINE = 0.1;
 /** §3.4 `retentionBias` at which every lobe's `regionalLoss` is exactly 1: frontal, occipital, temporal, parietal. */
 export const RETENTION_BASELINE = Object.freeze([0.5, 0.0, 0.2, 0.2]);
 
@@ -275,7 +275,7 @@ export function voxelToWorld(i, dim) {
  * §4.2 Nearest-voxel world-space sample. Mirrors `getVoxelValue()`: positions
  * outside the normalised [0,1] cube read as 0 (no clamping to the border).
  */
-export function sampleVoxel(field, dim, wx, wy, wz) {
+function sampleVoxel(field, dim, wx, wy, wz) {
     const nx = fr(fr(wx / BRAIN_RANGE) * 0.5 + 0.5);
     const ny = fr(fr(wy / BRAIN_RANGE) * 0.5 + 0.5);
     const nz = fr(fr(wz / BRAIN_RANGE) * 0.5 + 0.5);
@@ -296,7 +296,7 @@ export function sampleVoxel(field, dim, wx, wy, wz) {
  * coordinate difference becomes a whole-voxel difference in the value; through
  * a trilinear read it stays a 1-ulp difference. See docs/tensor-physics.md §8.3.
  */
-export function sampleVoxelTrilinear(field, dim, wx, wy, wz) {
+function sampleVoxelTrilinear(field, dim, wx, wy, wz) {
     const gx = fr(fr(fr(fr(wx / BRAIN_RANGE) * 0.5 + 0.5) * dim) - 0.5);
     const gy = fr(fr(fr(fr(wy / BRAIN_RANGE) * 0.5 + 0.5) * dim) - 0.5);
     const gz = fr(fr(fr(fr(wz / BRAIN_RANGE) * 0.5 + 0.5) * dim) - 0.5);

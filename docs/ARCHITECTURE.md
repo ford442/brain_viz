@@ -136,7 +136,7 @@ an exhaustive listing — use `Glob`/`Grep` or an Explore agent for that.
 
 ### Tests, scripts, verification
 
-- **`tests/`** — headless Node assertions (`npm test`): uniform-layout drift, shader
+- **`tests/`** — headless `node --test` files (`npm run test:unit`, part of `npm test`): uniform-layout drift, shader
   contract, naga WGSL validation, tensor-physics fixtures, voxel-dim, Live Input Bus,
   clipmap, WASM loader, and the renderer facade check. CONTRIBUTING.md has the full
   table of checks.

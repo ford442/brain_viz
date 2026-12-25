@@ -12,6 +12,7 @@
 //      context loss → restore returns to a running renderer
 //   7. UI helpers: the Field Resolution selector and the compile pill
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -71,19 +72,19 @@ const reducedLimits = (caps) => Object.fromEntries(
 
 // --- 1. Limit negotiation --------------------------------------------------------
 
-{
+await test('Limit negotiation: a capable adapter is asked for exactly what is needed', async () => {
     const { limits, shortfalls } = negotiateLimits(SPEC_DEFAULTS);
     assert.deepEqual(shortfalls, [], 'the WebGPU defaults hold every supported dim and the clipmap');
     assert.deepEqual(limits, wantedLimits(), 'a capable adapter is asked for exactly what the renderer needs');
     assert.deepEqual(supportedVoxelDimsFor(limits), [...SUPPORTED_VOXEL_DIMS]);
     assert.deepEqual(deriveRequiredLimits({ limits: SPEC_DEFAULTS }), { limits, shortfalls }, 'deriveRequiredLimits() is negotiateLimits() over adapter.limits');
-}
+});
 
 // 8 MiB storage bindings: 48³ fiber directions (5.3 MB) fit, 64³ (12.6 MB) do not.
 const EIGHT_MIB = 8 * 1024 * 1024;
 assert.ok(fiberAffinityByteLengthFor(48) <= EIGHT_MIB && fiberAffinityByteLengthFor(64) > EIGHT_MIB, 'fixture premise');
 const reducedAdapter = reducedLimits({ maxStorageBufferBindingSize: EIGHT_MIB });
-{
+await test('Limits: 8 MiB storage bindings hold 48³ but not 64³', async () => {
     const { limits, shortfalls } = negotiateLimits(reducedAdapter);
     assert.deepEqual(shortfalls, [{ key: 'maxStorageBufferBindingSize', wanted: fiberAffinityByteLengthFor(64), supported: EIGHT_MIB }],
         'the shortfall is recorded, not silently clamped away');
@@ -97,16 +98,16 @@ const reducedAdapter = reducedLimits({ maxStorageBufferBindingSize: EIGHT_MIB })
     assert.equal(caps.tier, 'reduced');
     assert.equal(caps.clipmapSupported, true, 'the clipmap does not depend on the storage binding size');
     assert.ok(caps.notes.some((n) => n.startsWith('64³') && n.includes('maxStorageBufferBindingSize')), 'the note names the limit');
-}
-{
+});
+await test('Limits: too few storage textures drop the clipmap', async () => {
     // Too few storage textures for the brick's correct pass.
     const { limits, shortfalls } = negotiateLimits(reducedLimits({ maxStorageTexturesPerShaderStage: 1 }));
     const caps = webgpuCapabilities({ limits, shortfalls });
     assert.equal(caps.clipmapSupported, false);
     assert.match(caps.clipmapReason, /maxStorageTexturesPerShaderStage/);
     assert.deepEqual(caps.supportedVoxelDims, [...SUPPORTED_VOXEL_DIMS]);
-}
-{
+});
+await test('Limits: an unreported limit is neither requested nor assumed', async () => {
     // A limit the adapter does not report is neither requested nor assumed.
     const partial = { ...SPEC_DEFAULTS };
     delete partial.maxTextureDimension3D;
@@ -114,7 +115,7 @@ const reducedAdapter = reducedLimits({ maxStorageBufferBindingSize: EIGHT_MIB })
     assert.ok(!('maxTextureDimension3D' in limits));
     assert.equal(unmetLimits(limits, { maxTextureDimension3D: 192 })[0].key, 'maxTextureDimension3D', 'an unreported limit counts as unmet');
     assert.deepEqual(unmetLimits({ a: 5 }, { a: 5 }), []);
-}
+});
 assert.deepEqual(voxelDimLimitRequirements(32), {
     maxStorageBufferBindingSize: fiberAffinityByteLengthFor(32),
     maxBufferSize: fiberAffinityByteLengthFor(32),
@@ -197,7 +198,7 @@ await quiet(async () => {
 
 // --- 3. Capabilities are frozen, on both backends ---------------------------------
 
-{
+await test('Capabilities are frozen, on both backends', async () => {
     const caps = webgpuCapabilities({ limits: snapshotLimits(SPEC_DEFAULTS), features: ['timestamp-query'], adapter: summarizeAdapterInfo({ vendor: 'v' }) });
     for (const value of [caps, caps.supportedVoxelDims, caps.limits, caps.shortfalls, caps.adapter, caps.features, caps.notes]) {
         assert.ok(Object.isFrozen(value), 'capabilities must be deeply frozen');
@@ -221,11 +222,11 @@ await quiet(async () => {
     assert.equal(pending.initialized, false);
     assert.deepEqual(pending.supportedVoxelDims, []);
     assert.equal(createCapabilities({ supportedVoxelDims: [64, 32] }).maxVoxelDim, 64);
-}
+});
 
 // --- 4. Shader diagnostics ----------------------------------------------------------
 
-{
+await test('Shader diagnostics: compilation messages carry file, line and column', async () => {
     const code = 'fn a() {}\n@fragment fn main() -> @location(0) vec4<f32> {\n    return vec4<f32>(oops);\n}';
     const [d] = formatCompilationMessages('post-fx.js:postFragmentShader', code, [
         { type: 'error', lineNum: 3, linePos: 22, message: "unresolved value 'oops'" },
@@ -259,8 +260,8 @@ await quiet(async () => {
     const unchecked = { createShaderModule: () => ({ getCompilationInfo: async () => { checked = true; return { messages: [] }; } }) };
     await createCheckedShaderModule(/** @type {any} */ (unchecked), 'u', 'x', { check: false });
     assert.equal(checked, false, 'production builds do not await compilation info');
-}
-{
+});
+await test('Shader diagnostics: error scopes bracket one pipeline', async () => {
     // Error scopes bracket exactly one pipeline's calls, synchronously.
     const makeDevice = ({ reject = null, scopeError = null } = {}) => {
         const log = [];
@@ -283,11 +284,11 @@ await quiet(async () => {
         /\[pipeline field-step\] layout mismatch/);
     await assert.rejects(createCheckedPipeline(/** @type {any} */ (makeDevice()), 'render', 'throws', () => { throw new Error('sync'); }),
         /\[pipeline throws\] sync/, 'a synchronous throw still pops the scope and names the pipeline');
-}
+});
 
 // --- 5. Pipeline groups --------------------------------------------------------------
 
-{
+await test('Pipeline groups', async () => {
     class StubRenderer {
         constructor() {
             this.device = {};
@@ -347,11 +348,11 @@ await quiet(async () => {
     assert.equal(await pending3, false);
     assert.equal(r3.patchPipeline, undefined, 'a pipeline for the old scene format is never assigned');
     await assert.rejects(r3.loadPipelineGroup('nope'), /Unknown pipeline group/);
-}
+});
 
 // --- 6. WebGL2 lifecycle ------------------------------------------------------------
 
-{
+await test('WebGL2 lifecycle: every GL object is in GL_RESOURCE_KEYS', async () => {
     // Every GL object a mixin creates must be in GL_RESOURCE_KEYS, or restore
     // and teardown silently miss it.
     const dir = join(ROOT, 'src', 'brain-renderer-webgl');
@@ -387,8 +388,8 @@ await quiet(async () => {
     assert.equal(r.meshProgram, null);
     assert.equal(r.meshBuffers.position, null);
     assert.deepEqual(deleted, ['tvao', 'tpos'], 'after a context loss handles are dropped, not deleted');
-}
-{
+});
+await test('WebGL2 lifecycle: context loss and restore', async () => {
     const { BrainRendererWebGL } = await import('../src/brain-renderer-webgl.js');
     const listeners = {};
     const canvas = {
@@ -435,11 +436,11 @@ await quiet(async () => {
 
     r.destroy();
     assert.equal((listeners.webglcontextlost ?? []).length, 0, 'destroy() removes the context listeners');
-}
+});
 
 // --- 7. UI helpers ------------------------------------------------------------------
 
-{
+await test('UI helpers', async () => {
     const option = (value) => ({ value: String(value), disabled: false, title: '', textContent: `${value}³` });
     const select = { options: [option(32), option(48), option(64)] };
     assert.deepEqual(applyVoxelDimCapabilities(select, pendingCapabilities('webgpu')), [], 'nothing is disabled before the device is known');
@@ -456,6 +457,4 @@ await quiet(async () => {
     assert.match(text, /fields\s+32³ 48³/);
     assert.match(text, /maxStorageBufferBindingSize 8388608 < 12582912/);
     assert.match(describeGpuDiagnostics({ capabilities: pendingCapabilities('webgpu') }), /initialising/);
-}
-
-console.log('test_gpu_capabilities passed');
+});

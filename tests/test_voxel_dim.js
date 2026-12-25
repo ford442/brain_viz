@@ -342,5 +342,3 @@ assert.deepEqual(gl.log, ['geometry', 'deleteVao', 'deleteBuffer', 'deleteBuffer
 
 assert.throws(() => gl.setVoxelDim(7), /not a supported voxel dimension/);
 assert.equal(gl.voxelDim, 48);
-
-console.log('test_voxel_dim passed');

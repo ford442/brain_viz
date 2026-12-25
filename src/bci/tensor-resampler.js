@@ -1,8 +1,5 @@
 import { DEFAULT_VOXEL_DIM, normalizeVoxelDim, voxelCountFor } from '../voxel-dim.js';
 
-/** Voxels in the default 32³ field. Kept as a named export for existing callers. */
-const VOXEL_COUNT = voxelCountFor(DEFAULT_VOXEL_DIM);
-
 export const MUSE_CHANNEL_MAP = Object.freeze({
     TP9: 'temporalLeft',
     AF7: 'frontalLeft',
@@ -118,5 +115,3 @@ export class TensorResampler {
         for (let i = 0; i < output.length; i++) output[i] += mask[i] * strength;
     }
 }
-
-export { VOXEL_COUNT };

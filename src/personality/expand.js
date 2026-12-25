@@ -63,7 +63,7 @@ export function resolveRegionWeights(record) {
  * @param {Readonly<PersonalityRecord>} record
  * @returns {Record<string, number>}
  */
-export function resolveModulatorWeights(record) {
+function resolveModulatorWeights(record) {
     const d = record.dimensions;
     /** @type {Record<string, number>} */
     const derived = d ? {

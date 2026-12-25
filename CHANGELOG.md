@@ -22,7 +22,7 @@ The first tagged release of Neuro-Weaver. It replaces the December 2025 build th
   neurofeedback training, sessions and personality records.
 - **WASM engine:** in the source tree (C++, SIMD, worker), **not shipped** in this release build.
   `npm run build:full` includes it (needs emsdk).
-- **Smaller first load:** the entry chunk is 365 kB; ONNX Runtime and the model are not requested until used.
+- **Smaller first load:** the entry chunk is 359 kB; ONNX Runtime and the model are not requested until used.
 - **Designed failures:** a lost GPU device or WebGL context, uncaught errors, bad files and refused
   permissions end in a recovery, a message or an error card (`docs/performance.md`).
 

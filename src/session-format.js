@@ -9,13 +9,16 @@
 import { DEFAULT_VOXEL_DIM, assertVoxelDim, voxelCountFor } from './voxel-dim.js';
 
 export const NWS_MAGIC = 'NWS1';
-export const MAX_SESSION_BYTES = 512 * 1024 * 1024;
-export const MAX_MANIFEST_BYTES = 1024 * 1024;
+const MAX_SESSION_BYTES = 512 * 1024 * 1024;
+const MAX_MANIFEST_BYTES = 1024 * 1024;
+/** @public verification/verify_session.py imports this in the browser. */
 export const MAX_CHUNK_BYTES = 16 * 1024 * 1024;
 /**
  * Values in a default-resolution (32³) tensor chunk. Retained as a named
  * export for callers that only ever deal with the default grid; anything that
  * can see more than one resolution should use `tensorValueCountFor(dim)`.
+ *
+ * @public verification/verify_session.py imports this in the browser.
  */
 export const TENSOR_VALUE_COUNT = voxelCountFor(DEFAULT_VOXEL_DIM);
 
@@ -24,7 +27,7 @@ export const TENSOR_VALUE_COUNT = voxelCountFor(DEFAULT_VOXEL_DIM);
  * @param {number} dim
  * @returns {number}
  */
-export function tensorValueCountFor(dim) {
+function tensorValueCountFor(dim) {
     return voxelCountFor(assertVoxelDim(dim, 'NWS1 tensor dimension'));
 }
 
