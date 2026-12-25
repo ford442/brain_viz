@@ -11,4 +11,6 @@
 -I.
 -Wall
 -Wextra
+-Wshadow
+-Wconversion
 -ffp-contract=off

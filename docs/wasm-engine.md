@@ -209,7 +209,7 @@ derived from `scripts/wasm_flags.sh`, never retyped:
 
 | Graph | How | Flags | What the editor sees |
 |---|---|---|---|
-| Fresh clone | nothing — `wasm/compile_flags.txt` is checked in | `-std=c++17 -ffp-contract=off -Wall -Wextra` | host build; SIMD branch inactive |
+| Fresh clone | nothing — `wasm/compile_flags.txt` is checked in | `-std=c++17 -ffp-contract=off -Wall -Wextra -Wshadow -Wconversion` | host build; SIMD branch inactive |
 | Host | `npm run gen:compile-commands` (no emsdk needed) | `BTE_HOST_FLAGS` — exactly `test_golden.sh`'s, `-O2 -ffp-contract=off` | host build; SIMD branch inactive |
 | Emscripten | `npm run gen:compile-commands:wasm`, or any `build_wasm.sh` run | `em++ --cflags` (wasm32 target, sysroot) + `BTE_CLANG_FLAGS` + `-msimd128` | `__EMSCRIPTEN__`, `__wasm_simd128__`, `<wasm_simd128.h>` — the shipped code path |
 
@@ -438,6 +438,7 @@ why each one has to.
 ```bash
 npm run test:golden                  # C++ engine (host build) vs the JS reference's fixtures
 GOLDEN_WASM=1 npm run test:golden    # + the em++ -O3 -flto -msimd128 build, under node
+npm run test:golden:sanitize         # the host build under ASan+UBSan, then TSan
 npm run test:all                     # npm test + npm run test:golden
 ```
 
@@ -659,6 +660,13 @@ If the WASM build has not been run, the engine worker cannot start, the browser 
 makes the glue a real ES module (`brain_tensor_engine.mjs`) that
 `src/wasm-engine.js` imports from a URL built off `import.meta.env.BASE_URL`, so
 it resolves under `base: '/brain-viz/'` instead of 404ing at the host root.
+
+Every graph warns on `-Wall -Wextra -Wshadow -Wconversion`; `BTE_WERROR=1`
+(set in CI) turns a warning into an error. Clang's `-Wconversion` includes
+`-Wsign-conversion` and GCC's C++ one does not, so CI compiles with both.
+`BTE_SANITIZE=address,undefined` or `thread` instruments the host build and
+nothing else. A sanitizer report aborts the test; the hashes are the same as
+the plain build's.
 
 Two flags are deliberately **off**:
 

@@ -11,6 +11,12 @@
 #       and requires every build to print the SAME hashes: the Phase D z-slab
 #       step must be bit-identical at any thread count (wasm/src/thread_pool.h).
 #       3 is there because 48 planes do not split evenly into 3 slabs.
+#   BTE_SANITIZE=address,undefined bash scripts/test_golden.sh
+#   BTE_SANITIZE=thread bash scripts/test_golden.sh
+#       the same builds under ASan+UBSan or TSan; `npm run test:golden:sanitize`
+#       runs both. A report aborts the test. TSan on a kernel with high-entropy
+#       ASLR may stop with "unexpected memory mapping": lower it with
+#       `sudo sysctl vm.mmap_rnd_bits=28`.
 #   GOLDEN_WASM=1 bash scripts/test_golden.sh
 #       additionally builds the same test with em++ three ways — the release
 #       target flags (-O3 -flto -msimd128), the same without -msimd128, and with
