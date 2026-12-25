@@ -526,7 +526,9 @@ async function flowRoutines(leg, baseUrl) {
         await page.click('button[title="Play / Pause"]');
         await page.waitForFunction(() => window.__routineDebug.player.isPlaying, null, { timeout: 10_000 });
         const r0 = await t();
-        await page.waitForTimeout(1500);
+        // The clock moves at most 0.1 s per drawn frame (src/routine-engine/clock.js), and by now the
+        // routine is in Connectome, the slowest style: a fixed wait can see too few frames. Wait for the progress.
+        await page.waitForFunction((from) => window.__routineDebug.player.elapsedTime > from + 0.3, r0, { timeout: 30_000 }).catch(() => {});
         const r1 = await t();
         if (!(r1 > r0 + 0.3)) throw new Error(`routine did not resume (${r0} -> ${r1})`);
         if (r0 < p1 - 0.5) throw new Error(`"resume" restarted the routine instead of continuing it (paused at ${p1.toFixed(1)} s, resumed at ${r0.toFixed(1)} s)`);
