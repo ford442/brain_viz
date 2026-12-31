@@ -195,6 +195,28 @@ measured in texels, and WebGL2 point sizes, scale with the ratio (`pixelRatio` u
 At 2× there are four times the pixels, so a GPU limited by them pays up to four times
 the scene and post passes until the governor reacts. The field passes cost the same.
 
+## Idle main-thread time (`npm run bench:idle`)
+
+What the main thread spends on a frame with nothing going on. Per-frame UI work is
+registered on one scheduler (`src/frame-tasks.js`) and writes to the DOM only when a
+value changes (`src/ui/dom-write.js`), so an idle frame should cost no style or layout.
+
+```bash
+npm run build && npm run bench:idle                      # -- --renderer webgpu
+```
+
+`ui` holds the renderer, leaving the application's own loop; `app` lets it draw. Before
+and after the scheduler replaced the single update loop, on 4 cores of a 2.3 GHz Xeon
+(SwiftShader, no GPU), 1440×900, milliseconds of main-thread time per frame, median of
+7×240 frames, the two builds run alternately twice:
+
+| WebGL2 | script | style | layout | task |
+|---|---|---|---|---|
+| `ui`, before | 0.23 / 0.32 | 0.06 / 0.09 | 0.40 / 0.54 | 1.73 / 2.32 |
+| `ui`, after | 0.20 / 0.10 | 0.00 / 0.00 | 0.00 / 0.00 | 0.40 / 0.20 |
+| `app`, before | 89.7 / 86.9 | 0.10 / 0.09 | 0.51 / 0.52 | 91.7 / 89.0 |
+| `app`, after | 86.1 / 82.0 | 0.02 / 0.01 | 0.12 / 0.10 | 87.0 / 82.8 |
+
 ## Memory (`npm run soak`)
 
 A looping routine runs while styles, resolutions, stimuli and AI patterns keep
