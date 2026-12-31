@@ -13,15 +13,7 @@
 // visualizerAPI.featuresReady).
 import { showToast } from './ui/toast.js';
 
-/**
- * @typedef {Object} FeatureContext Everything a feature may be wired to.
- * @property {any} renderer
- * @property {any} player
- * @property {any} audioReactor
- * @property {any} synaptixEngine
- * @property {any} tensorPlayer
- * @property {Record<string, HTMLElement>} slots Placeholders that keep the panels' order in #controls.
- */
+/** @typedef {import('./app-context.js').AppContext} AppContext */
 
 /**
  * @typedef {Object} FeatureDef
@@ -30,7 +22,7 @@ import { showToast } from './ui/toast.js';
  * @property {string} [tab] Tab whose button retries a failed load.
  * @property {string[]} [after] Features to load first; one that failed is passed as undefined.
  * @property {() => Promise<any>} load
- * @property {(mod: any, ctx: FeatureContext, features: Record<string, any>) => unknown} setup
+ * @property {(mod: any, app: AppContext, features: import('./app-context.js').LoadedFeatures) => unknown} setup
  */
 
 /** @type {readonly FeatureDef[]} */
@@ -53,12 +45,12 @@ export const FEATURES = Object.freeze([
     {
         id: 'bci', label: 'The BCI panel', tab: 'tab-bci',
         load: () => import('./ui-bci-panel.js'),
-        setup: (m, c) => m.setupBciPanel(c.renderer, null, c.tensorPlayer, c.player),
+        setup: (m, c) => m.setupBciPanel(c),
     },
     {
         id: 'session', label: 'The Session panel', tab: 'tab-session', after: ['bci'],
         load: () => import('./ui-session-panel.js'),
-        setup: (m, c, f) => m.setupSessionPanel(c.renderer, c.tensorPlayer, f.bci ?? null, c.player, c.synaptixEngine),
+        setup: (m, c, f) => m.setupSessionPanel(c, f.bci ?? null),
     },
     {
         id: 'xr', label: 'The XR panel', tab: 'tab-xr',
@@ -78,23 +70,23 @@ export const FEATURES = Object.freeze([
     {
         id: 'training', label: 'Training Mode', tab: 'tab-training', after: ['bci'],
         load: () => import('./main-training-integration.js'),
-        setup: (m, c, f) => m.setupTrainingIntegration(c.renderer, c.player, c.audioReactor, c.synaptixEngine, f.bci ?? null),
+        setup: (m, c, f) => m.setupTrainingIntegration(c, f.bci ?? null),
     },
     {
         id: 'liveInput', label: 'The Live Input panel', tab: 'tab-live', after: ['bci', 'training'],
         load: () => import('./main-live-input-integration.js'),
-        setup: (m, c, f) => m.setupLiveInput(c.renderer, c.player, c.audioReactor, f.bci ?? null, f.training ?? null, c.synaptixEngine),
+        setup: (m, c, f) => m.setupLiveInput(c, f.bci ?? null),
     },
 ]);
 
 /**
  * Load every feature. Resolves when each has either been set up or failed.
- * @param {FeatureContext} ctx
+ * @param {AppContext} app
  * @param {Record<string, any>} features Filled in as features arrive; the update loop reads it every frame.
  * @param {readonly FeatureDef[]} [defs]
  * @returns {Promise<{ failed: string[] }>}
  */
-export async function loadFeatures(ctx, features, defs = FEATURES) {
+export async function loadFeatures(app, features, defs = FEATURES) {
     /** @type {Map<string, Promise<boolean>>} */
     const pending = new Map();
 
@@ -121,7 +113,7 @@ export async function loadFeatures(ctx, features, defs = FEATURES) {
             return false;
         }
         try {
-            features[def.id] = setupResult(def.setup(mod, ctx, features));
+            features[def.id] = setupResult(def.setup(mod, app, features));
             return true;
         } catch (error) {
             // Half-wired: a retry would attach its listeners twice.

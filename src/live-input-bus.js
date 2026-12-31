@@ -57,6 +57,9 @@ export class LiveInputBus {
     constructor(renderer) {
         this.renderer = renderer;
         this.enabled = true;
+        /** Sources the Live tab connects on request (MIDI, heart rate).
+         * @type {Record<string, import('./live-midi-source.js').LiveMidiSource|import('./live-hr-source.js').LiveHrSource>} */
+        this.deviceSources = {};
         /** @type {Map<string, {hz:number, features:string[], sample:Function}>} */
         this.sources = new Map();
         this.mappings = [];

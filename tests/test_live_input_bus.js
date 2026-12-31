@@ -267,7 +267,8 @@ await test('External packets expose only valid numeric channels', async () => {
     globalThis.WebSocket = class {
         constructor(url) { assert.equal(url, 'wss://example.test/live'); socket = this; }
     };
-    const bus = setupLiveInputIntegration(makeRenderer(), {}, { getFeatures: () => ({}) }, null, null, null);
+    const bus = setupLiveInputIntegration(
+        { renderer: makeRenderer(), player: {}, audioReactor: { getFeatures: () => ({}) }, synaptixEngine: null }, null);
     let changes = 0;
     windowMock.addEventListener('live-input-features-changed', () => changes++);
     socket.onmessage({ data: JSON.stringify({ channels: {

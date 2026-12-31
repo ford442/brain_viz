@@ -131,17 +131,28 @@ four warnings in this headless SwiftShader Chromium. It is the software composit
 reading the canvas back to present it, so there is nothing to remove. It is a
 `console.warning` (recorded in `smoke-report.json`), never an error.
 
-### Known behaviour (reported, not asserted)
+### Keys 1–5
 
-Keys `1`–`5` switch the visualization mode **and** fire the mini-routines `'1'` Surprise
-(→ Connectome, zoom 2.5), `'2'` Calm, `'3'` Scan, `'4'` Serotonin (→ Connectome) and
-`'5'` Epiphany (`src/main-routine-engine.js`), which then set their own style/camera a
-frame later. After pressing `5` (labelled SynaptiX) `params.style` is 2, and after `3`
-(Scan) the WebGPU canvas is entirely blank (`sliceZ = -1.5` clips the whole brain away)
-until the slice sweeps back — measured 0 % drawn at +1.5 s … +9 s. The smoke test
-therefore asserts the style **tabs** deterministically (on a fresh page) and only
-requires the hotkeys to run without an error while frames keep coming; it records the
-drawn fraction per key without asserting it.
+The smoke test presses `5` down to `1` on a fresh page and requires each to leave
+`params.style` at its labelled mode, to start no routine, and to draw.
+
+### Content-Security-Policy
+
+`scripts/csp.mjs` is the policy. `vite preview` sends it, and
+`deploy/apache.htaccess` and `deploy/nginx-isolation.conf` repeat it
+(`tests/test_csp.js` fails when they differ). The smoke test requires the header,
+with no `'unsafe-inline'` or `'unsafe-eval'` for scripts, and turns every
+`securitypolicyviolation` into a failed step. **A host that does not send the
+header yet fails the `static` leg.**
+
+| Directive | Why it is not just `'self'` |
+|---|---|
+| `script-src` | `'wasm-unsafe-eval'` for ONNX Runtime and the C++ engine; the hash of the inline boot script |
+| `worker-src` | `blob:` for thread workers |
+| `style-src`, `font-src` | Google Fonts; `style-src-attr 'unsafe-inline'` for the templates' `style=""` |
+| `connect-src` | `ws://127.0.0.1:*` and `ws://localhost:*` (BCI and live-input bridges), `wss:` (bridges elsewhere), `https:` (routine `sound` events may name any URL) |
+
+The dev server sends no policy: Vite's hot reload injects `<style>` elements.
 
 On WebGPU, SynaptiX with no partner/phantom data draws a silhouette at under 3/255 per
 channel — to a user, a black screen until a pattern is generated. The style-tab step
@@ -160,8 +171,7 @@ npm run ui:audit -- --renderers webgl --sizes 1280x800 --no-states
 ```
 
 **Matrix.** For each renderer (`webgpu`, `webgl`) × viewport (1920×1080, 1280×800,
-768×1024, 390×844) × style (switched with the mode pills, not the `1`–`5` hotkeys, which
-also start a mini-routine), in the default state, it saves `matrix/<renderer>-<size>-<style>.png`
+768×1024, 390×844) × style (switched with the mode pills), in the default state, it saves `matrix/<renderer>-<size>-<style>.png`
 and fails on:
 
 - two visible chrome elements overlapping (`#controls`, the shortcuts panel, the Director

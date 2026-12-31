@@ -12,6 +12,7 @@
 // `setHdrOutput?.()`), so it works — with less to say — on the WebGL2 fallback.
 
 import { formatDiagnosticsReport } from './renderer-capabilities.js';
+import { setText } from './ui/dom-write.js';
 
 const fmt = (value, digits = 2) => (typeof value === 'number' && Number.isFinite(value) ? value.toFixed(digits) : '—');
 
@@ -99,9 +100,12 @@ function gpuDiagnosticsReport(renderer) {
 /**
  * Mount the panel and the compile pill.
  * @param {any} renderer - A BrainRendererFacade.
+ * @param {import('./frame-tasks.js').FrameTasks} frameTasks
  * @param {Document} [doc]
  */
-export function setupGpuDiagnosticsPanel(renderer, doc = document) {
+export function setupGpuDiagnosticsPanel(renderer, frameTasks, doc = document) {
+    const listeners = new AbortController();
+    const { signal } = listeners;
     const out = doc.getElementById('gpu-diagnostics');
     const shaderOut = doc.getElementById('gpu-shader-messages');
     const copyBtn = doc.getElementById('btn-copy-gpu-diagnostics');
@@ -118,7 +122,7 @@ export function setupGpuDiagnosticsPanel(renderer, doc = document) {
 
     const showPipelineStatus = (status) => {
         const state = compileStatusText(status);
-        pill.textContent = state ? state.text : '';
+        setText(pill, state ? state.text : '');
         pill.classList.toggle('visible', Boolean(state));
         pill.classList.toggle('error', Boolean(state?.error));
     };
@@ -126,11 +130,11 @@ export function setupGpuDiagnosticsPanel(renderer, doc = document) {
     const showShaderMessages = () => {
         if (!shaderOut) return;
         const errors = (renderer.shaderDiagnostics ?? []).filter((d) => d.type === 'error');
-        shaderOut.textContent = errors.map((d) => d.text).join('\n');
+        setText(shaderOut, errors.map((d) => d.text).join('\n'));
     };
 
     const update = () => {
-        if (out) out.textContent = describeGpuDiagnostics(renderer);
+        setText(out, describeGpuDiagnostics(renderer));
         if (typeof renderer.getPipelineStatus === 'function') showPipelineStatus(renderer.getPipelineStatus());
         showShaderMessages();
         if (hdr) {
@@ -145,8 +149,8 @@ export function setupGpuDiagnosticsPanel(renderer, doc = document) {
     };
 
     const canvas = renderer.canvas;
-    canvas?.addEventListener?.('neuroweaver:pipelines', (e) => showPipelineStatus(/** @type {CustomEvent} */ (e).detail));
-    canvas?.addEventListener?.('neuroweaver:shader-diagnostics', () => { showShaderMessages(); update(); });
+    canvas?.addEventListener?.('neuroweaver:pipelines', (/** @type {Event} */ e) => showPipelineStatus(/** @type {CustomEvent} */ (e).detail), { signal });
+    canvas?.addEventListener?.('neuroweaver:shader-diagnostics', () => { showShaderMessages(); update(); }, { signal });
 
     hdr?.addEventListener('change', async () => {
         const wanted = hdr.checked;
@@ -159,7 +163,7 @@ export function setupGpuDiagnosticsPanel(renderer, doc = document) {
         }
         if (!ok && copyStatus) copyStatus.textContent = wanted ? 'HDR output unavailable on this display/browser.' : 'Could not return to SDR output.';
         update();
-    });
+    }, { signal });
 
     copyBtn?.addEventListener('click', async () => {
         const report = gpuDiagnosticsReport(renderer);
@@ -171,15 +175,15 @@ export function setupGpuDiagnosticsPanel(renderer, doc = document) {
             if (out) out.textContent = report;
             if (copyStatus) copyStatus.textContent = 'Clipboard unavailable — the report is shown above to copy by hand.';
         }
-    });
+    }, { signal });
 
     update();
-    const timer = setInterval(update, 1000);
+    const task = frameTasks.add('gpu-diagnostics', update, { hz: 1 });
     // Same convention as __clipmapDebug: a console/automation handle.
     /** @type {any} */ (window).__gpuDiagnostics = {
         renderer,
         report: () => gpuDiagnosticsReport(renderer),
         describe: () => describeGpuDiagnostics(renderer),
     };
-    return { update, dispose: () => { clearInterval(timer); pill.remove(); } };
+    return { update, dispose: () => { listeners.abort(); task.dispose(); pill.remove(); } };
 }

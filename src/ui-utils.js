@@ -1,9 +1,15 @@
-// @ts-nocheck — checkJs backlog; see the comment in jsconfig.json before removing.
+// @ts-check
+/** @typedef {import('./renderer-contract.js').AppRenderer} AppRenderer */
+/** @typedef {import('./main-dom.js').UIInputs} UIInputs */
+/** @typedef {import('./main-dom.js').UILabels} UILabels */
+
 export class FilterUIOverlay {
+    /** @param {HTMLElement} canvas */
     constructor(canvas) {
         this.canvas = canvas;
     }
 
+    /** @param {string} filterString */
     applyFilter(filterString) {
         if (this.canvas) {
             this.canvas.style.filter = filterString;
@@ -11,162 +17,208 @@ export class FilterUIOverlay {
     }
 }
 
+/** @param {string} id */
+const byId = (id) => document.getElementById(id);
+/** @param {string} id */
+const inputById = (id) => /** @type {HTMLInputElement|null} */ (document.getElementById(id));
+
+/** Parameters each visualization style starts from. */
+const STYLE_PRESETS = /** @type {Record<number, Record<string, number>>} */ ({
+    4: { frequency: 3.0, smoothing: 0.85, amplitude: 0.8 },
+    3: { amplitude: 1.0, smoothing: 0.95 },
+    2: { frequency: 8.0, smoothing: 0.2, amplitude: 1.5 },
+    1: { frequency: 5.0, smoothing: 0.5 },
+    0: { frequency: 2.0, smoothing: 0.9 },
+});
+
+/** Sliders that "Calm" resets to the renderer's values. */
+const CALM_KEYS = ['amplitude', 'frequency', 'smoothing', 'colorShift', 'sparkle', 'pointCloudDensity', 'fiberCoupling', 'shake', 'stress', 'cortisol', 'heavyMetal', 'cognitiveLoad', 'fluidActive', 'fogDensity', 'aberration', 'grain', 'focus', 'aperture', 'ambientLight', 'dirIntensity', 'lightDirX', 'lightDirY', 'lightDirZ'];
+
+/** Stimulus buttons and where in the brain they inject. */
+const REGION_BUTTONS = /** @type {const} */ ([
+    { id: 'stim-frontal', pos: [0, 0, 1.2] },
+    { id: 'stim-occipital', pos: [0, 0, -1.2] },
+    { id: 'stim-parietal', pos: [0, 1.0, 0] },
+    { id: 'stim-temporal', pos: [1.0, 0, 0] },
+    { id: 'stim-deep', pos: [0, 0, 0] },
+]);
+
+/** @param {HTMLElement|null} btn */
+function flashButton(btn) {
+    if (!btn) return;
+    btn.classList.remove('flashing');
+    void btn.offsetWidth;
+    btn.classList.add('flashing');
+    setTimeout(() => btn.classList.remove('flashing'), 600);
+}
+
+function glowRegionButtons() {
+    for (const btn of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.btn-region'))) {
+        btn.classList.remove('calm-glow');
+        void btn.offsetWidth;
+        btn.classList.add('calm-glow');
+        setTimeout(() => btn.classList.remove('calm-glow'), 800);
+    }
+}
+
+/**
+ * Wire the sliders, stimulus buttons and paint brush.
+ * @param {AppRenderer} renderer
+ * @param {UIInputs} uiInputs
+ * @param {UILabels} uiLabels
+ * @param {import('./paint-controller.js').PaintController|null} [paintController]
+ * @returns {{ dispose: () => void }}
+ */
 export function initUIControls(renderer, uiInputs, uiLabels, paintController) {
-    // [Neuro-Weaver] Sync UI State with Renderer Params
-    const syncParam = (paramKey, paramValue) => {
-        const floatVal = parseFloat(paramValue);
-        renderer.setParams({ [paramKey]: floatVal });
-        if (uiLabels[paramKey]) uiLabels[paramKey].textContent = floatVal.toFixed(2);
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    const inputs = /** @type {Record<string, HTMLInputElement|HTMLSelectElement|null|undefined>} */ (uiInputs);
+    const labels = /** @type {Record<string, HTMLElement|null|undefined>} */ (uiLabels);
+
+    /**
+     * @param {string} id
+     * @param {(element: HTMLInputElement) => void} run
+     */
+    const onClick = (id, run) => {
+        const element = inputById(id);
+        element?.addEventListener('click', () => run(element), { signal });
+    };
+    /**
+     * @param {string} id
+     * @param {(value: number) => void} run
+     */
+    const onInput = (id, run) => {
+        const element = inputById(id);
+        element?.addEventListener('input', () => run(parseFloat(element.value)), { signal });
     };
 
-    // Attach listeners to all inputs
-    Object.keys(uiInputs).forEach(key => {
-        const inputEl = uiInputs[key];
-        if (!inputEl) return;
-        syncParam(key, inputEl.value);
-        if (inputEl.tagName === 'SELECT') return;
-        inputEl.addEventListener('input', (evt) => syncParam(key, evt.target.value));
-    });
+    // [Neuro-Weaver] Sync UI State with Renderer Params
+    /** @param {string} paramKey @param {string|number} paramValue */
+    const syncParam = (paramKey, paramValue) => {
+        const floatVal = parseFloat(String(paramValue));
+        renderer.setParams({ [paramKey]: floatVal });
+        const label = labels[paramKey];
+        if (label) label.textContent = floatVal.toFixed(2);
+    };
 
-    const styleDropdown = document.getElementById('style-mode');
-    if (styleDropdown) {
-        styleDropdown.addEventListener('change', (evt) => {
-            const selectedStyle = parseFloat(evt.target.value);
-            renderer.setParams({ style: selectedStyle });
-            // Style presets...
-            const stylePresets = {
-                4: { frequency: 3.0, smoothing: 0.85, amplitude: 0.8 },
-                3: { amplitude: 1.0, smoothing: 0.95 },
-                2: { frequency: 8.0, smoothing: 0.2, amplitude: 1.5 },
-                1: { frequency: 5.0, smoothing: 0.5 },
-                0: { frequency: 2.0, smoothing: 0.9 }
-            };
-            const activePreset = stylePresets[selectedStyle] || stylePresets[0];
-            Object.keys(activePreset).forEach(pKey => {
-                renderer.setParams({ [pKey]: activePreset[pKey] });
-                if(uiInputs[pKey]) uiInputs[pKey].value = activePreset[pKey];
-                syncParam(pKey, activePreset[pKey]);
-            });
-            // Sync SynaptiX style dropdown
-            const synaptixStyle = document.getElementById('style-mode-synaptix');
-            if (synaptixStyle) synaptixStyle.value = String(selectedStyle);
-            // [Phase 10] Mode-change toast
-            const controls = document.getElementById('controls');
-            if (controls) {
-                let toast = controls.querySelector('.mode-toast');
-                if (!toast) {
-                    toast = document.createElement('div');
-                    toast.className = 'mode-toast';
-                    controls.appendChild(toast);
-                }
-                const modeName = styleDropdown.options[styleDropdown.selectedIndex].text.replace(/^\d+\.\s*/, '');
-                toast.textContent = `Mode: ${modeName}`;
-                toast.classList.add('show');
-                clearTimeout(toast._hideTimer);
-                toast._hideTimer = setTimeout(() => toast.classList.remove('show'), 1000);
-            }
-        });
+    for (const [key, inputEl] of Object.entries(inputs)) {
+        if (!inputEl) continue;
+        syncParam(key, inputEl.value);
+        if (inputEl.tagName === 'SELECT') continue;
+        inputEl.addEventListener('input', () => syncParam(key, inputEl.value), { signal });
     }
+
+    const styleDropdown = /** @type {HTMLSelectElement|null} */ (byId('style-mode'));
+    /** @type {ReturnType<typeof setTimeout>|undefined} */
+    let toastTimer;
+    styleDropdown?.addEventListener('change', () => {
+        const selectedStyle = parseFloat(styleDropdown.value);
+        renderer.setParams({ style: selectedStyle });
+        const activePreset = STYLE_PRESETS[selectedStyle] || STYLE_PRESETS[0];
+        for (const [key, value] of Object.entries(activePreset)) {
+            renderer.setParams({ [key]: value });
+            const input = inputs[key];
+            if (input) input.value = String(value);
+            syncParam(key, value);
+        }
+        // Sync SynaptiX style dropdown
+        const synaptixStyle = /** @type {HTMLSelectElement|null} */ (byId('style-mode-synaptix'));
+        if (synaptixStyle) synaptixStyle.value = String(selectedStyle);
+        // [Phase 10] Mode-change toast
+        const controls = byId('controls');
+        if (!controls) return;
+        let toast = controls.querySelector('.mode-toast');
+        if (!toast) {
+            toast = document.createElement('div');
+            toast.className = 'mode-toast';
+            controls.appendChild(toast);
+        }
+        const shown = toast;
+        const modeName = styleDropdown.options[styleDropdown.selectedIndex].text.replace(/^\d+\.\s*/, '');
+        shown.textContent = `Mode: ${modeName}`;
+        shown.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => shown.classList.remove('show'), 1000);
+    }, { signal });
 
     // Altitude/Hypoxia Special Handler
-    const altitudeInput = document.getElementById('altitude');
-    if (altitudeInput) {
-        altitudeInput.addEventListener('input', (evt) => {
-            const altVal = parseFloat(evt.target.value);
-            renderer.setParams({ altitude: altVal });
-            renderer.updateAltitudeState();
+    onInput('altitude', (altVal) => {
+        renderer.setParams({ altitude: altVal });
+        renderer.updateAltitudeState();
+        if (uiLabels.altitude) uiLabels.altitude.textContent = altVal.toFixed(0);
+        if (uiLabels.oxygen) uiLabels.oxygen.textContent = renderer.params.oxygenLevel.toFixed(2);
+        if (uiLabels.metabolicRate) uiLabels.metabolicRate.textContent = renderer.params.metabolicRate.toFixed(2);
+        // Sync read-only oxygen slider
+        if (uiInputs.oxygen) uiInputs.oxygen.value = String(renderer.params.oxygenLevel);
+    });
 
-            // Update UI labels
-            if (uiLabels.altitude) uiLabels.altitude.textContent = altVal.toFixed(0);
-            if (uiLabels.oxygen) uiLabels.oxygen.textContent = renderer.params.oxygenLevel.toFixed(2);
-            if (uiLabels.metabolicRate) uiLabels.metabolicRate.textContent = renderer.params.metabolicRate.toFixed(2);
-
-            // Sync read-only oxygen slider
-            if (uiInputs.oxygen) uiInputs.oxygen.value = renderer.params.oxygenLevel;
+    // [Neuro-Weaver] Stimulus Button Event Listeners
+    for (const { id, pos } of REGION_BUTTONS) {
+        onClick(id, (btn) => {
+            renderer.injectStimulus(pos[0], pos[1], pos[2], 1.0);
+            flashButton(btn);
         });
     }
 
-    // [Neuro-Weaver] Stimulus Button Event Listeners
-    // Maps UI buttons to 3D brain coordinates for injection
-    const regions = [
-        { id: 'stim-frontal', pos: [0, 0, 1.2] },   // Frontal Lobe
-        { id: 'stim-occipital', pos: [0, 0, -1.2] }, // Occipital Lobe
-        { id: 'stim-parietal', pos: [0, 1.0, 0] },   // Parietal Lobe
-        { id: 'stim-temporal', pos: [1.0, 0, 0] },   // Temporal Lobe
-        { id: 'stim-deep', pos: [0, 0, 0] }          // Deep Structures
-    ];
+    onClick('stim-random', (btn) => {
+        renderer.injectStimulus((Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2, 1.0);
+        flashButton(btn);
+    });
 
-    regions.forEach(region => {
-        const btn = document.getElementById(region.id);
-        if (btn) {
-            btn.addEventListener('click', () => {
-                // Inject stimulus at region coordinates with intensity 1.0
-                renderer.injectStimulus(region.pos[0], region.pos[1], region.pos[2], 1.0);
-                flashButton(btn);
-            });
+    // The #hazard-duration slider is not passed on: neither backend takes a duration.
+    const hazardIntensity = () => parseFloat(inputById('hazard-intensity')?.value ?? '') / 100.0;
+    onClick('stim-electrical', (btn) => {
+        renderer.injectElectrical(hazardIntensity());
+        flashButton(btn);
+    });
+    onClick('stim-mercury', (btn) => {
+        renderer.injectMercury(hazardIntensity());
+        flashButton(btn);
+    });
+
+    onClick('stim-calm', (btn) => {
+        renderer.calmState();
+        flashButton(btn);
+        glowRegionButtons();
+        const params = /** @type {Record<string, any>} */ (renderer.params);
+        for (const key of CALM_KEYS) {
+            const input = inputs[key];
+            if (input) input.value = String(params[key]);
+            syncParam(key, params[key]);
         }
     });
 
-    document.getElementById('stim-random')?.addEventListener('click', () => {
-        renderer.injectStimulus((Math.random()-0.5)*2, (Math.random()-0.5)*2, (Math.random()-0.5)*2, 1.0);
-        flashButton(document.getElementById('stim-random'));
-    });
-
-    document.getElementById('stim-electrical')?.addEventListener('click', () => {
-        const intensity = parseFloat(document.getElementById('hazard-intensity').value) / 100.0;
-        const duration = parseFloat(document.getElementById('hazard-duration').value);
-        renderer.injectElectrical(intensity, duration);
-        flashButton(document.getElementById('stim-electrical'));
-    });
-
-    document.getElementById('stim-mercury')?.addEventListener('click', () => {
-        const intensity = parseFloat(document.getElementById('hazard-intensity').value) / 100.0;
-        const duration = parseFloat(document.getElementById('hazard-duration').value);
-        renderer.injectMercury(intensity, duration);
-        flashButton(document.getElementById('stim-mercury'));
-    });
-
-    document.getElementById('stim-calm')?.addEventListener('click', () => {
-        renderer.calmState();
-        flashButton(document.getElementById('stim-calm'));
-        glowRegionButtons();
-        ['amplitude', 'frequency', 'smoothing', 'colorShift', 'sparkle', 'pointCloudDensity', 'fiberCoupling', 'shake', 'stress', 'cortisol', 'heavyMetal', 'cognitiveLoad', 'fluidActive', 'fogDensity', 'aberration', 'grain', 'focus', 'aperture', 'ambientLight', 'dirIntensity', 'lightDirX', 'lightDirY', 'lightDirZ'].forEach(k => {
-            if(uiInputs[k]) uiInputs[k].value = renderer.params[k];
-            syncParam(k, renderer.params[k]);
-        });
-    });
-
-    document.getElementById('stim-reset')?.addEventListener('click', () => renderer.resetActivity());
+    onClick('stim-reset', () => renderer.resetActivity());
 
     // [Paint Energy] Brush controls
     if (paintController) {
-        const paintToggleBtn = document.getElementById('paint-toggle');
-        paintToggleBtn?.addEventListener('click', () => {
+        onClick('paint-toggle', (btn) => {
             if (paintController.enabled) paintController.disable();
             else paintController.enable();
-            paintToggleBtn.classList.toggle('active', paintController.enabled);
-            paintToggleBtn.textContent = paintController.enabled ? 'Disable Paint Mode' : 'Enable Paint Mode';
+            btn.classList.toggle('active', paintController.enabled);
+            btn.textContent = paintController.enabled ? 'Disable Paint Mode' : 'Enable Paint Mode';
         });
-
-        const paintEraseBtn = document.getElementById('paint-erase-toggle');
-        paintEraseBtn?.addEventListener('click', () => {
+        onClick('paint-erase-toggle', (btn) => {
             paintController.setEraseMode(!paintController.erase);
-            paintEraseBtn.classList.toggle('active', paintController.erase);
+            btn.classList.toggle('active', paintController.erase);
         });
-
         const brushSliderKeyMap = { 'paint-radius': 'radius', 'paint-intensity': 'intensity', 'paint-decay': 'decayHalfLife' };
-        Object.entries(brushSliderKeyMap).forEach(([id, brushKey]) => {
-            const input = document.getElementById(id);
-            input?.addEventListener('input', (evt) => {
-                const value = parseFloat(evt.target.value);
+        for (const [id, brushKey] of Object.entries(brushSliderKeyMap)) {
+            onInput(id, (value) => {
                 paintController.setBrush({ [brushKey]: value });
-                const label = document.getElementById(`val-${id}`);
+                const label = byId(`val-${id}`);
                 if (label) label.textContent = value.toFixed(2);
             });
-        });
-
-        document.getElementById('paint-clear')?.addEventListener('click', () => paintController.clearPaint());
+        }
+        onClick('paint-clear', () => paintController.clearPaint());
     }
+
+    return {
+        dispose: () => {
+            listeners.abort();
+            clearTimeout(toastTimer);
+        },
+    };
 }
 
 /**
@@ -174,20 +226,26 @@ export function initUIControls(renderer, uiInputs, uiLabels, paintController) {
  * authoring routine camera moves. Hidden until Director Mode is switched on
  * (Cinematic tab, or ?director=1): it used to sit on top of the control panel
  * on every load. Styled and placed by #director-tools in panels.css.
+ * @param {AppRenderer} renderer
+ * @param {import('./routine-player.js').RoutinePlayer|null} player
  */
 export function initDirectorTools(renderer, player) {
+    const listeners = new AbortController();
+    const { signal } = listeners;
     const container = document.createElement('div');
     container.id = 'director-tools';
     container.hidden = true;
     container.setAttribute('role', 'region');
     container.setAttribute('aria-label', 'Director Mode camera readout');
 
+    /** @param {boolean} visible */
     const setVisible = (visible) => {
         container.hidden = !visible;
-        const toggle = document.getElementById('director-mode-toggle');
+        const toggle = inputById('director-mode-toggle');
         if (toggle) toggle.checked = visible;
     };
-    document.getElementById('director-mode-toggle')?.addEventListener('change', (e) => setVisible(e.target.checked));
+    const modeToggle = inputById('director-mode-toggle');
+    modeToggle?.addEventListener('change', () => setVisible(modeToggle.checked), { signal });
     if (new URLSearchParams(window.location.search).get('director') === '1') queueMicrotask(() => setVisible(true));
 
     const title = document.createElement('div');
@@ -198,66 +256,70 @@ export function initDirectorTools(renderer, player) {
     close.className = 'director-close';
     close.setAttribute('aria-label', 'Hide Director HUD');
     close.textContent = '×';
-    close.addEventListener('click', () => setVisible(false));
+    close.addEventListener('click', () => setVisible(false), { signal });
     title.appendChild(close);
     container.appendChild(title);
 
-    const labels = {};
-    ['RotX', 'RotY', 'Zoom'].forEach(key => {
+    /** @param {string} key */
+    const readout = (key) => {
         const div = document.createElement('div');
         div.style.marginBottom = '2px';
         const label = document.createElement('span');
         label.textContent = `${key}: `;
         label.style.color = '#aaa';
-        const val = document.createElement('span');
-        val.textContent = '0.00';
-        val.style.color = '#0ff';
-
-        div.appendChild(label);
-        div.appendChild(val);
+        const value = document.createElement('span');
+        value.textContent = '0.00';
+        value.style.color = '#0ff';
+        div.append(label, value);
         container.appendChild(div);
-        labels[key] = val;
-    });
+        return value;
+    };
+    const labels = { RotX: readout('RotX'), RotY: readout('RotY'), Zoom: readout('Zoom') };
 
     const copyBtn = document.createElement('button');
     copyBtn.type = 'button';
     copyBtn.className = 'director-copy';
     copyBtn.textContent = '📋 Copy State';
-
-    copyBtn.onclick = () => {
+    copyBtn.addEventListener('click', () => {
         if (player) {
             player.logCameraState();
         } else {
-            console.warn("Player not available for logging");
+            console.warn('Player not available for logging');
         }
-
         const origText = copyBtn.textContent;
         copyBtn.textContent = '✅ Logged to Console';
-        setTimeout(() => copyBtn.textContent = origText, 1500);
-    };
+        setTimeout(() => { copyBtn.textContent = origText; }, 1500);
+    }, { signal });
     container.appendChild(copyBtn);
 
     document.body.appendChild(container);
-    return labels;
+    return {
+        ...labels,
+        dispose: () => {
+            listeners.abort();
+            container.remove();
+        },
+    };
 }
 
+/** @returns {{ dispose: () => void }} */
 export function initTooltips() {
-    let tooltip = document.getElementById('nw-tooltip');
-    if (!tooltip) {
-        tooltip = document.createElement('div');
-        tooltip.id = 'nw-tooltip';
-        document.body.appendChild(tooltip);
-    }
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    const tooltip = byId('nw-tooltip') ?? document.body.appendChild(Object.assign(document.createElement('div'), { id: 'nw-tooltip' }));
 
-    let showTimeout = null;
+    /** @type {ReturnType<typeof setTimeout>|undefined} */
+    let showTimeout;
+    /** @type {Element|null} */
     let currentTarget = null;
 
     const hide = () => {
-        if (showTimeout) { clearTimeout(showTimeout); showTimeout = null; }
+        clearTimeout(showTimeout);
         currentTarget = null;
         tooltip.classList.remove('visible');
     };
 
+    /** @param {HTMLElement} target */
     const position = (target) => {
         const rect = target.getBoundingClientRect();
         const ttRect = tooltip.getBoundingClientRect();
@@ -276,6 +338,7 @@ export function initTooltips() {
     // Touch screens emulate a hover on tap; a tooltip then sits over the control
     // the user just pressed. Hover-capable pointers only.
     const canHover = !window.matchMedia || window.matchMedia('(hover: hover)').matches;
+    /** @param {HTMLElement} target */
     const show = (target) => {
         if (!canHover) return;
         const text = target.dataset.tooltip || target.title || '';
@@ -288,45 +351,44 @@ export function initTooltips() {
         tooltip.classList.add('visible');
     };
 
+    /** @param {Event} event */
+    const hovered = (event) => /** @type {HTMLElement|null} */ (/** @type {Element} */ (event.target).closest('[data-tooltip], [title]'));
+
     document.body.addEventListener('mouseover', (e) => {
-        const target = e.target.closest('[data-tooltip], [title]');
+        const target = hovered(e);
         if (!target) { hide(); return; }
         if (target === currentTarget) return;
         hide();
         currentTarget = target;
         showTimeout = setTimeout(() => show(target), 400);
-    });
+    }, { signal });
 
     document.body.addEventListener('mouseout', (e) => {
-        const target = e.target.closest('[data-tooltip], [title]');
-        if (target && target === currentTarget) {
+        const target = hovered(e);
+        if (target && target === currentTarget) hide();
+    }, { signal });
+
+    window.addEventListener('scroll', hide, { capture: true, signal });
+    window.addEventListener('resize', hide, { signal });
+
+    return {
+        dispose: () => {
             hide();
-        }
-    });
-
-    window.addEventListener('scroll', hide, true);
-    window.addEventListener('resize', hide);
+            listeners.abort();
+            tooltip.remove();
+        },
+    };
 }
 
-function flashButton(btn) {
-    if (!btn) return;
-    btn.classList.remove('flashing');
-    void btn.offsetWidth;
-    btn.classList.add('flashing');
-    setTimeout(() => btn.classList.remove('flashing'), 600);
-}
-
-function glowRegionButtons() {
-    document.querySelectorAll('.btn-region').forEach(btn => {
-        btn.classList.remove('calm-glow');
-        void btn.offsetWidth;
-        btn.classList.add('calm-glow');
-        setTimeout(() => btn.classList.remove('calm-glow'), 800);
-    });
-}
-
+/**
+ * A value bubble over whichever range slider is in use.
+ * @param {HTMLElement|null} container
+ * @returns {{ dispose: () => void }}
+ */
 export function initRangeTooltips(container) {
-    if (!container) return;
+    if (!container) return { dispose: () => {} };
+    const listeners = new AbortController();
+    const { signal } = listeners;
     const tooltip = document.createElement('div');
     tooltip.id = 'range-tooltip';
     Object.assign(tooltip.style, {
@@ -346,11 +408,12 @@ export function initRangeTooltips(container) {
     });
     document.body.appendChild(tooltip);
 
-    const positionTooltip = (r) => {
-        const rect = r.getBoundingClientRect();
-        const min = parseFloat(r.min || 0);
-        const max = parseFloat(r.max || 100);
-        const val = parseFloat(r.value || 0);
+    /** @param {HTMLInputElement} range */
+    const positionTooltip = (range) => {
+        const rect = range.getBoundingClientRect();
+        const min = parseFloat(range.min || '0');
+        const max = parseFloat(range.max || '100');
+        const val = parseFloat(range.value || '0');
         const percent = max === min ? 0 : (val - min) / (max - min);
         const thumbWidth = 14;
         const thumbCenter = percent * (rect.width - thumbWidth) + thumbWidth / 2;
@@ -360,6 +423,7 @@ export function initRangeTooltips(container) {
         tooltip.style.top = `${top}px`;
         tooltip.style.left = `${left}px`;
     };
+    /** @param {HTMLInputElement} range */
     const show = (range) => {
         tooltip.textContent = range.value;
         tooltip.style.display = 'block';
@@ -373,9 +437,17 @@ export function initRangeTooltips(container) {
         }, 150);
     };
     // Delegated, so sliders added later (src/main-features.js) are covered too.
-    const onRange = (handler) => (evt) => {
+    /** @param {(range: HTMLInputElement) => void} handler */
+    const onRange = (handler) => (/** @type {Event} */ evt) => {
         if (evt.target instanceof HTMLInputElement && evt.target.type === 'range') handler(evt.target);
     };
-    for (const type of ['input', 'mouseover', 'focusin']) container.addEventListener(type, onRange(show));
-    for (const type of ['mouseout', 'focusout']) container.addEventListener(type, onRange(hide));
+    for (const type of ['input', 'mouseover', 'focusin']) container.addEventListener(type, onRange(show), { signal });
+    for (const type of ['mouseout', 'focusout']) container.addEventListener(type, onRange(hide), { signal });
+
+    return {
+        dispose: () => {
+            listeners.abort();
+            tooltip.remove();
+        },
+    };
 }

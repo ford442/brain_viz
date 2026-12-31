@@ -8,8 +8,8 @@ export function setupSonificationIntegration(renderer, player, audioReactor, con
     const sonificationEngine = new SonificationEngine(audioReactor);
     player.sonificationEngine = sonificationEngine;
 
+    const wrapper = document.createElement('div');
     if (controls) {
-        const wrapper = document.createElement('div');
         wrapper.style.marginTop = '5px';
         wrapper.style.display = 'flex';
         wrapper.style.gap = '5px';
@@ -51,5 +51,10 @@ export function setupSonificationIntegration(renderer, player, audioReactor, con
         controls.appendChild(wrapper);
     }
 
-    return sonificationEngine;
+    return Object.assign(sonificationEngine, {
+        dispose: () => {
+            sonificationEngine.stop();
+            wrapper.remove();
+        },
+    });
 }

@@ -1,9 +1,12 @@
-// @ts-nocheck — checkJs backlog; see the comment in jsconfig.json before removing.
+// @ts-check
 // The WebGPU and WebGL2 backends are separate chunks: a visit needs one of them,
 // and together they are most of the app's code. preloadBrainRenderer() starts the
 // download the moment the entry module runs; only a fallback fetches the other.
 
+/** @typedef {import('./renderer-contract.js').AppRenderer} AppRenderer */
+
 const STORAGE_KEY = 'neuro-weaver:renderer';
+/** @type {Record<'webgpu'|'webgl', () => Promise<new (canvas: HTMLCanvasElement) => unknown>>} */
 const BACKENDS = {
     webgpu: () => import('./brain-renderer.js').then((m) => m.BrainRenderer),
     webgl: () => import('./brain-renderer-webgl.js').then((m) => m.BrainRendererWebGL),
@@ -45,6 +48,7 @@ export function preloadBrainRenderer() {
     BACKENDS[getRequestedRenderer().name]().catch(() => {});
 }
 
+/** @param {string} rendererType */
 export function persistRendererPreference(rendererType) {
     try {
         localStorage.setItem(STORAGE_KEY, rendererType);
@@ -53,6 +57,7 @@ export function persistRendererPreference(rendererType) {
     }
 }
 
+/** @param {string} rendererType */
 export function buildRendererUrl(rendererType) {
     const url = new URL(window.location.href);
     url.searchParams.set('renderer', rendererType);
@@ -62,17 +67,26 @@ export function buildRendererUrl(rendererType) {
     return url.toString();
 }
 
+/**
+ * Start the requested backend, falling back to the other one.
+ * @param {HTMLCanvasElement} canvas
+ * @returns {Promise<import('./app-context.js').RendererInfo & { renderer: AppRenderer }>}
+ */
 export async function createBrainRenderer(canvas) {
     const { name: requestedRenderer } = getRequestedRenderer();
+    /** @type {Array<'webgpu'|'webgl'>} */
     const attempts = requestedRenderer === 'webgl'
         ? ['webgl', 'webgpu']
         : ['webgpu', 'webgl'];
+    /** @type {string|null} */
     let fallbackReason = null;
+    /** @type {Error|null} */
     let lastError = null;
+    /** @type {unknown} */
     let loadError = null;
 
     for (const rendererType of attempts) {
-        /** @type {import('./brain-renderer.js').BrainRenderer|import('./brain-renderer-webgl.js').BrainRendererWebGL|null} */
+        /** @type {AppRenderer|null} */
         let renderer = null;
         try {
             let Backend;
@@ -82,7 +96,9 @@ export async function createBrainRenderer(canvas) {
                 loadError = error;
                 throw error;
             }
-            renderer = new Backend(canvas);
+            // The classes get their facade methods from mixins, which the
+            // typecheck cannot see; `npm run check:facade` holds them to it.
+            renderer = /** @type {AppRenderer} */ (new Backend(canvas));
             await renderer.initialize();
             // Only remember a backend that was asked for: persisting a fallback would
             // pin the visitor to the debug renderer after one transient GPU failure.
@@ -99,7 +115,7 @@ export async function createBrainRenderer(canvas) {
                 fallbackReason
             };
         } catch (error) {
-            lastError = error;
+            lastError = /** @type {Error} */ (error);
             // Release the failed backend's canvas listeners (and GPU objects)
             // before the next one attaches its own to the same canvas.
             try {
@@ -108,7 +124,7 @@ export async function createBrainRenderer(canvas) {
                 console.warn(`[Renderer] Failed to tear down the ${rendererType} renderer:`, destroyError);
             }
             if (rendererType === requestedRenderer) {
-                fallbackReason = `${rendererType.toUpperCase()} initialization failed: ${error.message}`;
+                fallbackReason = `${rendererType.toUpperCase()} initialization failed: ${lastError.message}`;
             }
         }
     }

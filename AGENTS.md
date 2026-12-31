@@ -57,7 +57,7 @@ Dev dependencies include `vite` (dev server and build) and `playwright` (browser
 brain_viz/
 ├── index.html              # Main HTML with control panel UI
 ├── src/
-│   ├── main.js                 # Application bootstrap, UI wiring, keyboard shortcuts, mini-routines
+│   ├── main.js                 # Application bootstrap: builds the AppContext and wires the parts
 │   ├── brain-renderer.js       # Core WebGPU engine: device, pipelines, render loop
 │   ├── brain-renderer-webgl.js # WebGL2 fallback/debug renderer
 │   ├── brain-renderer-factory.js # Backend selection + fallback bootstrap
@@ -158,7 +158,9 @@ brain_viz/
 - **`tensor-utils.js`** — `computeLobeStats()`: mean and variance of the field per lobe, for sonification.
 - **`webxr-manager.js`** — Owns immersive VR/AR session lifecycle, per-eye WebGL matrices, controller/hand input, lobe viewpoints, and routine-driven XR rig state.
 - **`wasm-engine.js`** — [Phase 1] JavaScript loader and bridge for the C++ `BrainTensorEngine` WASM module. Provides `WasmTensorEngine` class with `init()`, `update()`, `injectStimulus()`, `getTensorData()`, `benchmark()`, and `dispose()`. Gracefully falls back when WASM build is absent.
-- **`main.js`** — Wires the DOM UI to the renderer, sets up keyboard shortcuts, initializes `RoutinePlayer`, `AudioReactor`, `TensorPlayer`, and `InferenceEngine`, runs the main update loop, then loads the feature chunks (`main-features.js`). Also wires the WASM engine toggle UI.
+- **`app-context.js`** / **`frame-tasks.js`** / **`keymap.js`** — the composition layer (§5.8): the typed `AppContext` every setup function takes, the one scheduler for per-frame UI work, and every keyboard binding.
+- **`ui/rich-text.js`** — the only way routine text gets formatting (§5.8).
+- **`main.js`** — Wires the DOM UI to the renderer, builds the keymap and `AppContext`, initializes `RoutinePlayer`, `AudioReactor`, `TensorPlayer`, and `InferenceEngine`, runs the main update loop, then loads the feature chunks (`main-features.js`). Also wires the WASM engine toggle UI.
 - **`training-engine.js`** — Neurofeedback Training Mode: `TrainingEngine` class, simulated 0..1 metric samplers (`calm`, `occipitalAlpha`, `flowResonance`), the `BUILTIN_COURSES` catalog (Calm Focus / Panic Recovery / Flow Sustain), streak/drift-penalty/star scoring, and `localStorage` session history. See `docs/training-mode.md`.
 - **`live-input-bus.js`** — `LiveInputBus`: registers live sources (mic, BCI band power, training metrics, ...) and a user-editable source/feature -> renderer-param mapping table with per-mapping scale + attack/release smoothing, applied once per frame via `tick(dt)`. `src/main-live-input-integration.js` / `src/ui-live-input-panel.js` wire it to the "Live" tab. See `docs/live-input-bus.md`.
 - **`session-recorder.js` / `session-player.js`** — Double Mirror capture and replay ownership. Recording samples the current human tensor without mutating it; playback exclusively owns the human tensor until stopped and never modifies the SynaptiX partner tensor. See `docs/session-format.md`.
@@ -499,10 +501,33 @@ uniforms were uploaded but read by no shader.
   and loop with the routine. Never push into `player.routine`. A delayed
   `startLerp` reads its start value when the delay ends.
 - **Mini-routines** live only in `src/mini-routines/` object literals, and
-  every key is unique. Never assign into `MINI_ROUTINES` from app code.
+  every key is unique. Never assign into `MINI_ROUTINES` from app code. The
+  key that plays one is bound in `src/keymap.js` (§5.8).
 - `tests/test_routine_engine.js` (in `npm test`) enforces all of the above.
   It runs every handler against a fake renderer and fails on a param it
   drives that the renderer does not have.
+
+### 5.8 One Keymap, One Frame Scheduler, No HTML
+
+- **Keys.** `src/keymap.js` declares every binding (`{ key, modifiers, scope,
+  action, label, group }`) and one listener dispatches them. A duplicate throws,
+  so `npm test` fails; only `keymap.js` and `ui/panel-layout.js` (focus keys
+  inside the panel) may listen for keys. Digits `1`–`5` switch the style and
+  nothing else; `6`–`8` start the training demos; routines that used to sit on a
+  digit are on Alt+digit; `` ` `` toggles synth mode, where the home row plays
+  notes and no routine fires. The legend is generated from the bindings.
+- **Wiring.** Setup functions take the parts of `AppContext`
+  (`src/app-context.js`) they need, named in a `Pick<…>`, not positional
+  arguments. Panels return `{ dispose() }`.
+- **Per-frame UI work** is a task: `frameTasks.add(name, run, { hz })`
+  (`src/frame-tasks.js`). Do not start another `requestAnimationFrame` loop or
+  `setInterval` for the UI, and write the DOM through `src/ui/dom-write.js` so an
+  unchanged value costs nothing. `npm run bench:idle` measures it.
+- **Text is never markup.** Routine files, imports and bridge messages are
+  untrusted. ESLint bans `innerHTML`, `outerHTML` and `insertAdjacentHTML` in
+  `src/` (the static shell template is the one exception); formatted routine
+  text goes through `renderRichText()` (`src/ui/rich-text.js`). The
+  Content-Security-Policy in `scripts/csp.mjs` is the second line of defence.
 
 ---
 
@@ -532,12 +557,13 @@ npm run test:golden:sanitize  # the host golden test under ASan+UBSan, then TSan
 npm run test:all     # npm test + npm run test:golden
 npm run test:wgsl    # the WGSL compute shader against the CPU reference (Playwright Chromium, SwiftShader)
 npm run typecheck    # tsc --noEmit, checkJs on for src/ minus the @ts-nocheck backlog (see §3 and CLAUDE.md)
-npm run lint         # ESLint: eslint:recommended + JSDoc tag validity + bare-32 / routine-clock rules, no formatting rules
+npm run lint         # ESLint: eslint:recommended + JSDoc tag validity + bare-32 / routine-clock / no-HTML rules, no formatting rules
 npm run knip         # no unused files, exports or dependencies (knip.json lists script entry points)
 npm run check:bundle # after `npm run build`: entry chunk ≤ 400 kB, first-visit budget, dist/assets/* within 10% of scripts/bundle-budget.json
 npm run verify:hardening # after `npm run build`: device loss, context loss, uncaught errors, bad files, offline, … each end in a recovery or a designed message (docs/performance.md)
 npm run verify:cache -- <url>  # a deployed host's Cache-Control against docs/performance.md § Caching
 npm run bench:frames # after `npm run build`: frame-time p50/p95 per style × field resolution × clipmap (WGSL_ORACLE_GPU=hardware for the real GPU)
+npm run bench:idle   # after `npm run build`: main-thread time per frame with the app idle (docs/performance.md)
 npm run soak         # after `npm run build`: 30-minute leak check, both backends; writes soak-out/soak.svg
 npm run verify:webgpu-routine  # WebGPU (SwiftShader) routine playback keeps running and advancing
 npm run verify:webgpu-styles   # WebGPU (SwiftShader) per-style screenshots vs verification/goldens/ (--update to rewrite)
@@ -552,7 +578,7 @@ Everything else is manual and visual:
 1. Run `npm run dev` and open the provided localhost URL in a modern browser.
 2. Verify the brain renders and animates smoothly (~60 FPS).
 3. Use the control panel to switch styles, adjust sliders, and click stimulus buttons.
-4. Press keyboard keys (`1`, `2`, `3`, `4`, `5`, `6`, `d`, `e`, `j`, `a`, `m`, `n`, etc.) to trigger mini-routines.
+4. Press `1`–`5` to switch styles, letter keys (`d`, `e`, `j`, `a`, `m`, `n`, …) or Alt+digit to trigger mini-routines, and `?` for the full list.
 5. Enable "Audio Reactivity" and make noise to see parameters react.
 6. Enable the SynaptiX tab's Live Source (AI dreaming) to verify ONNX model loading and inference.
 7. Load a BCI pattern from the "BCI Tensor Playback" panel and press Play.
@@ -642,6 +668,8 @@ A browser check never depends on frame rate: it waits for a condition, or holds 
 
 - **Deploy credentials:** none are in the tree — `deploy.py` reads `DEPLOY_TOKEN` from the environment. Never hardcode a token or password in a script. (Earlier SFTP versions of the deploy script in git history contained a plaintext password; treat that credential as compromised.)
 - **Cross-Origin Isolation:** `vite.config.js` sets `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` on both the dev server and `vite preview`; the production host must set them too (see `deploy.py`). This is required for `SharedArrayBuffer` and multi-threaded ONNX WASM, but it blocks certain cross-origin resources (e.g., external images/audio) unless they send appropriate CORS headers.
+- **Content-Security-Policy:** `scripts/csp.mjs` is the policy; `vite preview` sends it and `deploy/apache.htaccess` / `deploy/nginx-isolation.conf` repeat it (`tests/test_csp.js`). No inline script except the hashed boot script, and no `'unsafe-eval'`. `npm run smoke:prod` fails on a violation.
+- **Imported text:** routine captions, choices and narrative are rendered by `src/ui/rich-text.js`, never parsed as HTML (§5.8, `docs/nwroutine.md`).
 - **Microphone access:** `audio-reactor.js` requests `getUserMedia({ audio: true })`. This triggers a browser permission prompt.
 - **External audio URLs:** Some routines fetch audio from external URLs (`cdn.freesound.org`). Ensure these URLs are HTTPS and CORS-enabled.
 - **Tensor files are untrusted:** `src/tensor-file.js` validates every user-supplied `.bin`, `.npy` and `.csv` (header, dtype, shape, length, finite values, size) before anything reaches a GPU buffer. Parse a new import format there.
@@ -673,7 +701,7 @@ When adding new physiological simulations, consult or update `docs/SCIENTIFIC_AC
 ## 12. Quick Reference: Adding a New Feature
 
 1. **New shader effect?** Add WGSL code to `shaders.js`, update uniform structs, and mirror the JavaScript offset layout in `brain-renderer.js` `updateUniforms()`.
-2. **New routine phenomenon or event type?** If it only animates existing params (plus an optional stimulus and caption), add a preset in `src/phenomena/presets/` (see [`docs/phenomena.md`](docs/phenomena.md)). Otherwise add one handler to a module in `src/routine-handlers/` (duplicates throw), and bind a hotkey in `src/mini-routines/` with a key no other routine uses.
+2. **New routine phenomenon or event type?** If it only animates existing params (plus an optional stimulus and caption), add a preset in `src/phenomena/presets/` (see [`docs/phenomena.md`](docs/phenomena.md)). Otherwise add one handler to a module in `src/routine-handlers/` (duplicates throw), and, for a hotkey, add the routine to `src/mini-routines/` and bind it in `src/keymap.js`.
 3. **New BCI pattern?** Add a generator method to `tensor-player.js` and register it in `BUILTIN_PATTERNS`.
 4. **New UI control?** Add the HTML input to `index.html`, map it in `main.js` `initUIControls()`, and ensure `routine-player.js` can lerp it if needed.
 5. **New post-processing effect?** Modify `postFragmentShader` in `shaders.js` and add the corresponding parameter to `renderer.params`.

@@ -1,4 +1,4 @@
-// @ts-nocheck — checkJs backlog; see the comment in jsconfig.json before removing.
+// @ts-check
 // ui-mode-selector.js
 // [V3.3] Prominent, always-visible visualization-mode selector (segmented pill control).
 // It reuses the existing #style-mode <select> change pipeline as the single source of
@@ -14,22 +14,27 @@ export const MODE_DEFS = [
     { style: 4, name: 'SynaptiX',   key: '5', desc: 'SynaptiX — multi-brain mirror space.' },
 ];
 
-export function setupModeSelector(renderer) {
+/**
+ * @param {import('./renderer-contract.js').AppRenderer} renderer
+ * @param {import('./keymap.js').Keymap} [keymap] The digit keys of MODE_DEFS switch style only.
+ */
+export function setupModeSelector(renderer, keymap) {
     const selector = document.getElementById('mode-selector');
-    const styleDropdown = document.getElementById('style-mode');
+    const styleDropdown = /** @type {HTMLSelectElement|null} */ (document.getElementById('style-mode'));
     if (!selector || !styleDropdown) {
-        return { applyStyle: () => {}, syncActive: () => {} };
+        return { applyStyle: (/** @type {number} */ _style) => {}, syncActive: (/** @type {number} */ _style) => {}, dispose: () => {} };
     }
 
-    const pills = Array.from(selector.querySelectorAll('.mode-pill'));
+    const listeners = new AbortController();
+    const pills = /** @type {HTMLElement[]} */ (Array.from(selector.querySelectorAll('.mode-pill')));
 
+    /** @param {number} styleValue */
     const syncActive = (styleValue) => {
         const v = Math.floor(styleValue);
-        pills.forEach((pill) => {
-            pill.classList.toggle('active', parseInt(pill.dataset.style, 10) === v);
-        });
+        for (const pill of pills) pill.classList.toggle('active', parseInt(pill.dataset.style ?? '', 10) === v);
     };
 
+    /** @param {number} styleValue */
     const applyStyle = (styleValue) => {
         // Drive the canonical dropdown so every existing change-listener fires exactly once.
         if (parseFloat(styleDropdown.value) !== styleValue) {
@@ -41,10 +46,18 @@ export function setupModeSelector(renderer) {
         syncActive(styleValue);
     };
 
-    pills.forEach((pill) => {
-        pill.addEventListener('click', () => applyStyle(parseFloat(pill.dataset.style)));
-    });
+    for (const pill of pills) {
+        pill.addEventListener('click', () => applyStyle(parseFloat(pill.dataset.style ?? '')), { signal: listeners.signal });
+    }
+    const removeKeys = keymap?.on('style', ({ style }) => applyStyle(style));
 
     syncActive(renderer.params.style);
-    return { applyStyle, syncActive };
+    return {
+        applyStyle,
+        syncActive,
+        dispose: () => {
+            listeners.abort();
+            removeKeys?.();
+        },
+    };
 }

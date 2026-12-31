@@ -19,7 +19,8 @@
 //
 // Legs (default: all five):
 //   static       index.html is plain UTF-8, its entry script is served as JavaScript,
-//                COOP/COEP headers are present, version.json parses (no app code runs).
+//                COOP/COEP and Content-Security-Policy headers are present, version.json
+//                parses (no app code runs). Every leg fails on a policy violation.
 //   webgl        ?renderer=webgl — the CI-supported backend; every flow runs.
 //   webgpu       the primary renderer on SwiftShader. Prints SKIP only when no
 //                adapter comes up (the app then falls back to WebGL2, which is the
@@ -42,6 +43,7 @@ import { fileURLToPath } from 'node:url';
 import { launchBrowser } from './lib/chromium.mjs';
 import { ON_DEMAND } from './lib/on-demand.mjs';
 import { serveDist } from './lib/serve-dist.mjs';
+import { hideAllButCanvas } from './lib/hide-chrome.mjs';
 import { analyzeFrame, changedFraction, decodePng, MIN_CHANGED_FRACTION } from './lib/pixels.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -189,11 +191,11 @@ class Leg {
      * `visibility` of non-canvas body children changes for the capture.
      */
     async captureCanvas() {
-        const handle = await this.page.addStyleTag({ content: 'body > *:not(canvas), body > *:not(canvas) * { visibility: hidden !important; }' });
+        const restore = await hideAllButCanvas(this.page);
         try {
             return decodePng(await this.page.screenshot());
         } finally {
-            await handle.evaluate((el) => el.remove());
+            await restore();
         }
     }
 
@@ -432,27 +434,20 @@ async function flowStyles(leg, url) {
 
     await freshStart(leg, url);
 
-    // Keys 1–5 (after a fresh start: the routines they fire leave camera/slice state behind).
-    // Known app behaviour (reported, not asserted): the same keys also fire the mini-routines
-    // '1' Surprise / '2' Calm / '3' Scan / '4' Serotonin / '5' Epiphany, which set their own
-    // style, camera and — for Scan — a slice plane that on WebGPU starts with the whole brain clipped
-    // away (sliceZ -1.5, blank until it sweeps back over ~4.5 s of routine time), a frame later (src/main-routine-engine.js). So after a key the canvas may
-    // legitimately be dark and params.style is the routine's, not the labelled mode. The
-    // deterministic mode check is the style tabs above; here every key must run without an
-    // error while the renderer keeps drawing frames, and the drawn fraction is only recorded.
+    // Keys 1–5 each leave the renderer in the labelled mode, and start no routine.
     await leg.step('styles-hotkeys', async () => {
         await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement)?.blur?.());
         const seen = [];
-        for (let i = 0; i < 5; i++) {
-            await page.keyboard.press(String(i + 1));
-            await leg.pipelinesReady();
-            await leg.framesAdvance(2);
-            const style = Math.round(await readStyle());
-            const drawn = analyzeFrame(await leg.captureCanvas()).drawnFraction;
-            seen.push(`${i + 1}→style ${style} (${(drawn * 100).toFixed(0)}% drawn)`);
-            await leg.shot(`style-key-${i + 1}`);
+        // Descending first, so key 1 is a real change too.
+        for (const key of [5, 4, 3, 2, 1]) {
+            await page.keyboard.press(String(key));
+            await settle();
+            const style = await readStyle();
+            if (Math.round(style) !== key - 1) throw new Error(`key ${key} should select ${STYLE_NAMES[key - 1]} (style ${key - 1}) but params.style is ${style}`);
+            if (await page.evaluate(() => window.__routineDebug.player.isPlaying)) throw new Error(`key ${key} started a routine`);
+            await leg.assertDrawn({ label: `key-${key}`, tolerateBlank: key === 5 ? SYNAPTIX_IDLE : '' });
+            seen.push(`${key}→${STYLE_NAMES[key - 1]}`);
         }
-        await page.evaluate(() => window.__routineDebug.player.stop());
         return seen.join(', ');
     });
 }
@@ -702,6 +697,10 @@ async function runStatic(leg, base, out) {
         for (const h of ['cross-origin-opener-policy', 'cross-origin-embedder-policy']) {
             if (!headers[h]) throw new Error(`missing response header ${h} (crossOriginIsolated needs COOP + COEP)`);
         }
+        const csp = headers['content-security-policy'];
+        if (!csp) throw new Error('missing response header content-security-policy (deploy/apache.htaccess or deploy/nginx-isolation.conf)');
+        const scriptSrc = csp.split(';').find((d) => d.trim().startsWith('script-src ')) ?? '';
+        if (!scriptSrc || /'unsafe-(inline|eval)'/.test(scriptSrc)) throw new Error(`Content-Security-Policy allows inline or eval script: ${csp}`);
         const body = await res.body();
         // A UTF-8 BOM is fine, and on the live hosts needed: deploy.py writes the directory
         // index with one because the server labels that file charset=utf-16.
@@ -842,6 +841,12 @@ async function main() {
             console.log(`\n[smoke] leg: ${name}`);
             const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
             const page = await context.newPage();
+            // A policy violation becomes a console error, which fails the step it happens in.
+            await page.addInitScript(() => {
+                document.addEventListener('securitypolicyviolation', (e) => {
+                    console.error(`[csp] ${e.violatedDirective} blocked ${e.blockedURI || 'inline'} (${e.sourceFile || location.pathname}:${e.lineNumber})`);
+                });
+            });
             if (opts.cpuThrottle > 1) {
                 const cdp = await context.newCDPSession(page);
                 await cdp.send('Emulation.setCPUThrottlingRate', { rate: opts.cpuThrottle });

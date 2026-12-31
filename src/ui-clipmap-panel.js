@@ -1,4 +1,4 @@
-// @ts-nocheck — checkJs backlog; see the comment in jsconfig.json before removing.
+// @ts-check
 // ui-clipmap-panel.js
 // [Clipmap] Activity tab: fine-brick controls and the GPU-time HUD.
 //
@@ -7,8 +7,11 @@
 // what the clipmap is doing about it. It reads only the shared facade
 // (getFrameTimings / getClipmapState / setClipmapOptions), so it works — with
 // less to say — on the WebGL2 fallback too.
+import { setStyle, setText } from './ui/dom-write.js';
 
+/** @param {unknown} value */
 const fmt = (value, digits = 2) => (typeof value === 'number' && Number.isFinite(value) ? value.toFixed(digits) : '—');
+/** @param {unknown} v */
 const vec = (v) => (Array.isArray(v) ? `(${v.map((x) => x.toFixed(2)).join(',')})` : '—');
 
 /**
@@ -19,7 +22,7 @@ function describe(renderer) {
     const t = renderer.getFrameTimings();
     const c = renderer.getClipmapState();
     const lines = [];
-    const row = (key, value) => lines.push(`${key.padEnd(9)}${value}`);
+    const row = (/** @type {string} */ key, /** @type {string} */ value) => lines.push(`${key.padEnd(9)}${value}`);
 
     if (t.gpuTimestamps && t.totalMs !== null) {
         row('GPU ms', `field ${fmt(t.fieldMs)}  brick ${fmt(t.brickMs)}`);
@@ -55,8 +58,10 @@ function describe(renderer) {
 
 /**
  * @param {import('./renderer-contract.js').BrainRendererFacade} renderer
+ * @param {import('./frame-tasks.js').FrameTasks} frameTasks
  */
-export function setupClipmapPanel(renderer) {
+export function setupClipmapPanel(renderer, frameTasks) {
+    const listeners = new AbortController();
     const enable = /** @type {HTMLInputElement|null} */ (document.getElementById('clipmap-enable'));
     const patch = /** @type {HTMLInputElement|null} */ (document.getElementById('clipmap-patch'));
     const autoQuality = /** @type {HTMLInputElement|null} */ (document.getElementById('clipmap-auto-quality'));
@@ -68,7 +73,7 @@ export function setupClipmapPanel(renderer) {
         enabled: enable ? enable.checked : true,
         patch: patch ? patch.checked : true,
         autoQuality: autoQuality ? autoQuality.checked : true,
-        focus: focus ? focus.value : 'auto',
+        focus: focus ? /** @type {'auto'|'camera'|'stimulus'} */ (focus.value) : 'auto',
     });
     apply();
     // [Capabilities] Whether the device can hold the brick at all. Not the
@@ -77,7 +82,7 @@ export function setupClipmapPanel(renderer) {
     const supported = renderer.capabilities?.initialized ? renderer.capabilities.clipmapSupported : renderer.getClipmapState().supported;
     for (const el of [enable, patch, autoQuality, focus]) {
         if (!el) continue;
-        el.addEventListener('change', apply);
+        el.addEventListener('change', apply, { signal: listeners.signal });
         if (!supported) {
             el.disabled = true;
             if (renderer.capabilities?.clipmapReason) el.title = renderer.capabilities.clipmapReason;
@@ -86,24 +91,30 @@ export function setupClipmapPanel(renderer) {
 
     const update = () => {
         const { text, timings } = describe(renderer);
-        if (hud) hud.textContent = text;
+        setText(hud, text);
         if (fill) {
             const cost = timings.totalMs ?? null;
             const ratio = cost !== null && timings.budgetMs ? cost / timings.budgetMs : timings.pressure * 1.25;
-            fill.style.width = `${Math.round(Math.min(1, ratio) * 100)}%`;
+            setStyle(fill, 'width', `${Math.round(Math.min(1, ratio) * 100)}%`);
             fill.classList.toggle('over', ratio > 1);
         }
     };
     update();
-    const timer = setInterval(update, 250);
+    const task = frameTasks.add('clipmap-hud', update, { hz: 4 });
 
     // Same convention as __xrDebug / __bciDebug: a console/automation handle.
-    window.__clipmapDebug = {
+    /** @type {any} */ (window).__clipmapDebug = {
         renderer,
         getState: () => renderer.getClipmapState(),
         getTimings: () => renderer.getFrameTimings(),
-        setOptions: (options) => renderer.setClipmapOptions(options),
+        setOptions: (/** @type {Parameters<typeof renderer.setClipmapOptions>[0]} */ options) => renderer.setClipmapOptions(options),
         describe: () => describe(renderer).text,
     };
-    return { update, dispose: () => clearInterval(timer) };
+    return {
+        update,
+        dispose: () => {
+            listeners.abort();
+            task.dispose();
+        },
+    };
 }

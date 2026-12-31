@@ -14,9 +14,9 @@ export function setupReactivityIntegration(renderer, player, audioReactor, contr
     router.audioReactor = audioReactor;
     player.reactivityRouter = router;
 
-    if (controls) buildReactivityPanel(router, controls);
+    const panel = controls ? buildReactivityPanel(router, controls) : null;
 
-    return router;
+    return Object.assign(router, { dispose: () => panel?.remove() });
 }
 
 function el(tag, props = {}, children = []) {
@@ -123,7 +123,7 @@ function buildReactivityPanel(router, controls) {
     wrapper.appendChild(footer);
 
     function renderRows() {
-        grid.innerHTML = '';
+        grid.replaceChildren();
         if (router.routes.length === 0) {
             grid.appendChild(el('div', { style: { color: '#778', fontSize: '11px' } }, [
                 document.createTextNode('No routes. Add one, or pick a preset above.'),
@@ -134,6 +134,7 @@ function buildReactivityPanel(router, controls) {
 
     renderRows();
     controls.appendChild(wrapper);
+    return wrapper;
 }
 
 function buildRouteRow(router, route, rerender) {

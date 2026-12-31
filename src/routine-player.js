@@ -95,6 +95,19 @@ export class RoutinePlayer {
         /** @type {import('./sonification-engine.js').SonificationEngine|null} Set externally by main-sonification-integration.js */
         this.sonificationEngine = null;
 
+        // Also wired up by the app, as each part loads. Handlers treat a
+        // missing one as "not available".
+        /** @type {Record<string, string[]>|null} Named camera paths (main-routine-engine.js). */
+        this.splineMap = null;
+        /** @type {import('./audio-reactor.js').AudioReactor|null} */
+        this.audioReactor = null;
+        /** @type {import('./training-engine.js').TrainingEngine|null} */
+        this.trainingEngine = null;
+        /** @type {import('./bci/bci-session.js').BCISession|null} */
+        this.bciSession = null;
+        /** @type {import('./paint-controller.js').PaintController|null} */
+        this.paintController = null;
+
         // One handler per event type: registering a type twice throws.
         this.handlers = createDefaultHandlers(this);
         /** Unknown event types already warned about (warn once per type). */

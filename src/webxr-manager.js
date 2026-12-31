@@ -1,4 +1,4 @@
-// @ts-nocheck — checkJs backlog; see the comment in jsconfig.json before removing.
+// @ts-check
 // [Neuro-Weaver] WebGL-first WebXR companion. WebGPU remains the authoritative
 // desktop renderer until a broadly available WebGPU XR layer exists.
 import { raySphere } from './math-utils.js';
@@ -49,34 +49,83 @@ function rotateY(angle) {
     return new Float32Array([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1]);
 }
 
+// The parts of WebXR this file uses; lib.dom declares none of it.
+/** @typedef {{ targetRaySpace?: unknown, gamepad?: { axes: readonly number[] }, hand?: unknown }} XRInput */
+/**
+ * @typedef {{
+ *   getPose: (space: unknown, base: unknown) => { transform: { matrix: Float32Array } }|null,
+ *   getViewerPose: (space: unknown) => { views: Array<{ projectionMatrix: Float32Array, transform: { inverse: { matrix: Float32Array } } }> }|null,
+ * }} XRFrameLike
+ */
+/** @typedef {{ framebuffer: WebGLFramebuffer|null, getViewport: (view: unknown) => { x: number, y: number, width: number, height: number } }} XRLayerLike */
+/**
+ * @typedef {{
+ *   updateRenderState: (state: { baseLayer: XRLayerLike, depthNear: number, depthFar: number }) => void,
+ *   requestReferenceSpace: (type: string) => Promise<unknown>,
+ *   requestAnimationFrame: (callback: (time: number, frame: XRFrameLike) => void) => number,
+ *   addEventListener: (type: string, listener: (event: { inputSource: XRInput, frame: XRFrameLike }) => void) => void,
+ *   end: () => Promise<void>,
+ *   inputSources?: Iterable<XRInput>,
+ *   renderState: { baseLayer: XRLayerLike },
+ * }} XRSessionLike
+ */
+/**
+ * @typedef {{
+ *   isSessionSupported: (mode: string) => Promise<boolean>,
+ *   requestSession: (mode: string, options: { optionalFeatures: string[] }) => Promise<XRSessionLike>,
+ * }} XRSystemLike
+ */
+/**
+ * The WebGL2 renderer's XR extensions (src/brain-renderer-webgl/), outside the shared facade.
+ * @typedef {import('./renderer-contract.js').AppRenderer & {
+ *   gl?: WebGL2RenderingContext & { makeXRCompatible?: () => Promise<void> },
+ *   xrSession?: XRSessionLike|null,
+ *   xrPresenting?: boolean,
+ *   beginXRFrame: (timestamp: number) => void,
+ *   drawXRView: (mvp: Float32Array, viewport: ReturnType<XRLayerLike['getViewport']>) => void,
+ * }} XRCapableRenderer
+ */
+
+const xrSystem = () => /** @type {Navigator & { xr?: XRSystemLike }} */ (navigator).xr;
+
 export class WebXRManager {
+    /**
+     * @param {import('./renderer-contract.js').AppRenderer} renderer
+     * @param {import('./routine-player.js').RoutinePlayer|null} [player]
+     */
     constructor(renderer, player = null) {
-        this.renderer = renderer;
+        this.renderer = /** @type {XRCapableRenderer} */ (renderer);
         this.player = player;
+        /** @type {XRSessionLike|null} */
         this.session = null;
+        /** @type {unknown} */
         this.referenceSpace = null;
+        /** @type {string|null} */
         this.mode = null;
         this.isPresenting = false;
         this.support = { vr: false, ar: false };
         this.status = 'Checking XR support…';
+        /** @type {((state: { status: string, support: { vr: boolean, ar: boolean }, presenting: boolean, mode: string|null }) => void)|null} */
         this.onStatus = null;
         this.frameCount = 0;
         this.presetIndex = 0;
+        /** @type {Set<XRInput>} */
         this.paintingSources = new Set();
         this.rig = { position: [0, 0, 3.5], pitch: 0.3, yaw: 0, preset: 'global' };
         this._rendererWasRunning = false;
-        this._boundFrame = (time, frame) => this._onXRFrame(time, frame);
+        this._boundFrame = (/** @type {number} */ time, /** @type {XRFrameLike} */ frame) => this._onXRFrame(time, frame);
     }
 
     async checkSupport() {
-        if (!navigator.xr) {
+        const xr = xrSystem();
+        if (!xr) {
             this.status = 'WebXR is unavailable in this browser or context.';
             this._emitStatus();
             return this.support;
         }
         const [vr, ar] = await Promise.all([
-            navigator.xr.isSessionSupported('immersive-vr').catch(() => false),
-            navigator.xr.isSessionSupported('immersive-ar').catch(() => false),
+            xr.isSessionSupported('immersive-vr').catch(() => false),
+            xr.isSessionSupported('immersive-ar').catch(() => false),
         ]);
         this.support = { vr, ar };
         this.status = vr || ar ? 'XR device detected.' : 'No immersive XR session is available.';
@@ -86,17 +135,19 @@ export class WebXRManager {
 
     async enter(mode = 'immersive-vr') {
         if (this.isPresenting) return true;
-        if (!navigator.xr) throw new Error('WebXR is unavailable.');
+        const xr = xrSystem();
+        if (!xr) throw new Error('WebXR is unavailable.');
         if (this.renderer.backendType !== 'webgl' || !this.renderer.gl) {
             throw new Error('XR currently requires the WebGL2 renderer. Switch renderer and try again.');
         }
 
-        const session = await navigator.xr.requestSession(mode, {
+        const session = await xr.requestSession(mode, {
             optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'],
         });
         try {
             const gl = this.renderer.gl;
             await gl.makeXRCompatible?.();
+            const { XRWebGLLayer } = /** @type {{ XRWebGLLayer: new (session: XRSessionLike, gl: WebGL2RenderingContext, options: { alpha: boolean, antialias: boolean }) => XRLayerLike }} */ (/** @type {unknown} */ (globalThis));
             const layer = new XRWebGLLayer(session, gl, { alpha: mode === 'immersive-ar', antialias: true });
             session.updateRenderState({ baseLayer: layer, depthNear: 0.05, depthFar: 100 });
             this.referenceSpace = await session.requestReferenceSpace('local-floor')
@@ -174,6 +225,7 @@ export class WebXRManager {
         if (!pose) return;
         const layer = this.session.renderState.baseLayer;
         const gl = this.renderer.gl;
+        if (!gl) return;
         this.renderer.beginXRFrame(timestamp);
         this._updateRigState();
         this._updateInput(frame);
@@ -192,7 +244,7 @@ export class WebXRManager {
     }
 
     _updateInput(frame) {
-        for (const inputSource of this.session.inputSources || []) {
+        for (const inputSource of this.session?.inputSources || []) {
             const axes = inputSource.gamepad?.axes || [];
             const x = Math.abs(axes[2] || axes[0] || 0) > 0.15 ? (axes[2] || axes[0]) : 0;
             const y = Math.abs(axes[3] || axes[1] || 0) > 0.15 ? (axes[3] || axes[1]) : 0;
@@ -248,7 +300,7 @@ export class WebXRManager {
 
     _handleEnd() {
         const resumeRoutine = Boolean(this.player?.isPlaying);
-        if (resumeRoutine) this.player.cancelScheduledTick();
+        if (resumeRoutine) this.player?.cancelScheduledTick();
         this.session = null;
         this.renderer.xrSession = null;
         this.renderer.xrPresenting = false;
@@ -258,7 +310,7 @@ export class WebXRManager {
         this.status = 'XR session ended.';
         this._emitStatus();
         if (this._rendererWasRunning && !this.renderer.isRunning) this.renderer.start();
-        if (resumeRoutine) this.player.scheduleTick();
+        if (resumeRoutine) this.player?.scheduleTick();
     }
 
     _emitStatus() {

@@ -1,4 +1,4 @@
-// @ts-nocheck — checkJs backlog; see the comment in jsconfig.json before removing.
+// @ts-check
 // ui-live-input-panel.js — wires the Live tab's mapping matrix to a
 // LiveInputBus instance. Mirrors ui-training-panel.js / ui-bci-panel.js:
 // static markup lives in src/ui/templates/tab-live.js, this file queries it
@@ -6,22 +6,36 @@
 import { LIVE_INPUT_SINKS } from './live-input-bus.js';
 import { showToast } from './ui/toast.js';
 
-function optionsFor(values, current, labelFor = (v) => v) {
-    return values.map((v) => `<option value="${v}"${v === current ? ' selected' : ''}>${labelFor(v)}</option>`).join('');
+/** @typedef {import('./live-input-bus.js').LiveInputBus} LiveInputBus */
+
+/**
+ * Replace a select's options. Names come from bridge messages and imported
+ * profiles, so they are set as text, never parsed.
+ * @param {HTMLSelectElement} select
+ * @param {readonly string[]} values
+ * @param {string} current
+ */
+function setOptions(select, values, current) {
+    select.replaceChildren(...values.map((value) => new Option(value, value, value === current, value === current)));
 }
 
+/**
+ * @param {LiveInputBus} bus
+ * @param {ReturnType<typeof import('./live-input-bus.js').createMapping>} mapping
+ * @param {() => void} rerender
+ */
 function buildRow(bus, mapping, rerender) {
     const row = document.createElement('div');
     row.style.cssText = 'display:grid;grid-template-columns:1fr 1fr 48px 44px 44px 20px 20px;gap:3px;align-items:center;font-size:10px;';
 
     const featureOptions = bus.listFeatures();
     const sourceSelect = document.createElement('select');
-    sourceSelect.innerHTML = optionsFor([...new Set(featureOptions.map((f) => f.source))], mapping.source);
+    setOptions(sourceSelect, [...new Set(featureOptions.map((f) => f.source))], mapping.source);
     const featureSelect = document.createElement('select');
 
     const syncFeatureOptions = () => {
         const features = featureOptions.filter((f) => f.source === sourceSelect.value).map((f) => f.feature);
-        featureSelect.innerHTML = optionsFor(features, mapping.feature);
+        setOptions(featureSelect, features, mapping.feature);
     };
     syncFeatureOptions();
 
@@ -36,7 +50,7 @@ function buildRow(bus, mapping, rerender) {
     });
 
     const sinkSelect = document.createElement('select');
-    sinkSelect.innerHTML = optionsFor(LIVE_INPUT_SINKS, mapping.sink);
+    setOptions(sinkSelect, LIVE_INPUT_SINKS, mapping.sink ?? '');
     sinkSelect.addEventListener('change', () => {
         bus.updateMapping(mapping.id, { sink: sinkSelect.value });
         bus.saveToLocalStorage();
@@ -46,7 +60,7 @@ function buildRow(bus, mapping, rerender) {
     scaleInput.type = 'number';
     scaleInput.step = '0.1';
     scaleInput.title = 'Scale';
-    scaleInput.value = mapping.scale;
+    scaleInput.value = String(mapping.scale);
     scaleInput.addEventListener('change', () => {
         bus.updateMapping(mapping.id, { scale: parseFloat(scaleInput.value) || 0 });
         bus.saveToLocalStorage();
@@ -57,7 +71,7 @@ function buildRow(bus, mapping, rerender) {
     attackInput.step = '0.05';
     attackInput.min = '0.001';
     attackInput.title = 'Attack (s)';
-    attackInput.value = mapping.attack;
+    attackInput.value = String(mapping.attack);
     attackInput.addEventListener('change', () => {
         bus.updateMapping(mapping.id, { attack: Math.max(0.001, parseFloat(attackInput.value) || 0.05) });
         bus.saveToLocalStorage();
@@ -68,7 +82,7 @@ function buildRow(bus, mapping, rerender) {
     releaseInput.step = '0.05';
     releaseInput.min = '0.001';
     releaseInput.title = 'Release (s)';
-    releaseInput.value = mapping.release;
+    releaseInput.value = String(mapping.release);
     releaseInput.addEventListener('change', () => {
         bus.updateMapping(mapping.id, { release: Math.max(0.001, parseFloat(releaseInput.value) || 0.4) });
         bus.saveToLocalStorage();
@@ -98,18 +112,25 @@ function buildRow(bus, mapping, rerender) {
     return row;
 }
 
+/**
+ * @param {LiveInputBus} bus
+ * @returns {import('./app-context.js').Disposable}
+ */
 export function setupLiveInputPanel(bus) {
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    const dispose = () => listeners.abort();
     const grid = document.getElementById('live-bus-grid');
-    const enabledToggle = document.getElementById('live-bus-enabled');
+    const enabledToggle = /** @type {HTMLInputElement|null} */ (document.getElementById('live-bus-enabled'));
     const addBtn = document.getElementById('btn-live-bus-add');
     const exportBtn = document.getElementById('btn-live-bus-export');
     const importBtn = document.getElementById('btn-live-bus-import');
-    const importFile = document.getElementById('live-bus-import-file');
+    const importFile = /** @type {HTMLInputElement|null} */ (document.getElementById('live-bus-import-file'));
 
-    if (!grid) return; // Live tab not present in this DOM
+    if (!grid) return { dispose }; // Live tab not present in this DOM
 
-    function renderRows() {
-        grid.innerHTML = '';
+    const renderRows = () => {
+        grid.replaceChildren();
         if (bus.mappings.length === 0) {
             const empty = document.createElement('div');
             empty.style.cssText = 'color:#778;font-size:10px;';
@@ -118,21 +139,22 @@ export function setupLiveInputPanel(bus) {
             return;
         }
         bus.mappings.forEach((mapping) => grid.appendChild(buildRow(bus, mapping, renderRows)));
-    }
+    };
 
-    window.addEventListener('live-input-features-changed', renderRows);
-    for (const [id, source] of Object.entries(bus.deviceSources || {})) {
-        const connectBtn = document.getElementById(`btn-live-${id}-connect`);
+    window.addEventListener('live-input-features-changed', renderRows, { signal });
+    for (const [id, source] of Object.entries(bus.deviceSources)) {
+        const connectBtn = /** @type {HTMLButtonElement|null} */ (document.getElementById(`btn-live-${id}-connect`));
         const disconnectBtn = document.getElementById(`btn-live-${id}-disconnect`);
         const status = document.getElementById(`live-${id}-status`);
-        const showStatus = (message) => { if (status) status.textContent = message; };
+        const showStatus = (/** @type {string} */ message) => { if (status) status.textContent = message; };
         source.onStatus = showStatus;
         showStatus(source.status);
         connectBtn?.addEventListener('click', async () => {
             connectBtn.disabled = true;
             try {
                 await source.connect();
-                if (!source.access && !source.device) return;
+                const connected = 'access' in source ? source.access : source.device;
+                if (!connected) return;
                 bus.registerSource(id, { hz: source.hz, features: source.features, sample: () => source.sample() });
                 renderRows();
             } catch {
@@ -140,8 +162,8 @@ export function setupLiveInputPanel(bus) {
             } finally {
                 connectBtn.disabled = false;
             }
-        });
-        disconnectBtn?.addEventListener('click', () => source.disconnect());
+        }, { signal });
+        disconnectBtn?.addEventListener('click', () => source.disconnect(), { signal });
     }
 
     if (enabledToggle) {
@@ -150,7 +172,7 @@ export function setupLiveInputPanel(bus) {
             bus.enabled = enabledToggle.checked;
             if (bus.enabled) bus.resetBaselines();
             bus.saveToLocalStorage();
-        });
+        }, { signal });
     }
 
     if (addBtn) {
@@ -159,7 +181,7 @@ export function setupLiveInputPanel(bus) {
             bus.addMapping(first ? { source: first.source, feature: first.feature } : {});
             bus.saveToLocalStorage();
             renderRows();
-        });
+        }, { signal });
     }
 
     if (exportBtn) {
@@ -173,11 +195,11 @@ export function setupLiveInputPanel(bus) {
             link.click();
             link.remove();
             URL.revokeObjectURL(url);
-        });
+        }, { signal });
     }
 
     if (importBtn && importFile) {
-        importBtn.addEventListener('click', () => importFile.click());
+        importBtn.addEventListener('click', () => importFile.click(), { signal });
         importFile.addEventListener('change', async () => {
             const file = importFile.files?.[0];
             if (!file) return;
@@ -194,8 +216,9 @@ export function setupLiveInputPanel(bus) {
             } finally {
                 importFile.value = '';
             }
-        });
+        }, { signal });
     }
 
     renderRows();
+    return { dispose };
 }

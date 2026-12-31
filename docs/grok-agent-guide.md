@@ -28,10 +28,11 @@
 - **Capabilities, not guesses**: gate limit-bound features on `renderer.capabilities` (`supportedVoxelDims`, `clipmapSupported`, `hdrOutput`; AGENTS.md §5.6a). New WebGPU pipelines go through `createCheckedPipeline()` in a lazy pipeline group; new WebGL GL handles go in `GL_RESOURCE_KEYS` so context restore rebuilds them.
 
 - **Small first load, designed failures**: a feature the first frame does not need gets an entry in `FEATURES` ([`src/main-features.js`](../src/main-features.js)), never a static import from `main.js` (entry chunk ≤ 400 kB). Every download, file import and animation loop has a failure path that ends in a recovery or a designed message (`npm run verify:hardening`). See [`docs/performance.md`](performance.md).
-- **One handler per event type; phenomena are data**: a new routine phenomenon is a JSON preset in [`src/phenomena/presets/`](../src/phenomena/presets/), unless it needs a new shader or field effect (add that first, then the preset). Registering a handler type twice throws ([`src/routine-registry.js`](../src/routine-registry.js)). Every lerped param must be in [`src/renderer-params.js`](../src/renderer-params.js). Handlers schedule follow-ups with `player.scheduleEvents()`, never by pushing into `player.routine`. Mini-routine hotkeys are unique keys in [`src/mini-routines/`](../src/mini-routines/). See [`docs/phenomena.md`](phenomena.md).
+- **One handler per event type; phenomena are data**: a new routine phenomenon is a JSON preset in [`src/phenomena/presets/`](../src/phenomena/presets/), unless it needs a new shader or field effect (add that first, then the preset). Registering a handler type twice throws ([`src/routine-registry.js`](../src/routine-registry.js)). Every lerped param must be in [`src/renderer-params.js`](../src/renderer-params.js). Handlers schedule follow-ups with `player.scheduleEvents()`, never by pushing into `player.routine`. Mini-routines live in [`src/mini-routines/`](../src/mini-routines/). See [`docs/phenomena.md`](phenomena.md).
+- **One keymap, one scheduler, no HTML** (AGENTS.md §5.8): every key binding is declared in [`src/keymap.js`](../src/keymap.js) (a duplicate throws); per-frame UI work is a `frameTasks` task; imported text is never parsed as HTML.
 
 ## Visualization Modes & Shortcuts
-A segmented pill selector at the top of the control panel switches the active render style. Keyboard shortcuts (ignored while typing in a field):
+A segmented pill selector at the top of the control panel switches the active render style. Keyboard shortcuts (ignored while typing in a field; the full list is the on-screen legend, `?`):
 
 | Key | Mode | Description |
 | --- | --- | --- |

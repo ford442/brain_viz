@@ -91,6 +91,16 @@ function canvasToBlob(canvas, mimeType) {
 }
 
 export class SessionRecorder {
+    /**
+     * @param {any} renderer - A BrainRendererFacade (typed loosely: tests pass stubs).
+     * @param {{
+     *   mediaDevices?: MediaDevices,
+     *   AudioContextClass?: typeof AudioContext,
+     *   storeFactory?: () => TemporarySessionStore,
+     *   now?: () => number,
+     *   onAutoStop?: (() => unknown)|null,
+     * }} [options]
+     */
     constructor(renderer, {
         mediaDevices = globalThis.navigator?.mediaDevices,
         AudioContextClass = globalThis.AudioContext || globalThis.webkitAudioContext,

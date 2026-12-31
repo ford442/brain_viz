@@ -19,7 +19,7 @@ built-in course so it can be exercised in headless/CI verification.
   metric gauge, session history).
 - **`src/main-training-integration.js`** — orchestration: instantiates
   `TrainingEngine`, attaches it to the `RoutinePlayer` as `player.trainingEngine`,
-  and wires the keyboard demo-baseline shortcuts.
+  and handles the keymap's `training` action.
 
 ## Metrics
 
@@ -51,8 +51,7 @@ where `ctx = { renderer, audioReactor, synaptixEngine }`.
       "label": "Hold Alpha"        // shown in the UI / checkpoint events
     }
   ],
-  "demoKey": "6",                  // optional: keyboard digit that auto-starts + auto-drives this course
-  "demoParams": { "amplitude": 0.0, "smoothing": 0.98 }, // optional: renderer.params lerped on demoKey press
+  "demoParams": { "amplitude": 0.0, "smoothing": 0.98 }, // optional: renderer.params lerped by the keyboard demo
   "onSuccessRoutine": "some-sub-routine-name",  // optional: sub-routine name to auto-branch into on success
   "onFailRoutine": "some-other-sub-routine-name" // optional: sub-routine name to auto-branch into on failure
 }
@@ -93,9 +92,9 @@ loaded from a JSON file) are a drop-in extension point.
 
 ## Keyboard demo baseline
 
-Each built-in course ships a `demoKey` (digits `6`/`7`/`8` — `1`-`5` are
-reserved for style-mode switching and the rest of the alphabet is already
-claimed by `MINI_ROUTINES`). Pressing it starts that course and lerps the
+Each built-in course has a demo key, bound in `src/keymap.js`: `6` Calm Focus,
+`7` Panic Recovery, `8` Flow Sustain (`1`–`5` switch style modes and the letters
+play mini-routines). Pressing it starts that course and lerps the
 renderer params in `demoParams` straight into the target band, so every
 course is completable hands-free — this is what
 `verification/verify_training.py` exercises under the WebGL2 fallback.

@@ -1,4 +1,4 @@
-// @ts-nocheck — checkJs backlog; see the comment in jsconfig.json before removing.
+// @ts-check
 // src/training-engine.js
 // [Neuro-Weaver] Neurofeedback Training Mode — gamified objectives that ask the
 // player to hold a simulated brain-state metric inside a target band for a
@@ -9,8 +9,43 @@
 //   {
 //     id, name, description,
 //     objectives: [ { metric, target, tolerance, duration, label } ],
-//     demoKey, demoParams: { [rendererParamKey]: value }
+//     demoParams: { [rendererParamKey]: value }
 //   }
+//
+// The digits that start the built-in courses are bound in src/keymap.js.
+
+/**
+ * @typedef {Object} TrainingObjective
+ * @property {string} metric Key of METRICS.
+ * @property {number} target
+ * @property {number} tolerance
+ * @property {number} duration Seconds to hold the band.
+ * @property {string} label
+ *
+ * @typedef {Object} TrainingCourse
+ * @property {string} id
+ * @property {string} name
+ * @property {string} description
+ * @property {TrainingObjective[]} objectives
+ * @property {Record<string, number>} [demoParams]
+ * @property {string} [onSuccessRoutine]
+ * @property {string} [onFailRoutine]
+ *
+ * @typedef {Object} TrainingHistoryEntry
+ * @property {string} courseId
+ * @property {string} name
+ * @property {string} date ISO-8601.
+ * @property {boolean} success
+ * @property {number} stars
+ * @property {number} driftPenalty
+ * @property {number} elapsed
+ *
+ * @typedef {Object} MetricContext Live state a metric reads.
+ * @property {import('./renderer-contract.js').AppRenderer} renderer
+ * @property {import('./audio-reactor.js').AudioReactor|null} [audioReactor]
+ * @property {import('./synaptix-engine.js').SynaptiXEngine|null} [synaptixEngine]
+ * @property {import('./bci/bci-session.js').BCISession|null} [bciSession]
+ */
 
 const HISTORY_KEY = 'neuro_weaver_training_history';
 const HISTORY_LIMIT = 20;
@@ -20,6 +55,8 @@ const HISTORY_LIMIT = 20;
  * state. Metrics are intentionally simulated (no real EEG hardware required)
  * but are driven by real, user-controllable renderer parameters so a course
  * is genuinely playable via the existing sliders.
+ *
+ * @type {Record<string, { label: string, sample: (ctx: MetricContext) => number }>}
  */
 export const METRICS = {
     calm: {
@@ -35,7 +72,7 @@ export const METRICS = {
         label: 'Occipital Alpha Power',
         sample: (ctx) => {
             const live = ctx.bciSession?.latestFeatures?.bands?.alpha;
-            if (Number.isFinite(live)) return clamp01(live);
+            if (live !== undefined && Number.isFinite(live)) return clamp01(live);
             const p = ctx.renderer?.params || {};
             // Relaxed, eyes-closed-like states (low amplitude, high smoothing)
             // produce a stronger simulated posterior alpha rhythm.
@@ -64,12 +101,16 @@ export const METRICS = {
     }
 };
 
+/** @param {number} v */
 function clamp01(v) {
     return Math.max(0, Math.min(1, v));
 }
 
-/** Built-in preset courses. Extend by pushing additional course objects here
- * or by loading external JSON matching the same shape via loadCourse(). */
+/**
+ * Built-in preset courses. Extend by pushing additional course objects here
+ * or by loading external JSON matching the same shape via loadCourse().
+ * @type {TrainingCourse[]}
+ */
 export const BUILTIN_COURSES = [
     {
         id: 'calm-focus',
@@ -78,7 +119,6 @@ export const BUILTIN_COURSES = [
         objectives: [
             { metric: 'occipitalAlpha', target: 0.75, tolerance: 0.15, duration: 20, label: 'Hold Alpha' }
         ],
-        demoKey: '6',
         demoParams: { amplitude: 0.0, smoothing: 0.98 }
     },
     {
@@ -88,7 +128,6 @@ export const BUILTIN_COURSES = [
         objectives: [
             { metric: 'calm', target: 0.85, tolerance: 0.15, duration: 15, label: 'Recover Calm' }
         ],
-        demoKey: '7',
         demoParams: { stress: 0.0 }
     },
     {
@@ -100,21 +139,23 @@ export const BUILTIN_COURSES = [
             { metric: 'flowResonance', target: 0.7, tolerance: 0.15, duration: 10, label: 'Checkpoint 2' },
             { metric: 'flowResonance', target: 0.8, tolerance: 0.15, duration: 10, label: 'Checkpoint 3' }
         ],
-        demoKey: '8',
         demoParams: { flowSpeed: 7.5 }
     }
 ];
 
+/** @returns {TrainingHistoryEntry[]} */
 function readHistory() {
     try {
         const raw = localStorage.getItem(HISTORY_KEY);
-        return raw ? JSON.parse(raw) : [];
+        const entries = raw ? JSON.parse(raw) : [];
+        return Array.isArray(entries) ? entries : [];
     } catch (e) {
         console.warn('[Training] Could not read session history from localStorage', e);
         return [];
     }
 }
 
+/** @param {TrainingHistoryEntry[]} entries */
 function writeHistory(entries) {
     try {
         localStorage.setItem(HISTORY_KEY, JSON.stringify(entries.slice(0, HISTORY_LIMIT)));
@@ -124,6 +165,13 @@ function writeHistory(entries) {
 }
 
 export class TrainingEngine {
+    /**
+     * @param {MetricContext['renderer']} renderer
+     * @param {MetricContext['audioReactor']} audioReactor
+     * @param {MetricContext['synaptixEngine']} synaptixEngine
+     * @param {import('./routine-player.js').RoutinePlayer|null} player
+     * @param {MetricContext['bciSession']} [bciSession]
+     */
     constructor(renderer, audioReactor, synaptixEngine, player, bciSession = null) {
         this.renderer = renderer;
         this.audioReactor = audioReactor;
@@ -132,6 +180,7 @@ export class TrainingEngine {
         this.bciSession = bciSession;
 
         this.courses = [...BUILTIN_COURSES];
+        /** @type {TrainingCourse|null} */
         this.activeCourse = null;
         this.objectiveIndex = 0;
         this.holdTime = 0;
@@ -140,14 +189,19 @@ export class TrainingEngine {
         this.driftPenalty = 0;
         this.elapsed = 0;
         this.isRunning = false;
-        this.onEvent = null; // callback(evt) for UI wiring
+        /** @type {((evt: Record<string, any>) => void)|null} UI wiring. */
+        this.onEvent = null;
     }
 
+    /** @param {string} id */
     getCourse(id) {
         return this.courses.find((c) => c.id === id) || null;
     }
 
-    /** Register an externally-loaded course (must match the BUILTIN_COURSES shape). */
+    /**
+     * Register an externally-loaded course (must match the BUILTIN_COURSES shape).
+     * @param {TrainingCourse} course
+     */
     loadCourse(course) {
         if (!course || !course.id || !Array.isArray(course.objectives) || course.objectives.length === 0) {
             console.warn('[Training] Rejected invalid course definition', course);
@@ -158,6 +212,7 @@ export class TrainingEngine {
         return true;
     }
 
+    /** @param {string} courseId */
     startCourse(courseId) {
         const course = this.getCourse(courseId);
         if (!course) {
@@ -189,7 +244,10 @@ export class TrainingEngine {
         return this.activeCourse ? this.activeCourse.objectives[this.objectiveIndex] : null;
     }
 
-    /** Called once per animation frame from the main update loop. */
+    /**
+     * Called once per animation frame from the main update loop.
+     * @param {number} dt Seconds since the previous call.
+     */
     update(dt) {
         if (!this.isRunning || !this.activeCourse) return;
         const objective = this.currentObjective;
@@ -247,6 +305,7 @@ export class TrainingEngine {
 
     _advanceObjective() {
         const course = this.activeCourse;
+        if (!course) return;
         const passedIndex = this.objectiveIndex;
         this._emit({ type: 'checkpoint', course, objectiveIndex: passedIndex, passed: true });
         if (this.player) {
@@ -267,8 +326,10 @@ export class TrainingEngine {
         }
     }
 
+    /** @param {boolean} success */
     _completeCourse(success) {
         const course = this.activeCourse;
+        if (!course) return;
         const stars = success ? this._computeStars() : 0;
 
         this.isRunning = false;
@@ -297,13 +358,14 @@ export class TrainingEngine {
     }
 
     _computeStars() {
-        const totalDuration = this.activeCourse.objectives.reduce((sum, o) => sum + o.duration, 0);
+        const totalDuration = (this.activeCourse?.objectives ?? []).reduce((sum, o) => sum + o.duration, 0);
         const driftRatio = this.driftPenalty / Math.max(1, totalDuration);
         if (driftRatio <= 0.05) return 3;
         if (driftRatio <= 0.3) return 2;
         return 1;
     }
 
+    /** @param {Record<string, any>} evt */
     _emit(evt) {
         if (typeof this.onEvent === 'function') {
             this.onEvent(evt);
@@ -311,6 +373,7 @@ export class TrainingEngine {
     }
 }
 
+/** @param {TrainingHistoryEntry} entry */
 function addHistoryEntry(entry) {
     const history = readHistory();
     history.unshift(entry);

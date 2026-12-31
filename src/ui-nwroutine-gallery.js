@@ -378,5 +378,13 @@ export function setupNwroutineGallery(player, container) {
     reader.readAsText(file);
   });
 
-  return { root, setStatus };
+  return {
+    root,
+    setStatus,
+    dispose: () => {
+      rerender = null;
+      setStatus = null;
+      root.remove();
+    },
+  };
 }

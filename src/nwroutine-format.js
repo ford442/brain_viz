@@ -12,6 +12,7 @@ import { listKnownEventTypes } from './routine-handlers.js';
 import { DEFAULT_RENDERER_PARAMS } from './renderer-params.js';
 import { PHENOMENON_PRESETS } from './phenomena/index.js';
 import { validatePhenomenon } from './phenomena/schema.js';
+import { isReservedKey, RESERVED_KEYS } from './safe-keys.js';
 
 export const NWROUTINE_FORMAT = 'nwroutine';
 export const NWROUTINE_FORMAT_VERSION = '1.0.0';
@@ -62,8 +63,103 @@ export function generatePackageId() {
   return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 }
 
+/**
+ * Longest accepted value of each event field the app shows as text. Missing and
+ * null are fine (an empty `message` clears the caption).
+ */
+export const TEXT_FIELD_LIMITS = Object.freeze({
+  message: 1000,
+  content: 5000,
+  buttonText: 80,
+  caption: 1000,
+  label: 200,
+  sourceInfo: 200,
+});
+export const MAX_CHOICES = 12;
+export const MAX_CHOICE_TEXT = 200;
+
+// Text is never parsed as HTML (src/ui/rich-text.js), so markup is shown as
+// written. Worth telling whoever wrote the file.
+const MARKUP = /<(?:\/?[a-z][a-z0-9-]*(?=[\s/>])|!--|!doctype)/i;
+
+// Event fields whose string value becomes an object key: a param, a state
+// variable or a sub-routine name.
+const KEY_FIELDS = ['key', 'targetParam', 'routine', 'branch', 'trueBranch', 'falseBranch', 'autoBranchSuccess', 'autoBranchFail'];
+// Fields that may name a state variable as `state.<name>`.
+const STATE_REF_FIELDS = ['target', 'var1', 'var2', 'condition'];
+
 function isPlainObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * @param {unknown} value
+ * @param {number} limit
+ * @param {string} where
+ * @param {string[]} errors
+ * @param {string[]} warnings
+ */
+function checkText(value, limit, where, errors, warnings) {
+  if (value === undefined || value === null) return;
+  if (typeof value !== 'string') {
+    errors.push(`${where} must be a string`);
+    return;
+  }
+  if (value.length > limit) errors.push(`${where} is ${value.length} characters; the limit is ${limit}`);
+  if (MARKUP.test(value)) warnings.push(`${where} contains HTML markup, which is shown as plain text`);
+}
+
+/**
+ * Text types and lengths, and names that must not be used as object keys.
+ * @param {Record<string, any>} event
+ * @param {string} where
+ * @param {string[]} errors
+ * @param {string[]} warnings
+ */
+function checkEventFields(event, where, errors, warnings) {
+  for (const [field, limit] of Object.entries(TEXT_FIELD_LIMITS)) {
+    checkText(event[field], limit, `${where}.${field}`, errors, warnings);
+  }
+
+  const reserved = (/** @type {string} */ name, /** @type {string} */ field) => {
+    errors.push(`${where}.${field} uses the reserved name "${name}" (${RESERVED_KEYS.join(', ')} are not allowed)`);
+  };
+  for (const field of KEY_FIELDS) {
+    if (isReservedKey(event[field])) reserved(event[field], field);
+  }
+  for (const field of STATE_REF_FIELDS) {
+    const value = event[field];
+    if (typeof value === 'string' && value.startsWith('state.') && isReservedKey(value.slice(6))) {
+      reserved(value.slice(6), field);
+    }
+  }
+  const checkStateUpdates = (/** @type {unknown} */ updates, /** @type {string} */ field) => {
+    if (!isPlainObject(updates)) return;
+    for (const name of Object.keys(/** @type {object} */ (updates))) {
+      if (isReservedKey(name)) reserved(name, field);
+    }
+  };
+  checkStateUpdates(event.stateUpdates, 'stateUpdates');
+
+  if (event.choices === undefined) return;
+  if (!Array.isArray(event.choices)) {
+    errors.push(`${where}.choices must be an array`);
+    return;
+  }
+  if (event.choices.length > MAX_CHOICES) {
+    errors.push(`${where}.choices has ${event.choices.length} entries; the limit is ${MAX_CHOICES}`);
+    return;
+  }
+  event.choices.forEach((choice, j) => {
+    const at = `${where}.choices[${j}]`;
+    if (!isPlainObject(choice)) {
+      errors.push(`${at} must be an object`);
+      return;
+    }
+    checkText(choice.text, MAX_CHOICE_TEXT, `${at}.text`, errors, warnings);
+    if (isReservedKey(choice.branch)) reserved(choice.branch, `choices[${j}].branch`);
+    checkStateUpdates(choice.stateUpdates, `choices[${j}].stateUpdates`);
+  });
 }
 
 /**
@@ -169,6 +265,7 @@ export function validateRoutine(routine, options = {}) {
     if (!options.allowSandboxedTypes && SANDBOX_DISALLOWED_TYPES.has(event.type)) {
       errors.push(`routine[${i}].type "${event.type}" is disallowed in imported packages (pass allowSandboxedTypes to override)`);
     }
+    checkEventFields(event, `routine[${i}]`, errors, warnings);
     if (event.type === 'phenomenon') {
       if (event.envelopes !== undefined) {
         const result = validatePhenomenon(event, { requireId: false, knownParams: KNOWN_PARAMS });
@@ -269,6 +366,10 @@ export function validatePackage(pkg, options = {}) {
     errors.push('package.subRoutines must be an object mapping name -> routine array');
   } else {
     for (const [name, subRoutine] of Object.entries(declaredSubRoutines)) {
+      if (isReservedKey(name)) {
+        errors.push(`package.subRoutines uses the reserved name "${name}"`);
+        continue;
+      }
       const subResult = validateRoutine(subRoutine, options);
       subResult.errors.forEach(e => errors.push(`subRoutines.${name}: ${e}`));
       (subResult.warnings || []).forEach(w => warnings.push(`subRoutines.${name}: ${w}`));
@@ -276,7 +377,7 @@ export function validatePackage(pkg, options = {}) {
   }
 
   (routineResult.referencedSubRoutines || []).forEach(name => {
-    if (!(name in declaredSubRoutines)) {
+    if (!Object.hasOwn(declaredSubRoutines, name)) {
       warnings.push(`routine references sub-routine "${name}" which is not included in package.subRoutines`);
     }
   });

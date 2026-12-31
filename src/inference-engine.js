@@ -1,4 +1,4 @@
-// @ts-nocheck — checkJs backlog; see the comment in jsconfig.json before removing.
+// @ts-check
 // The ONNX Runtime glue, its WASM and the model live in src/onnx-runtime.js,
 // which is import()ed on first use (ensureReady()): this module is small enough
 // to ship with the app and works without them, on synthetic activations.
@@ -39,13 +39,19 @@ async function fetchWithProgress(url, onProgress) {
 
 export class InferenceEngine {
     constructor() {
+        /** @type {Awaited<ReturnType<typeof import('./onnx-runtime.js').createInferenceSession>>|null} */
         this.session = null;
-        /** The src/onnx-runtime.js module, once loaded. */
+        /** The src/onnx-runtime.js module, once loaded.
+         * @type {typeof import('./onnx-runtime.js')|null} */
         this.runtime = null;
         this.isRunning = false;
-        this.inputName = null;
-        this.outputName = null;
+        /** @type {string} */
+        this.inputName = '';
+        /** @type {string} */
+        this.outputName = '';
+        /** @type {Promise<boolean>|null} */
         this.initializingPromise = null;
+        /** @type {unknown} */
         this.lastError = null;
         this.mode = 'synthetic';
         this.sequenceMode = 'token';
@@ -54,7 +60,9 @@ export class InferenceEngine {
         this.lastStepTime = 0;
         this.tokenCounter = 0;
         this.lastToken = 'seed';
+        /** @type {Float32Array[]} */
         this.lastActivations = [];
+        /** @type {Float32Array[]} */
         this.lastFrameSequence = [];
         this.status = 'idle';
     }
@@ -88,6 +96,10 @@ export class InferenceEngine {
         return this.initializingPromise;
     }
 
+    /**
+     * @param {string|undefined} modelPath
+     * @param {((p: { phase: 'model'|'runtime', loaded: number, total: number }) => void)|undefined} onProgress
+     */
     async createSession(modelPath, onProgress) {
         try {
             this.status = 'loading';
@@ -120,6 +132,7 @@ export class InferenceEngine {
     }
 
     createDummyInput(tokenSeed = 0) {
+        if (!this.runtime) throw new Error('ONNX Runtime is not loaded');
         const size = 1 * 3 * 224 * 224;
         const data = new Float32Array(size);
         for (let i = 0; i < size; i++) {
@@ -138,11 +151,13 @@ export class InferenceEngine {
 
     async captureOnnxActivations(prompt = 'neuro-weaver', tokenIndex = 0) {
         try {
+            if (!this.session) throw new Error('No inference session');
+            /** @type {Record<string, ReturnType<InferenceEngine['createDummyInput']>>} */
             const feeds = {};
             feeds[this.inputName] = this.createDummyInput(tokenIndex);
             const results = await this.session.run(feeds);
             const output = results[this.outputName];
-            const layers = this.buildLayerSlicesFromVector(output.data, prompt, tokenIndex);
+            const layers = this.buildLayerSlicesFromVector(/** @type {Float32Array} */ (output.data), prompt, tokenIndex);
             this.lastActivations = layers;
             this.status = 'onnx-live';
             return {
@@ -160,7 +175,7 @@ export class InferenceEngine {
     }
 
     captureSyntheticActivations(prompt = 'neuro-weaver', tokenIndex = 0) {
-        const layers = new Array(this.layerCount);
+        const layers = /** @type {Float32Array[]} */ (new Array(this.layerCount));
         const baseSeed = this.hashPrompt(prompt) + tokenIndex * 31;
         const hallucinating = this.shouldHallucinate(prompt, tokenIndex);
         for (let layer = 0; layer < this.layerCount; layer++) {
@@ -190,8 +205,13 @@ export class InferenceEngine {
         };
     }
 
+    /**
+     * @param {Float32Array} vector
+     * @param {string} prompt
+     * @param {number} tokenIndex
+     */
     buildLayerSlicesFromVector(vector, prompt, tokenIndex) {
-        const layers = new Array(this.layerCount);
+        const layers = /** @type {Float32Array[]} */ (new Array(this.layerCount));
         const chunkSize = Math.max(32, Math.floor(vector.length / this.layerCount));
         for (let layer = 0; layer < this.layerCount; layer++) {
             const layerData = new Float32Array(chunkSize);
@@ -206,7 +226,12 @@ export class InferenceEngine {
         return layers;
     }
 
+    /**
+     * @param {Float32Array[]} layers
+     * @param {import('./synaptix-engine.js').AITensorProjector} projector
+     */
     buildTokenFrameSequence(layers, projector, prompt = 'neuro-weaver') {
+        /** @type {Float32Array[]} */
         const frames = [];
         const tokenBias = this.hashPrompt(prompt) % layers.length;
         for (let tokenStep = 0; tokenStep < TOKEN_TRACE_LENGTH; tokenStep++) {
@@ -225,6 +250,11 @@ export class InferenceEngine {
         return frames;
     }
 
+    /**
+     * @param {import('./synaptix-engine.js').SynaptiXEngine|null} synaptixEngine
+     * @param {{ params?: { aiLayer?: number } }|null} renderer
+     * @param {{ prompt?: string, tokenIndex?: number, layerIndex?: number }} [options]
+     */
     async stepSynaptiX(synaptixEngine, renderer, options = {}) {
         if (!synaptixEngine) return null;
         const prompt = options.prompt || this.lastToken || 'neuro-weaver';
@@ -257,17 +287,20 @@ export class InferenceEngine {
         };
     }
 
+    /** @param {string} prompt @param {number} tokenIndex */
     deriveToken(prompt, tokenIndex) {
         const words = String(prompt).trim().split(/\s+/).filter(Boolean);
         if (words.length === 0) return `tok-${tokenIndex}`;
         return words[tokenIndex % words.length];
     }
 
+    /** @param {string} prompt @param {number} tokenIndex */
     shouldHallucinate(prompt, tokenIndex) {
         const text = String(prompt).toLowerCase();
         return text.includes('hallucination') || text.includes('uncanny') || ((this.hashPrompt(text) + tokenIndex) % 11 === 0);
     }
 
+    /** @param {string} prompt */
     hashPrompt(prompt) {
         let hash = 0;
         for (let i = 0; i < prompt.length; i++) {

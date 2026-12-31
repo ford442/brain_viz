@@ -1,9 +1,22 @@
-// @ts-nocheck — checkJs backlog; see the comment in jsconfig.json before removing.
+// @ts-check
 // ui-neuromodulator-panel.js
 import { DEFAULT_PROFILES, getCustomProfile, saveCustomProfile } from './neuromodulators.js';
 import { showToast } from './ui/toast.js';
+import { appWindow } from './app-window.js';
 
-export function setupNeuromodulatorPanel(renderer, controls) {
+/** @typedef {ReturnType<typeof getCustomProfile>} NeuromodulatorProfile */
+
+/**
+ * @param {import('./renderer-contract.js').AppRenderer} _renderer Params are set through visualizerAPI.
+ * @param {HTMLElement} controls
+ * @returns {{ dispose: () => void }}
+ */
+export function setupNeuromodulatorPanel(_renderer, controls) {
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    const profiles = /** @type {Record<string, NeuromodulatorProfile>} */ (DEFAULT_PROFILES);
+    /** @param {NeuromodulatorProfile} profile */
+    const applyProfile = (profile) => appWindow.visualizerAPI?.setNeuromodulatorParams?.(profile);
     const neuroContainer = document.createElement('div');
     neuroContainer.style.marginTop = '10px';
     neuroContainer.style.paddingTop = '10px';
@@ -28,10 +41,10 @@ export function setupNeuromodulatorPanel(renderer, controls) {
     select.style.border = '1px solid #555';
     select.style.padding = '4px';
 
-    Object.keys(DEFAULT_PROFILES).forEach(key => {
+    Object.keys(profiles).forEach(key => {
         const opt = document.createElement('option');
         opt.value = key;
-        opt.textContent = DEFAULT_PROFILES[key].name;
+        opt.textContent = profiles[key].name;
         select.appendChild(opt);
     });
     const customOpt = document.createElement('option');
@@ -49,11 +62,11 @@ export function setupNeuromodulatorPanel(renderer, controls) {
     // them did anything; see docs/tensor-physics.md §3.4 and §6.14.
     //   field   — read by the neural field on WebGPU, WASM and WebGL
     //   visual  — read by a render shader only
-    const SCOPE_BADGES = {
+    const SCOPE_BADGES = /** @type {const} */ ({
         field: { text: 'field', color: '#00ffaa', tooltip: 'Changes the simulated neural field on every renderer (WebGPU, WASM, WebGL).' },
         visual: { text: 'visual only', color: '#ffcc66', tooltip: 'Changes rendering only — the simulated field is unaffected.' },
-    };
-    const sliders = [
+    });
+    const sliders = /** @type {const} */ ([
         { id: 'neuro-diffusion', label: 'Diffusion Rate', min: 0.0, max: 0.5, step: 0.01, prop: 'diffusionRate', scope: 'field',
           tooltip: 'How far activity spreads per step. 0.1 = unchanged; 0 = no spread.' },
         { id: 'neuro-decay', label: 'Decay Rate', min: 0.8, max: 1.0, step: 0.001, prop: 'decayRate', scope: 'field',
@@ -70,9 +83,28 @@ export function setupNeuromodulatorPanel(renderer, controls) {
           tooltip: 'Temporal lobe retention. Each +1 above 0.2 halves its activity loss.' },
         { id: 'neuro-ret-par', label: 'Retention: Parietal', min: -1.0, max: 2.0, step: 0.1, prop: 'retentionBias', subprop: 'parietal', scope: 'field',
           tooltip: 'Parietal lobe retention. Each +1 above 0.2 halves its activity loss.' }
-    ];
+    ]);
 
+    /** @type {Record<string, HTMLInputElement>} */
     const sliderElements = {};
+    /** @param {string} key */
+    const sliderValue = (key) => parseFloat(sliderElements[key].value);
+
+    /** The sliders as a custom profile. @returns {NeuromodulatorProfile} */
+    const readProfile = () => ({
+        name: 'Custom',
+        color: '#ffffff',
+        diffusionRate: sliderValue('diffusionRate'),
+        decayRate: sliderValue('decayRate'),
+        pulseSaturation: sliderValue('pulseSaturation'),
+        trailLength: sliderValue('trailLength'),
+        retentionBias: {
+            frontal: sliderValue('retentionBias_frontal'),
+            occipital: sliderValue('retentionBias_occipital'),
+            temporal: sliderValue('retentionBias_temporal'),
+            parietal: sliderValue('retentionBias_parietal'),
+        },
+    });
 
     sliders.forEach(s => {
         const wrap = document.createElement('div');
@@ -104,44 +136,25 @@ export function setupNeuromodulatorPanel(renderer, controls) {
 
         const input = document.createElement('input');
         input.type = 'range';
-        input.min = s.min;
-        input.max = s.max;
-        input.step = s.step;
+        input.min = String(s.min);
+        input.max = String(s.max);
+        input.step = String(s.step);
         input.style.flex = '2';
 
-        input.oninput = (e) => {
-            valLabel.textContent = e.target.value;
-            if (window.visualizerAPI && window.visualizerAPI.setNeuromodulatorParams) {
-                // If a built-in profile is modified, switch to Custom automatically
-                if (select.value !== 'custom') {
-                    select.value = 'custom';
-                }
-
-                // Read all current slider values to build the custom profile
-                const currentProfile = {
-                    name: 'Custom',
-                    color: '#ffffff',
-                    diffusionRate: parseFloat(sliderElements['diffusionRate'].value),
-                    decayRate: parseFloat(sliderElements['decayRate'].value),
-                    pulseSaturation: parseFloat(sliderElements['pulseSaturation'].value),
-                    trailLength: parseFloat(sliderElements['trailLength'].value),
-                    retentionBias: {
-                        frontal: parseFloat(sliderElements['retentionBias_frontal'].value),
-                        occipital: parseFloat(sliderElements['retentionBias_occipital'].value),
-                        temporal: parseFloat(sliderElements['retentionBias_temporal'].value),
-                        parietal: parseFloat(sliderElements['retentionBias_parietal'].value)
-                    }
-                };
-                window.visualizerAPI.setNeuromodulatorParams(currentProfile);
-            }
-        };
+        input.addEventListener('input', () => {
+            valLabel.textContent = input.value;
+            if (!appWindow.visualizerAPI?.setNeuromodulatorParams) return;
+            // If a built-in profile is modified, switch to Custom automatically
+            select.value = 'custom';
+            applyProfile(readProfile());
+        }, { signal });
 
         wrap.appendChild(label);
         wrap.appendChild(input);
         wrap.appendChild(valLabel);
         slidersContainer.appendChild(wrap);
 
-        sliderElements[s.subprop ? `${s.prop}_${s.subprop}` : s.prop] = input;
+        sliderElements['subprop' in s ? `${s.prop}_${s.subprop}` : s.prop] = input;
     });
 
     neuroContainer.appendChild(slidersContainer);
@@ -156,75 +169,40 @@ export function setupNeuromodulatorPanel(renderer, controls) {
     saveBtn.style.border = '1px solid #555';
     saveBtn.style.cursor = 'pointer';
 
-    saveBtn.onclick = () => {
-        const customProfile = {
-            name: 'Custom',
-            color: '#ffffff',
-            diffusionRate: parseFloat(sliderElements['diffusionRate'].value),
-            decayRate: parseFloat(sliderElements['decayRate'].value),
-            pulseSaturation: parseFloat(sliderElements['pulseSaturation'].value),
-            trailLength: parseFloat(sliderElements['trailLength'].value),
-            retentionBias: {
-                frontal: parseFloat(sliderElements['retentionBias_frontal'].value),
-                occipital: parseFloat(sliderElements['retentionBias_occipital'].value),
-                temporal: parseFloat(sliderElements['retentionBias_temporal'].value),
-                parietal: parseFloat(sliderElements['retentionBias_parietal'].value)
-            }
-        };
-        saveCustomProfile(customProfile);
+    saveBtn.addEventListener('click', () => {
+        saveCustomProfile(readProfile());
         showToast({ kind: 'ok', reason: 'neuromod-profile', message: 'Custom neuromodulator profile saved.' });
-    };
+    }, { signal });
 
     neuroContainer.appendChild(saveBtn);
     controls.appendChild(neuroContainer);
 
-    function loadProfileToUI(profileKey) {
-        let profile;
-        if (profileKey === 'custom') {
-            profile = getCustomProfile();
-        } else {
-            profile = DEFAULT_PROFILES[profileKey];
-        }
+    /** @param {string} key @param {number} value */
+    const showSlider = (key, value) => {
+        sliderElements[key].value = String(value);
+        const label = sliderElements[key].nextElementSibling;
+        if (label) label.textContent = String(value);
+    };
 
+    /** @param {string} profileKey */
+    function loadProfileToUI(profileKey) {
+        const profile = profileKey === 'custom' ? getCustomProfile() : profiles[profileKey];
         if (!profile) return;
 
         neuroTitle.style.color = profile.color;
-
-        sliderElements['diffusionRate'].value = profile.diffusionRate;
-        sliderElements['diffusionRate'].nextElementSibling.textContent = profile.diffusionRate;
-
-        sliderElements['decayRate'].value = profile.decayRate;
-        sliderElements['decayRate'].nextElementSibling.textContent = profile.decayRate;
-
-        sliderElements['pulseSaturation'].value = profile.pulseSaturation;
-        sliderElements['pulseSaturation'].nextElementSibling.textContent = profile.pulseSaturation;
-
-        sliderElements['trailLength'].value = profile.trailLength;
-        sliderElements['trailLength'].nextElementSibling.textContent = profile.trailLength;
-
-        sliderElements['retentionBias_frontal'].value = profile.retentionBias.frontal;
-        sliderElements['retentionBias_frontal'].nextElementSibling.textContent = profile.retentionBias.frontal;
-
-        sliderElements['retentionBias_occipital'].value = profile.retentionBias.occipital;
-        sliderElements['retentionBias_occipital'].nextElementSibling.textContent = profile.retentionBias.occipital;
-
-        sliderElements['retentionBias_temporal'].value = profile.retentionBias.temporal;
-        sliderElements['retentionBias_temporal'].nextElementSibling.textContent = profile.retentionBias.temporal;
-
-        sliderElements['retentionBias_parietal'].value = profile.retentionBias.parietal;
-        sliderElements['retentionBias_parietal'].nextElementSibling.textContent = profile.retentionBias.parietal;
-
-        if (window.visualizerAPI && window.visualizerAPI.setNeuromodulatorParams) {
-            window.visualizerAPI.setNeuromodulatorParams(profile);
+        for (const key of /** @type {const} */ (['diffusionRate', 'decayRate', 'pulseSaturation', 'trailLength'])) {
+            showSlider(key, profile[key]);
         }
+        for (const lobe of /** @type {const} */ (['frontal', 'occipital', 'temporal', 'parietal'])) {
+            showSlider(`retentionBias_${lobe}`, profile.retentionBias[lobe]);
+        }
+        applyProfile(profile);
     }
 
-    select.addEventListener('change', (e) => {
-        loadProfileToUI(e.target.value);
-    });
+    select.addEventListener('change', () => loadProfileToUI(select.value), { signal });
 
     // We must expose a way to externally update the UI (e.g. from marker events)
-    window.updateNeuromodulatorUI = (profileKey) => {
+    appWindow.updateNeuromodulatorUI = (profileKey) => {
         if (select.value !== profileKey) {
             select.value = profileKey;
             loadProfileToUI(profileKey);
@@ -233,4 +211,12 @@ export function setupNeuromodulatorPanel(renderer, controls) {
 
     // Initialize UI and sliders on load
     loadProfileToUI(select.value);
+
+    return {
+        dispose: () => {
+            listeners.abort();
+            delete appWindow.updateNeuromodulatorUI;
+            neuroContainer.remove();
+        },
+    };
 }
