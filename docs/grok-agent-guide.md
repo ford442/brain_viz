@@ -32,7 +32,7 @@
 - **One keymap, one scheduler, no HTML** (AGENTS.md §5.8): every key binding is declared in [`src/keymap.js`](../src/keymap.js) (a duplicate throws); per-frame UI work is a `frameTasks` task; imported text is never parsed as HTML.
 
 ## Visualization Modes & Shortcuts
-A segmented pill selector at the top of the control panel switches the active render style. Keyboard shortcuts (ignored while typing in a field; the full list is the on-screen legend, `?`):
+A segmented pill selector at the top of the control panel switches the active render style. Keyboard shortcuts (ignored while typing in a field; the full list is the on-screen legend, opened by the `?` button):
 
 | Key | Mode | Description |
 | --- | --- | --- |

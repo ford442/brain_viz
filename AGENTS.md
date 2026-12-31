@@ -578,7 +578,7 @@ Everything else is manual and visual:
 1. Run `npm run dev` and open the provided localhost URL in a modern browser.
 2. Verify the brain renders and animates smoothly (~60 FPS).
 3. Use the control panel to switch styles, adjust sliders, and click stimulus buttons.
-4. Press `1`–`5` to switch styles, letter keys (`d`, `e`, `j`, `a`, `m`, `n`, …) or Alt+digit to trigger mini-routines, and `?` for the full list.
+4. Press `1`–`5` to switch styles, letter keys (`d`, `e`, `j`, `a`, `m`, `n`, …) or Alt+digit to trigger mini-routines, and click the `?` button for the full list (the `?` key plays a routine).
 5. Enable "Audio Reactivity" and make noise to see parameters react.
 6. Enable the SynaptiX tab's Live Source (AI dreaming) to verify ONNX model loading and inference.
 7. Load a BCI pattern from the "BCI Tensor Playback" panel and press Play.

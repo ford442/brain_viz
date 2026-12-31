@@ -5,6 +5,7 @@
 // `training_end` is emitted on course completion/failure and drives routine
 // auto-branching via the course's `onSuccessRoutine` / `onFailRoutine` sub-routine names.
 import { emitText } from './helpers.js';
+import { ownEntry } from '../safe-keys.js';
 
 export function registerTrainingHandlers(handlers, player) {
     handlers.set('training_start', (evt) => {
@@ -22,9 +23,10 @@ export function registerTrainingHandlers(handlers, player) {
 
     handlers.set('training_end', (evt) => {
         const branchName = evt.success ? evt.autoBranchSuccess : evt.autoBranchFail;
-        if (branchName && player.subRoutines[branchName]) {
+        const branch = ownEntry(player.subRoutines, branchName);
+        if (branch) {
             console.log(`[Training] Auto-branching into sub-routine: ${branchName}`);
-            player.playNow(player.subRoutines[branchName]);
+            player.playNow(branch);
         }
     });
 }

@@ -98,9 +98,13 @@ def verify() -> None:
             assert abs(alias_state["partnerInfluence"] - 0.61) < 1e-6, alias_state
 
             # Routine effects are visual overlays and expose bounded lifetimes.
-            page.evaluate("() => window.__synaptixDebug.triggerEmpathy({ region: 'frontal', intensity: 0.9, duration: 300 })")
-            page.evaluate("() => window.__synaptixDebug.triggerDivergence({ intensity: 0.8, duration: 300 })")
-            effect_state = page.evaluate("() => window.__synaptixDebug.getState()")
+            # Trigger and read in one call: the showcase routine is still playing
+            # and its own empathy pulse could land between separate calls.
+            effect_state = page.evaluate("""() => {
+                window.__synaptixDebug.triggerEmpathy({ region: 'frontal', intensity: 0.9, duration: 300 });
+                window.__synaptixDebug.triggerDivergence({ intensity: 0.8, duration: 300 });
+                return window.__synaptixDebug.getState();
+            }""")
             assert effect_state["effects"]["empathyPulse"]["region"] == "frontal", effect_state
             assert effect_state["effects"]["divergenceStorm"]["intensity"] == 0.8, effect_state
 

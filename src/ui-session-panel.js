@@ -222,12 +222,13 @@ export function setupSessionPanel({ renderer, tensorPlayer, player: routinePlaye
         if (event.type === 'session_note') overlay.caption.textContent = `${event.mood ? `${event.mood}: ` : ''}${event.text || ''}`;
     });
     const release = () => {
-        listeners.abort();
         unsubscribe?.();
         recorder.discard();
         for (const url of liveUrls) URL.revokeObjectURL(url);
         liveUrls.clear();
     };
+    // The page can come back from the back/forward cache, so the controls keep
+    // their listeners here; only dispose() removes them.
     window.addEventListener('beforeunload', release, { once: true, signal });
 
     const controller = {
@@ -242,6 +243,8 @@ export function setupSessionPanel({ renderer, tensorPlayer, player: routinePlaye
         /** @param {import('./session-format.js').SessionChunk[]} chunks @param {number} [voxelDim] */
         analyze: (chunks, voxelDim) => analyzeSession(chunks, undefined, voxelDim),
         dispose: () => {
+            if (player.active) player.stop(); // hand the field back
+            listeners.abort();
             release();
             overlay.overlay.remove();
         },

@@ -58,7 +58,7 @@ export function setupBciPanel({ renderer, tensorPlayer, player }) {
             choice.style.flex = '1';
             for (const name of REGION_NAMES) choice.add(new Option(name, name));
             choice.value = String(region);
-            choice.addEventListener('change', () => session.setMapping(channel, choice.value));
+            choice.addEventListener('change', () => session.setMapping(channel, choice.value), { signal });
             row.append(label, choice);
             mapping.appendChild(row);
         }
@@ -98,11 +98,11 @@ export function setupBciPanel({ renderer, tensorPlayer, player }) {
     // The routine events bci_connect / bci_calibrate reach the panel through this.
     Object.assign(session, { requestConnection });
 
-    session.onStatus = (/** @type {Record<string, any>} */ next) => {
+    const onStatus = (/** @type {Record<string, any>} */ next) => {
         status.textContent = `${next.message || next.state}${next.protocol ? ` · ${next.protocol}` : ''}${next.battery != null ? ` · ${Math.round(next.battery)}% battery` : ''}`;
         status.dataset.state = next.state;
     };
-    session.onFeatures = (/** @type {Record<string, any>} */ features) => {
+    const onFeatures = (/** @type {Record<string, any>} */ features) => {
         const percent = Math.round(features.quality * 100);
         qualityValue.textContent = `${percent}%`;
         qualityBar.style.width = `${percent}%`;
@@ -111,6 +111,8 @@ export function setupBciPanel({ renderer, tensorPlayer, player }) {
         channelQuality.textContent = Object.entries(features.channels)
             .map(([name, value]) => `${name} ${Math.round(/** @type {{ quality: number }} */ (value).quality * 100)}%`).join(' · ');
     };
+    session.onStatus = onStatus;
+    session.onFeatures = onFeatures;
 
     on('bci-device-source', 'change', () => {
         urlRow.style.display = source.value === 'muse' ? 'none' : 'block';
@@ -203,11 +205,12 @@ export function setupBciPanel({ renderer, tensorPlayer, player }) {
     });
     const scrubber = input('bci-scrubber');
     on('bci-scrubber', 'input', () => tensorPlayer.seek(Number(scrubber.value)));
-    tensorPlayer.onFrameChange = (/** @type {number} */ frame, /** @type {number} */ total) => {
+    const onFrameChange = (/** @type {number} */ frame, /** @type {number} */ total) => {
         byId('bci-frame-label').textContent = `${frame}/${total}`;
         scrubber.max = String(Math.max(1, total - 1));
         scrubber.value = String(frame);
     };
+    tensorPlayer.onFrameChange = onFrameChange;
     const tensorFile = input('bci-tensor-file');
     on('bci-tensor-file', 'change', async () => {
         const file = tensorFile.files?.[0];
@@ -240,6 +243,10 @@ export function setupBciPanel({ renderer, tensorPlayer, player }) {
         dispose: () => {
             listeners.abort();
             stopCalibrationTimer();
+            // Only the callbacks this panel set.
+            if (session.onStatus === onStatus) session.onStatus = null;
+            if (session.onFeatures === onFeatures) session.onFeatures = null;
+            if (tensorPlayer.onFrameChange === onFrameChange) tensorPlayer.onFrameChange = null;
         },
     });
 }

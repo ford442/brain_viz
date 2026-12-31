@@ -51,6 +51,7 @@ export function setupLegendPanel(keymap) {
     legendPanel.setAttribute('role', 'dialog');
     legendPanel.setAttribute('aria-label', 'Keyboard shortcuts');
     legendPanel.setAttribute('aria-hidden', 'true');
+    legendPanel.inert = true; // closed: its controls are not reachable by Tab
 
     const synthToggle = /** @type {HTMLButtonElement} */ (element('button', 'legend-synth-toggle'));
     synthToggle.type = 'button';
@@ -81,6 +82,7 @@ export function setupLegendPanel(keymap) {
         legendOpen = open;
         legendPanel.classList.toggle('open', open);
         legendPanel.setAttribute('aria-hidden', String(!open));
+        legendPanel.inert = !open;
         fabHelp.setAttribute('aria-expanded', String(open));
     };
 

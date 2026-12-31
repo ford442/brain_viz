@@ -119,8 +119,11 @@ function buildRow(bus, mapping, rerender) {
 export function setupLiveInputPanel(bus) {
     const listeners = new AbortController();
     const { signal } = listeners;
-    const dispose = () => listeners.abort();
     const grid = document.getElementById('live-bus-grid');
+    const dispose = () => {
+        listeners.abort();
+        grid?.replaceChildren(); // the mapping rows write to the bus too
+    };
     const enabledToggle = /** @type {HTMLInputElement|null} */ (document.getElementById('live-bus-enabled'));
     const addBtn = document.getElementById('btn-live-bus-add');
     const exportBtn = document.getElementById('btn-live-bus-export');

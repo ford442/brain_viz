@@ -89,9 +89,11 @@ test('routines that sat on a digit are on Alt+digit, read from the physical key'
 });
 
 test('typing in a field and held-key repeats fire nothing, except Escape', () => {
-    const { press } = recording();
+    const { keymap, press } = recording();
     for (const target of [{ tagName: 'INPUT' }, { tagName: 'TEXTAREA' }, { isContentEditable: true }]) {
         for (const key of ['1', 'a', ' ', '`']) assert.deepEqual(press(key, { target }), [], `${key} in ${JSON.stringify(target)}`);
+        // The synth toggle calls no handler, so look at the mode as well.
+        assert.equal(keymap.mode, 'default', `\` typed in ${JSON.stringify(target)}`);
         assert.deepEqual(press('Escape', { target }), [{ type: 'dismiss' }]);
     }
     assert.deepEqual(press('a', { repeat: true }), []);
