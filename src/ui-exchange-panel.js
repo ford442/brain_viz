@@ -47,6 +47,15 @@ export function setupExchangePanel(player) {
         reader.onload = (event) => {
             const result = event.target?.result;
             if (typeof result !== 'string' || !player) return;
+            try {
+                load(result);
+            } catch (error) {
+                console.warn('[Exchange] Routine not loaded:', error);
+                showToast({ kind: 'error', reason: 'routine-import', title: 'Routine not loaded', message: describeBadFile(file.name, 'routine JSON') });
+            }
+        };
+        /** @param {string} result */
+        const load = (result) => {
             // A file from disk is untrusted, whichever button opened it
             // (docs/nwroutine.md): validate it and apply the sandbox.
             const imported = importRoutineFile({ text: result, fileName: file.name, extraAllowedTypes: [...player.handlers.keys()] });

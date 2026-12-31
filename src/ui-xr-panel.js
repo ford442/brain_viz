@@ -68,5 +68,11 @@ export function setupXrPanel(renderer, player) {
         manager.status = `XR support check failed: ${error.message}`;
         manager._emitStatus();
     });
-    return Object.assign(manager, { dispose: () => listeners.abort() });
+    return Object.assign(manager, {
+        dispose: () => {
+            listeners.abort();
+            manager.onStatus = null;
+            manager.end().catch((error) => console.warn('[XR] Session did not end:', error));
+        },
+    });
 }

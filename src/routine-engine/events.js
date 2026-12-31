@@ -2,6 +2,8 @@
 // [Neuro-Weaver] RoutinePlayer event preparation: sub-routine expansion and
 // `$state.` variable resolution. Split out of routine-player.js.
 
+import { ownEntry } from '../safe-keys.js';
+
 /**
  * Inline `call` events from the player's sub-routines (max depth 5).
  * @param {any} player - a RoutinePlayer
@@ -20,7 +22,7 @@ export function expandRoutine(player, routine, depth = 0) {
 
     for (const event of source) {
         if (event.type === 'call') {
-            const sub = player.subRoutines[event.routine];
+            const sub = ownEntry(player.subRoutines, event.routine);
             if (sub) {
                 const childEvents = expandRoutine(player, sub, depth + 1);
                 const offsetEvents = childEvents.map(e => ({

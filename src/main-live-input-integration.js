@@ -217,6 +217,7 @@ export function setupLiveInputIntegration({ renderer, player, audioReactor, syna
     return Object.assign(bus, {
         /** Close the bridge sockets and release any connected device. */
         close: () => {
+            bus.enabled = false; // the frame task still ticks it; not saved
             for (const socket of sockets.splice(0)) socket.close?.();
             for (const source of Object.values(bus.deviceSources)) source.disconnect();
             if (player.liveInputBus === bus) player.liveInputBus = null;

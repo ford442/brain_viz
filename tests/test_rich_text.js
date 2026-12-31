@@ -181,6 +181,13 @@ test('reserved names are rejected at import', () => {
     }
 });
 
+test('a sub-routine name cannot reach an inherited property', async () => {
+    const { expandRoutine } = await import('../src/routine-engine/events.js');
+    for (const routine of ['toString', 'valueOf', 'hasOwnProperty']) {
+        assert.deepEqual(expandRoutine({ subRoutines: {} }, [{ time: 0, type: 'call', routine }]), [], routine);
+    }
+});
+
 test('text fields are checked for type and length', () => {
     const invalid = [
         { time: 0, type: 'text', message: 7 },

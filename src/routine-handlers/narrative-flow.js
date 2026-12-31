@@ -3,6 +3,7 @@
 // Single-envelope effects (oxytocin, neuroplasticity, memory formation, …)
 // are phenomenon presets in src/phenomena/presets/.
 import { withDefaults, emitText, randomRegion } from './helpers.js';
+import { ownEntry } from '../safe-keys.js';
 
 /**
  * @param {import('../routine-registry.js').HandlerRegistry} handlers
@@ -168,9 +169,10 @@ export function registerNarrativeFlowHandlers(handlers, player) {
 
         const target = result ? evt.trueBranch : evt.falseBranch;
         if (target) {
-            if (player.subRoutines[target]) {
+            const branch = ownEntry(player.subRoutines, target);
+            if (branch) {
                 console.log(`[Routine] Branch evaluated to ${result}. Jumping to: ${target}`);
-                player.playNow(player.subRoutines[target]);
+                player.playNow(branch);
             } else {
                 console.warn(`[Routine] Branch target '${target}' not found in subRoutines.`);
             }

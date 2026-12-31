@@ -217,6 +217,13 @@ and after the scheduler replaced the single update loop, on 4 cores of a 2.3 GHz
 | `app`, before | 89.7 / 86.9 | 0.10 / 0.09 | 0.51 / 0.52 | 91.7 / 89.0 |
 | `app`, after | 86.1 / 82.0 | 0.02 / 0.01 | 0.12 / 0.10 | 87.0 / 82.8 |
 
+| WebGPU | script | style | layout | task |
+|---|---|---|---|---|
+| `ui`, before | 0.16 / 0.14 | 0.03 / 0.03 | 0.27 / 0.23 | 1.28 / 1.07 |
+| `ui`, after | 0.12 / 0.10 | 0.00 / 0.00 | 0.00 / 0.00 | 0.22 / 0.17 |
+| `app`, before | 0.67 / 0.70 | 0.07 / 0.07 | 0.51 / 0.52 | 2.77 / 2.84 |
+| `app`, after | 0.53 / 0.50 | 0.02 / 0.02 | 0.21 / 0.20 | 1.74 / 1.68 |
+
 ## Memory (`npm run soak`)
 
 A looping routine runs while styles, resolutions, stimuli and AI patterns keep

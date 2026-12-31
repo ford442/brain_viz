@@ -136,7 +136,7 @@ export function setupRoutineTransport(player, controls, frameTasks) {
     routineContainer.appendChild(gallerySlot);
 
     // --- GUI Timeline Editor (lazy-loaded: modules are only fetched on first open) ---
-    /** @type {Promise<import('./timeline-editor.js').TimelineEditor>|null} */
+    /** @type {Promise<import('./timeline-editor.js').TimelineEditor|null>|null} */
     let timelineEditorReady = null;
     /** @type {Array<{ dispose: () => void }>} */
     const editors = [];
@@ -161,6 +161,7 @@ export function setupRoutineTransport(player, controls, frameTasks) {
                 import('./timeline-editor.js'),
                 import('./ui-timeline-editor.js')
             ]).then(([{ TimelineEditor }, { setupTimelineEditor }]) => {
+                if (signal.aborted) return null; // disposed while loading
                 const visual = setupTimelineEditor(player, routineContainer, frameTasks);
                 const editor = new TimelineEditor(player, frameTasks);
                 editors.push(visual, editor);
@@ -171,7 +172,8 @@ export function setupRoutineTransport(player, controls, frameTasks) {
             });
         }
         try {
-            (await timelineEditorReady).open();
+            const editor = await timelineEditorReady;
+            if (!signal.aborted) editor?.open();
         } catch (error) {
             timelineEditorReady = null; // The next click tries again.
             console.warn('[Timeline Editor] Not loaded:', error);
