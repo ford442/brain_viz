@@ -24,6 +24,18 @@ const ROOT_ABSOLUTE_ASSET = [
     "TemplateElement[value.raw=/^\\/(routines|wasm)\\//]",
 ].map((selector) => ({ selector, message: ASSET_MSG }));
 
+// [Safe text] Routine files, imports and bridge messages are untrusted, so
+// nothing in src/ parses strings as HTML: build nodes, or use renderRichText()
+// (src/ui/rich-text.js). The one exception is the static control shell.
+const HTML_MSG = 'No HTML parsing in src/: use textContent, DOM nodes or renderRichText() (src/ui/rich-text.js).';
+const HTML_PROPS = '/^(innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|setHTMLUnsafe)$/';
+const HTML_SINKS = [
+    `MemberExpression[property.name=${HTML_PROPS}]`,
+    `MemberExpression[property.value=${HTML_PROPS}]`,
+    `Property[key.name=/^(innerHTML|outerHTML)$/]`,
+    "CallExpression[callee.object.name='document'][callee.property.name=/^(write|writeln)$/]",
+].map((selector) => ({ selector, message: HTML_MSG }));
+
 // No typescript-eslint: its type-aware rules (no-misused-promises,
 // no-floating-promises) need TypeScript's JS compiler API, which the
 // Go-native typescript@7 does not ship (and typescript-eslint pins
@@ -53,8 +65,13 @@ export default [
             'jsdoc/valid-types': 'error',
             // [Field Resolution] Grid size is runtime (src/voxel-dim.js); backs up
             // the grep in tests/test_voxel_dim.js. CLAUDE.md §3c.
-            'no-restricted-syntax': ['error', ...BARE_GRID_SIZE, ...ROOT_ABSOLUTE_ASSET],
+            'no-restricted-syntax': ['error', ...BARE_GRID_SIZE, ...ROOT_ABSOLUTE_ASSET, ...HTML_SINKS],
         },
+    },
+    {
+        // The shell template is static markup of ours, mounted once.
+        files: ['src/ui/templates/shell.js'],
+        rules: { 'no-restricted-syntax': ['error', ...BARE_GRID_SIZE, ...ROOT_ABSOLUTE_ASSET] },
     },
     {
         // The one place the default grid size is allowed to be spelled out.

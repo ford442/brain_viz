@@ -88,7 +88,7 @@ npm run check:facade
 
 - **`training-engine.js`** — Neurofeedback Training Mode: `TrainingEngine`, simulated metric samplers, built-in courses (Calm Focus / Panic Recovery / Flow Sustain), streak/drift/star scoring, and `localStorage` session history. See `docs/training-mode.md`.
 
-- **`main.js`** — Application bootstrap. Wires DOM controls, sets up keyboard shortcuts, initializes components, and runs the main update loop.
+- **`main.js`** — Application bootstrap. Builds the typed `AppContext` (`src/app-context.js`), wires DOM controls and the keymap (`src/keymap.js`, the only key bindings; a duplicate throws), and runs UI tasks on `src/frame-tasks.js`. Never use `innerHTML` in `src/`: routine text goes through `src/ui/rich-text.js` (AGENTS.md §5.8).
 
 ### Critical Design Principles
 
@@ -169,7 +169,7 @@ Routine handlers used to be registered in five places, and later ones silently r
 
 - **A new phenomenon is a preset file, unless it needs a new shader or field effect.** Add `src/phenomena/presets/<id>.json` plus one import line in `src/phenomena/index.js`.
 - A handler that needs code goes in a `src/routine-handlers/` module. Follow-ups use `player.scheduleEvents()` / `player.after()`, never `player.routine.push`.
-- Mini-routine hotkeys go in `src/mini-routines/` object literals, with keys no other routine uses.
+- Mini-routines go in `src/mini-routines/` object literals; the key that plays one is bound in `src/keymap.js`.
 
 #### 4b. **Capabilities, Async Pipelines and Context Loss**
 

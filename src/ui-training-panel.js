@@ -1,43 +1,73 @@
-// @ts-nocheck — checkJs backlog; see the comment in jsconfig.json before removing.
+// @ts-check
 // ui-training-panel.js — wires the Training tab (course picker, progress ring,
 // live metric gauge, session history) to a TrainingEngine instance.
 import { getHistory, clearHistory } from './training-engine.js';
+import { renderRichText } from './ui/rich-text.js';
 
+/** @param {number} s */
 function formatSeconds(s) {
     return `${s.toFixed(1)}s`;
 }
 
-function renderHistoryList(listEl) {
-    const history = getHistory();
-    if (history.length === 0) {
-        listEl.innerHTML = '<div style="color:#556677;">No sessions yet.</div>';
-        return;
-    }
-    listEl.innerHTML = history.map((entry) => {
-        const stars = '★'.repeat(entry.stars) + '☆'.repeat(3 - entry.stars);
-        const status = entry.success ? stars : 'incomplete';
-        const date = new Date(entry.date);
-        const dateStr = isNaN(date.getTime()) ? '' : date.toLocaleTimeString();
-        return `<div>${dateStr} — <b>${entry.name}</b>: ${status}</div>`;
-    }).join('');
+/** @param {number} count */
+function stars(count) {
+    const full = Math.max(0, Math.min(3, Math.round(count) || 0));
+    return '★'.repeat(full) + '☆'.repeat(3 - full);
 }
 
+/**
+ * The stored sessions, newest first. History lives in localStorage, so it is
+ * as untrusted as a file: names are formatted by rich-text.js, never parsed
+ * as HTML.
+ * @param {HTMLElement} listEl
+ */
+export function renderHistoryList(listEl) {
+    const history = getHistory();
+    if (history.length === 0) {
+        const empty = document.createElement('div');
+        empty.style.color = '#556677';
+        empty.textContent = 'No sessions yet.';
+        listEl.replaceChildren(empty);
+        return;
+    }
+    listEl.replaceChildren(...history.map((entry) => {
+        const status = entry?.success ? stars(entry.stars) : 'incomplete';
+        const date = new Date(entry?.date);
+        const dateStr = isNaN(date.getTime()) ? '' : date.toLocaleTimeString();
+        const name = document.createElement('b');
+        renderRichText(name, entry?.name, { links: false });
+        const row = document.createElement('div');
+        row.append(`${dateStr} — `, name, `: ${status}`);
+        return row;
+    }));
+}
+
+/**
+ * @param {import('./training-engine.js').TrainingEngine} trainingEngine
+ * @returns {{ dispose: () => void } | undefined}
+ */
 export function setupTrainingPanel(trainingEngine) {
-    const courseSelect = document.getElementById('training-course-select');
-    const courseDesc = document.getElementById('training-course-desc');
-    const btnStart = document.getElementById('btn-training-start');
-    const btnStop = document.getElementById('btn-training-stop');
-    const ring = document.getElementById('training-ring');
-    const ringLabel = document.getElementById('training-ring-label');
-    const objectiveLabel = document.getElementById('training-objective-label');
-    const metricBar = document.getElementById('training-metric-bar');
-    const metricVal = document.getElementById('training-metric-val');
-    const streakVal = document.getElementById('val-training-streak');
-    const bestVal = document.getElementById('val-training-best');
-    const historyList = document.getElementById('training-history-list');
-    const btnClearHistory = document.getElementById('btn-training-clear-history');
+    /** @param {string} id */
+    const byId = (id) => document.getElementById(id);
+    const courseSelect = /** @type {HTMLSelectElement|null} */ (byId('training-course-select'));
+    const courseDesc = byId('training-course-desc');
+    const btnStart = byId('btn-training-start');
+    const btnStop = byId('btn-training-stop');
+    const ring = byId('training-ring');
+    const ringLabel = byId('training-ring-label');
+    const objectiveLabel = byId('training-objective-label');
+    const metricBar = byId('training-metric-bar');
+    const metricVal = byId('training-metric-val');
+    const streakVal = byId('val-training-streak');
+    const bestVal = byId('val-training-best');
+    const historyList = byId('training-history-list');
+    const btnClearHistory = byId('btn-training-clear-history');
 
     if (!courseSelect) return; // Training tab not present in this DOM
+
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    const refreshHistory = () => { if (historyList) renderHistoryList(historyList); };
 
     const syncDescription = () => {
         const course = trainingEngine.getCourse(courseSelect.value);
@@ -54,30 +84,20 @@ export function setupTrainingPanel(trainingEngine) {
         if (bestVal) bestVal.textContent = '0.0s';
     };
 
-    courseSelect.addEventListener('change', syncDescription);
+    courseSelect.addEventListener('change', syncDescription, { signal });
     syncDescription();
-    renderHistoryList(historyList);
+    refreshHistory();
 
-    if (btnStart) {
-        btnStart.addEventListener('click', () => {
-            trainingEngine.startCourse(courseSelect.value);
-        });
-    }
-    if (btnStop) {
-        btnStop.addEventListener('click', () => {
-            trainingEngine.stopCourse('manual');
-        });
-    }
-    if (btnClearHistory) {
-        btnClearHistory.addEventListener('click', () => {
-            clearHistory();
-            renderHistoryList(historyList);
-        });
-    }
+    btnStart?.addEventListener('click', () => trainingEngine.startCourse(courseSelect.value), { signal });
+    btnStop?.addEventListener('click', () => trainingEngine.stopCourse('manual'), { signal });
+    btnClearHistory?.addEventListener('click', () => {
+        clearHistory();
+        refreshHistory();
+    }, { signal });
 
-    trainingEngine.onEvent = (evt) => {
+    trainingEngine.onEvent = (/** @type {Record<string, any>} */ evt) => {
         if (evt.type === 'start') {
-            if (courseSelect && courseSelect.value !== evt.course.id) {
+            if (courseSelect.value !== evt.course.id) {
                 courseSelect.value = evt.course.id;
                 syncDescription();
             }
@@ -108,12 +128,18 @@ export function setupTrainingPanel(trainingEngine) {
         if (evt.type === 'end') {
             if (objectiveLabel) {
                 objectiveLabel.textContent = evt.success
-                    ? `${evt.course.name} complete! ${'★'.repeat(evt.stars)}${'☆'.repeat(3 - evt.stars)}`
+                    ? `${evt.course.name} complete! ${stars(evt.stars)}`
                     : `${evt.course.name}: session ended (${evt.reason || 'time limit'})`;
             }
-            renderHistoryList(historyList);
+            refreshHistory();
         }
     };
 
     resetRing();
+    return {
+        dispose() {
+            listeners.abort();
+            trainingEngine.onEvent = null;
+        },
+    };
 }

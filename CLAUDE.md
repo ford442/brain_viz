@@ -21,6 +21,7 @@ npm run check:bundle           # After build: entry chunk ≤ 400 kB, first-visi
 npm run verify:hardening       # After build: device loss, uncaught errors, bad files, offline, … each end in a recovery or a designed message
 npm run verify:cache -- <url>  # A deployed host's Cache-Control vs docs/performance.md
 npm run bench:frames           # After build: frame-time p50/p95 per style × voxelDim × clipmap
+npm run bench:idle             # After build: main-thread time per frame with the app idle
 npm run soak                   # After build: 30-minute leak check on both backends (soak-out/)
 npm run verify:webgpu-routine  # WebGPU (SwiftShader) routine playback check
 npm run verify:webgpu-styles   # WebGPU (SwiftShader) per-style screenshots vs verification/goldens/ (-- --update)
@@ -46,7 +47,7 @@ python3 verification/verify_clipmap_webgpu.py  # Optional WebGPU-only clipmap ch
 ## Architecture & Core Components
 
 ### Main Modules
-- **`main.js`** — Application bootstrap. Initializes BrainRenderer, wires DOM controls, keyboard shortcuts, and runs the main update loop.
+- **`main.js`** — Application bootstrap. Initializes BrainRenderer, builds the typed `AppContext` (`src/app-context.js`), wires DOM controls and the keymap (`src/keymap.js`), and starts the UI tasks (`src/frame-tasks.js`). See §3h.
 - **`brain-renderer.js`** — Core rendering engine. Manages WebGPU device/context, pipelines (render and compute), camera controls, uniforms, and the render loop. Methods: `setParams()`, `injectStimulus()`, `calmState()`, `resetActivity()`, `setVoxelData()`.
 - **`brain-geometry.js`** — Procedurally generates a deformed UV sphere (mimics gyri/sulci) and a Manhattan-style internal circuit grid. Outputs vertex, index, fiber, and soma buffers.
 - **`shaders.js`** — All WGSL code (vertex, fragment, compute, post-processing) as template strings for all five visualization styles.
@@ -275,8 +276,8 @@ names are `EVENT_ALIASES`, and `DEFAULT_RENDERER_PARAMS`
    call `player.registerHandler()` for a built-in type: it throws.
 3. Schedule follow-ups with `player.scheduleEvents()` / `player.after()`. Never
    push into `player.routine`.
-4. A mini-routine hotkey goes in a `src/mini-routines/` object literal, with a
-   key no other routine uses.
+4. A mini-routine goes in a `src/mini-routines/` object literal, and the key
+   that plays it in `src/keymap.js` (§3h).
 
 ### 3e. Capabilities, Async Pipelines and Context Loss
 **The Issue:** `deriveRequiredLimits()` used to clamp each requested limit to
@@ -373,6 +374,26 @@ frames stay over budget.
    those keep coming at 60 Hz while the GPU is behind.
 5. A script that measures or screenshots a resolution opens `?autoResolution=0`.
 
+### 3h. One Keymap, One Frame Scheduler, No HTML
+**The Issue:** three modules listened for keys, so `1` switched the style and
+played a routine that set another one; 18 positional arguments wired an untyped
+update loop that rewrote the DOM every frame; and imported routine text reached
+`innerHTML`.
+
+**Action:**
+1. **Every key binding is declared in `src/keymap.js`** and dispatched by its one
+   listener; a duplicate throws. Digits `1`–`5` only switch styles, Alt+digit
+   plays the routines that used to sit on a digit, `` ` `` toggles synth mode.
+   The legend is generated from the bindings.
+2. Setup functions take what they need from `AppContext` (`Pick<…>`) and panels
+   return `{ dispose() }`. Per-frame UI work is `frameTasks.add(name, run, { hz })`,
+   never a second rAF loop or `setInterval`; write the DOM with `src/ui/dom-write.js`.
+3. **Never use `innerHTML` / `outerHTML` / `insertAdjacentHTML` in `src/`** (lint
+   fails). Routine text goes through `renderRichText()` (`src/ui/rich-text.js`).
+4. The Content-Security-Policy lives in `scripts/csp.mjs`; the deploy configs
+   repeat it (`tests/test_csp.js`) and `npm run smoke:prod` fails on a violation.
+   An injected `<style>` or `<script>`, or `eval`, is blocked.
+
 ### 4. Minimal Automated Tests
 `npm run test:unit` (part of `npm test`) runs headless Node assertions under
 `node --test`, one file per topic (`tests/test_uniform_layout.js`,
@@ -446,7 +467,7 @@ Routine files can drive SynaptiX through the custom `synaptix` event type. First
 ### Adding a Routine Phenomenon
 1. Add `src/phenomena/presets/<id>.json` (schema: `docs/phenomena.md`)
 2. Import it in `src/phenomena/index.js`
-3. Optionally bind a hotkey in `src/mini-routines/part3.js` (unique key)
+3. Optionally add a mini-routine in `src/mini-routines/part3.js` and bind its key in `src/keymap.js`
 4. Run `npm test`
 
 ### Adding a Brain Region Stimulus

@@ -1,10 +1,22 @@
-// @ts-nocheck — checkJs backlog; see the comment in jsconfig.json before removing.
+// @ts-check
 // ui-timeline-editor.js
 // Interactive Visual Timeline Editor for RoutinePlayer
 import { exportEditedRoutine } from './ui-nwroutine-gallery.js';
 import { showToast } from './ui/toast.js';
+import { setStyle } from './ui/dom-write.js';
 
-export function setupTimelineEditor(player, container) {
+/** @typedef {import('./timeline-editor.js').EditedEvent} EditedEvent */
+
+/**
+ * @param {import('./routine-player.js').RoutinePlayer} player
+ * @param {HTMLElement} container
+ * @param {import('./frame-tasks.js').FrameTasks} frameTasks Moves the playhead while the editor is open.
+ * @returns {{ dispose: () => void }}
+ */
+export function setupTimelineEditor(player, container, frameTasks) {
+    const listeners = new AbortController();
+    /** @type {{ dispose: () => void }|null} */
+    let playheadTask = null;
     const btnEditor = document.createElement('button');
     btnEditor.textContent = 'Open Timeline Editor';
     btnEditor.dataset.tooltip = "Create and edit custom routines interactively";
@@ -188,25 +200,28 @@ export function setupTimelineEditor(player, container) {
     propertiesPanel.appendChild(btnRemove);
 
     // --- State and Interaction Logic ---
+    /** @type {EditedEvent[]} */
     let editingRoutine = [];
     // [Neuro-Script] Package the editor was opened on (player.activePackage);
     // exporting the edit forks it. loadRoutine() clears activePackage, so the
     // sync paths below put it back.
+    /** @type {any} */
     let sourcePackage = null;
     let selectedEventIndex = -1;
     let isDragging = false;
     let draggedEventIndex = -1;
     const PIXELS_PER_SECOND = 100;
 
+    /** @param {string} type */
     function getColorForType(type) {
-        const colors = {
+        const colors = /** @type {Record<string, string>} */ ({
             'camera': '#00e5e5',
             'style': '#ffaa00',
             'lerp': '#ff00aa',
             'text': '#aaff00',
             'sound': '#00aaff',
             'stimulus': '#ff5555'
-        };
+        });
         return colors[type] || '#888888';
     }
 
@@ -260,7 +275,7 @@ export function setupTimelineEditor(player, container) {
     function populatePropertiesPanel() {
         if (selectedEventIndex >= 0 && selectedEventIndex < editingRoutine.length) {
             const evt = editingRoutine[selectedEventIndex];
-            timeInput.value = evt.time;
+            timeInput.value = String(evt.time);
             typeInput.value = evt.type;
             const { time, type, ...params } = evt;
             paramsInput.value = JSON.stringify(params, null, 2);
@@ -280,24 +295,24 @@ export function setupTimelineEditor(player, container) {
     }
 
     // Property Panel Edit Listeners
-    timeInput.onchange = (e) => {
+    timeInput.onchange = () => {
         if (selectedEventIndex >= 0) {
-            editingRoutine[selectedEventIndex].time = Math.max(0, parseFloat(e.target.value) || 0);
+            editingRoutine[selectedEventIndex].time = Math.max(0, parseFloat(timeInput.value) || 0);
             renderTimeline();
             syncRoutineToPlayer();
         }
     };
-    typeInput.onchange = (e) => {
+    typeInput.onchange = () => {
         if (selectedEventIndex >= 0) {
-            editingRoutine[selectedEventIndex].type = e.target.value;
+            editingRoutine[selectedEventIndex].type = typeInput.value;
             renderTimeline();
             syncRoutineToPlayer();
         }
     };
-    paramsInput.onchange = (e) => {
+    paramsInput.onchange = () => {
         if (selectedEventIndex >= 0) {
             try {
-                const parsed = JSON.parse(e.target.value);
+                const parsed = JSON.parse(paramsInput.value);
                 const evt = editingRoutine[selectedEventIndex];
                 Object.keys(evt).forEach(k => {
                     if (k !== 'time' && k !== 'type') delete evt[k];
@@ -337,7 +352,7 @@ export function setupTimelineEditor(player, container) {
             const x = e.clientX - rect.left + timelineContainer.scrollLeft;
             const newTime = Math.max(0, x / PIXELS_PER_SECOND);
             editingRoutine[draggedEventIndex].time = parseFloat(newTime.toFixed(1));
-            timeInput.value = editingRoutine[draggedEventIndex].time;
+            timeInput.value = String(editingRoutine[draggedEventIndex].time);
             renderTimeline();
         }
     };
@@ -355,7 +370,7 @@ export function setupTimelineEditor(player, container) {
             renderTimeline();
             syncRoutineToPlayer();
         }
-    });
+    }, { signal: listeners.signal });
 
     // Scrubbing
     timeAxis.onmousedown = (e) => {
@@ -367,16 +382,7 @@ export function setupTimelineEditor(player, container) {
     };
 
     // Continuous Sync with Player (Phase 4)
-
-    function syncPlayhead() {
-        if (editorModal.style.display === 'flex' && player) {
-            playhead.style.left = `${(player.elapsedTime || 0) * PIXELS_PER_SECOND}px`;
-        }
-        requestAnimationFrame(syncPlayhead);
-    }
-
-    // Start the sync loop
-    requestAnimationFrame(syncPlayhead);
+    const syncPlayhead = () => setStyle(playhead, 'left', `${(player.elapsedTime || 0) * PIXELS_PER_SECOND}px`);
 
     // Sync back to player seamlessly
     function syncRoutineToPlayer() {
@@ -432,9 +438,22 @@ export function setupTimelineEditor(player, container) {
         populatePropertiesPanel();
         renderTimeline();
         editorModal.style.display = 'flex';
+        playheadTask ??= frameTasks.add('timeline-visual-playhead', syncPlayhead, { hz: 30 });
     };
 
-    btnCloseEditor.onclick = () => {
+    const close = () => {
         editorModal.style.display = 'none';
+        playheadTask?.dispose();
+        playheadTask = null;
+    };
+    btnCloseEditor.onclick = close;
+
+    return {
+        dispose: () => {
+            close();
+            listeners.abort();
+            editorModal.remove();
+            btnEditor.remove();
+        },
     };
 }

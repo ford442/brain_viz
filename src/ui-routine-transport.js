@@ -1,12 +1,36 @@
-// @ts-nocheck — checkJs backlog; see the comment in jsconfig.json before removing.
+// @ts-check
 // ui-routine-transport.js
 // TimelineEditor / setupTimelineEditor are dynamically imported on first use
 // (see btnEditor.onclick below) to keep the editor UI out of the initial bundle.
 import { assetUrl } from './asset-url.js';
 import { showToast } from './ui/toast.js';
 
-export function setupRoutineTransport(player, controls) {
+/** A square transport button showing one glyph. @param {string} glyph @param {string} title */
+function transportButton(glyph, title) {
+    const button = document.createElement('button');
+    button.textContent = glyph;
+    button.title = title;
+    Object.assign(button.style, {
+        width: '32px',
+        height: '32px',
+        padding: '0',
+        fontSize: '14px',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+    });
+    return button;
+}
+
+/**
+ * @param {import('./routine-player.js').RoutinePlayer} player
+ * @param {HTMLElement} controls
+ * @param {import('./frame-tasks.js').FrameTasks} frameTasks
+ */
+export function setupRoutineTransport(player, controls, frameTasks) {
     // --- UI FOR ROUTINE ---
+    const listeners = new AbortController();
+    const { signal } = listeners;
 
     const routineContainer = document.createElement('div');
     routineContainer.style.marginTop = "10px";
@@ -20,49 +44,10 @@ export function setupRoutineTransport(player, controls) {
     transportBar.style.gap = '6px';
     transportBar.style.marginBottom = '8px';
 
-    const btnSkip = document.createElement('button');
-    btnSkip.innerHTML = '⏮';
-    btnSkip.title = 'Skip Forward';
-    btnSkip.style.width = '32px';
-    btnSkip.style.height = '32px';
-    btnSkip.style.padding = '0';
-    btnSkip.style.fontSize = '14px';
-    btnSkip.style.display = 'flex';
-    btnSkip.style.alignItems = 'center';
-    btnSkip.style.justifyContent = 'center';
-
-    const btnPlay = document.createElement('button');
-    btnPlay.innerHTML = '▶';
-    btnPlay.title = 'Play / Pause';
-    btnPlay.style.width = '32px';
-    btnPlay.style.height = '32px';
-    btnPlay.style.padding = '0';
-    btnPlay.style.fontSize = '14px';
-    btnPlay.style.display = 'flex';
-    btnPlay.style.alignItems = 'center';
-    btnPlay.style.justifyContent = 'center';
-
-    const btnStop = document.createElement('button');
-    btnStop.innerHTML = '⏹';
-    btnStop.title = 'Stop';
-    btnStop.style.width = '32px';
-    btnStop.style.height = '32px';
-    btnStop.style.padding = '0';
-    btnStop.style.fontSize = '14px';
-    btnStop.style.display = 'flex';
-    btnStop.style.alignItems = 'center';
-    btnStop.style.justifyContent = 'center';
-
-    const btnLoop = document.createElement('button');
-    btnLoop.innerHTML = '🔁';
-    btnLoop.title = 'Toggle Loop';
-    btnLoop.style.width = '32px';
-    btnLoop.style.height = '32px';
-    btnLoop.style.padding = '0';
-    btnLoop.style.fontSize = '14px';
-    btnLoop.style.display = 'flex';
-    btnLoop.style.alignItems = 'center';
-    btnLoop.style.justifyContent = 'center';
+    const btnSkip = transportButton('⏮', 'Skip Forward');
+    const btnPlay = transportButton('▶', 'Play / Pause');
+    const btnStop = transportButton('⏹', 'Stop');
+    const btnLoop = transportButton('🔁', 'Toggle Loop');
     btnLoop.style.opacity = '0.5';
 
     const statusDot = document.createElement('span');
@@ -81,16 +66,7 @@ export function setupRoutineTransport(player, controls) {
     timeDisplay.style.marginLeft = 'auto';
     timeDisplay.style.marginRight = '4px';
 
-    const btnGen = document.createElement('button');
-    btnGen.innerHTML = '🎲';
-    btnGen.title = 'Procedural Generation';
-    btnGen.style.width = '32px';
-    btnGen.style.height = '32px';
-    btnGen.style.padding = '0';
-    btnGen.style.fontSize = '14px';
-    btnGen.style.display = 'flex';
-    btnGen.style.alignItems = 'center';
-    btnGen.style.justifyContent = 'center';
+    const btnGen = transportButton('🎲', 'Procedural Generation');
 
     transportBar.appendChild(btnSkip);
     transportBar.appendChild(btnPlay);
@@ -143,11 +119,11 @@ export function setupRoutineTransport(player, controls) {
     speedSlider.value = "1.0";
     speedSlider.style.flex = "1";
 
-    speedSlider.addEventListener('input', (e) => {
-        const val = parseFloat(e.target.value);
+    speedSlider.addEventListener('input', () => {
+        const val = parseFloat(speedSlider.value);
         player.setPlaybackSpeed(val);
         speedLabel.textContent = `Speed: ${val.toFixed(1)}x`;
-    });
+    }, { signal });
 
     speedDiv.appendChild(speedLabel);
     speedDiv.appendChild(speedSlider);
@@ -160,7 +136,10 @@ export function setupRoutineTransport(player, controls) {
     routineContainer.appendChild(gallerySlot);
 
     // --- GUI Timeline Editor (lazy-loaded: modules are only fetched on first open) ---
+    /** @type {Promise<import('./timeline-editor.js').TimelineEditor>|null} */
     let timelineEditorReady = null;
+    /** @type {Array<{ dispose: () => void }>} */
+    const editors = [];
 
     const btnEditor = document.createElement('button');
     btnEditor.textContent = 'Open Timeline Editor';
@@ -182,8 +161,10 @@ export function setupRoutineTransport(player, controls) {
                 import('./timeline-editor.js'),
                 import('./ui-timeline-editor.js')
             ]).then(([{ TimelineEditor }, { setupTimelineEditor }]) => {
-                setupTimelineEditor(player, routineContainer);
-                return new TimelineEditor(player);
+                const visual = setupTimelineEditor(player, routineContainer, frameTasks);
+                const editor = new TimelineEditor(player, frameTasks);
+                editors.push(visual, editor);
+                return editor;
             }).finally(() => {
                 btnEditor.disabled = false;
                 btnEditor.textContent = originalLabel;
@@ -211,7 +192,7 @@ export function setupRoutineTransport(player, controls) {
             if (player.routine.length === 0) {
                  if (state.isLoading) return;
                  state.isLoading = true;
-                 btnPlay.innerHTML = "⏳";
+                 btnPlay.textContent = '⏳';
                  try {
                      await player.loadRoutineFromFile(assetUrl('routines/deep_thought.json'), state.loopActive);
                      player.play();
@@ -254,22 +235,15 @@ export function setupRoutineTransport(player, controls) {
         btnLoop.style.opacity = state.loopActive ? '1' : '0.5';
     };
 
-    // Status dot pulse animation style injection
-    const pulseStyle = document.createElement('style');
-    pulseStyle.textContent = `
-        @keyframes pulse-cyan {
-            0% { box-shadow: 0 0 0 0 rgba(0, 229, 229, 0.7); }
-            70% { box-shadow: 0 0 0 6px rgba(0, 229, 229, 0); }
-            100% { box-shadow: 0 0 0 0 rgba(0, 229, 229, 0); }
-        }
-        .status-pulse {
-            animation: pulse-cyan 1.5s infinite;
-        }
-    `;
-    document.head.appendChild(pulseStyle);
-
     controls.appendChild(routineContainer);
 
-    return { btnPlay, statusDot, timeDisplay, progressFill, state, gallerySlot };
+    return {
+        btnPlay, statusDot, timeDisplay, progressFill, state, gallerySlot,
+        dispose: () => {
+            listeners.abort();
+            for (const editor of editors) editor.dispose();
+            routineContainer.remove();
+        },
+    };
 }
 

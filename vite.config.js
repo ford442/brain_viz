@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { contentSecurityPolicy } from './scripts/csp.mjs';
 
 // [Release] One version string, generated from package.json + the commit.
 // `__APP_VERSION__` / `__APP_SHA__` / `__APP_DIRTY__` are compile-time
@@ -89,7 +90,9 @@ export default defineConfig(({ command, isPreview }) => ({
   // served by *every* host that serves the app, not just the dev server — see
   // deploy.py for the production-server requirement.
   server: { headers: crossOriginIsolationHeaders },
-  preview: { headers: crossOriginIsolationHeaders },
+  // The preview server mirrors production, CSP included. The dev server does not:
+  // Vite's HMR injects <style> elements the policy blocks.
+  preview: { headers: { ...crossOriginIsolationHeaders, 'Content-Security-Policy': contentSecurityPolicy() } },
   optimizeDeps: {
     exclude: ['onnxruntime-web']
   },

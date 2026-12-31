@@ -1,5 +1,5 @@
 # Response headers for the brain_viz deployment on Apache 2.4: caching,
-# cross-origin isolation, module MIME types and compression. The policy is in
+# cross-origin isolation, Content-Security-Policy, module MIME types and compression. The policy is in
 # docs/performance.md § Caching; the nginx versions are nginx-cache.conf and
 # nginx-isolation.conf.
 #
@@ -28,6 +28,10 @@
     # crossOriginIsolated: on every response, worker scripts included.
     Header always set Cross-Origin-Opener-Policy "same-origin"
     Header always set Cross-Origin-Embedder-Policy "require-corp"
+
+    # Content-Security-Policy, from scripts/csp.mjs (tests/test_csp.js keeps the
+    # two in step). Change it there, then copy the new line here.
+    Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-Hl325aMZ4/Psh/ltrKnsM0JYorGf4gXXcMQXZOPcvZo='; worker-src 'self' blob:; style-src 'self' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https: wss: ws://127.0.0.1:* ws://localhost:*; object-src 'none'; base-uri 'self'; form-action 'self'"
 </IfModule>
 
 <IfModule mod_mime.c>

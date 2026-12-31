@@ -1,4 +1,4 @@
-// @ts-nocheck — checkJs backlog; see the comment in jsconfig.json before removing.
+// @ts-check
 // Extracted from main.js
 import { SynaptiXEngine } from './synaptix-engine.js';
 import { assetUrl } from './asset-url.js';
@@ -7,32 +7,51 @@ import { WEBGPU_ONLY_NOTE, applyVoxelDimCapabilities } from './ui-backend-capabi
 import { showToast, describeBadFile, userFacingMessage } from './ui/toast.js';
 import { changeVoxelDim } from './main-auto-resolution.js';
 import { loadInferenceModel } from './ui/inference-loading.js';
+import { appWindow } from './app-window.js';
 
-export function setupSynaptiXIntegration(renderer, player, controls, inputs, labels, inferenceEngine, aiPromptRef, rendererInfo) {
-    const styleSynaptix = document.getElementById('style-mode-synaptix');
+/** @param {string} id */
+const byId = (id) => document.getElementById(id);
+/** @param {string} id */
+const selectById = (id) => /** @type {HTMLSelectElement|null} */ (document.getElementById(id));
+/** @param {string} id */
+const inputById = (id) => /** @type {HTMLInputElement|null} */ (document.getElementById(id));
+/** @param {string} id */
+const buttonById = (id) => /** @type {HTMLButtonElement|null} */ (document.getElementById(id));
+
+/**
+ * @param {Pick<import('./app-context.js').AppContext,
+ *   'renderer'|'rendererInfo'|'player'|'controls'|'inputs'|'labels'|'inferenceEngine'|'aiPrompt'>} app
+ */
+export function setupSynaptiXIntegration({ renderer, rendererInfo, player, controls, inputs, labels, inferenceEngine, aiPrompt }) {
+    const styleSynaptix = selectById('style-mode-synaptix');
     const synaptixShowcaseButton = document.getElementById('btn-synaptix-showcase');
 
     const tensorPlayer = new TensorPlayer(renderer);
     const synaptixEngine = new SynaptiXEngine(renderer);
     renderer.synaptixEngine = synaptixEngine;
 
+    /** @param {number} styleValue */
     const syncStyleDropdowns = (styleValue) => {
         const styleString = String(styleValue);
-        const mainStyle = document.getElementById('style-mode');
+        const mainStyle = selectById('style-mode');
         if (mainStyle) mainStyle.value = styleString;
         if (styleSynaptix) styleSynaptix.value = styleString;
     };
 
     const syncSynaptiXUiFromRenderer = () => {
-        if (inputs.partnerInfluence) inputs.partnerInfluence.value = renderer.params.partnerInfluence;
+        if (inputs.partnerInfluence) inputs.partnerInfluence.value = String(renderer.params.partnerInfluence);
         if (labels.partnerInfluence) labels.partnerInfluence.textContent = renderer.params.partnerInfluence.toFixed(2);
-        if (inputs.resonanceThreshold) inputs.resonanceThreshold.value = renderer.params.resonanceThreshold;
+        if (inputs.resonanceThreshold) inputs.resonanceThreshold.value = String(renderer.params.resonanceThreshold);
         if (labels.resonanceThreshold) labels.resonanceThreshold.textContent = renderer.params.resonanceThreshold.toFixed(2);
         if (inputs.fusionParticles) inputs.fusionParticles.checked = synaptixEngine.fusionParticlesEnabled;
-        if (inputs.dualAvatar) inputs.dualAvatar.checked = renderer.params.dualAvatarEnabled ?? true;
+        if (inputs.dualAvatar) inputs.dualAvatar.checked = Boolean(renderer.params.dualAvatarEnabled ?? true);
         syncStyleDropdowns(renderer.params.style);
     };
 
+    /**
+     * @param {{ pattern?: string, phantomSequence?: string, partnerInfluence?: number, aiInfluence?: number,
+     *   resonanceThreshold?: number, style?: number, sourceInfo?: string }} scene
+     */
     const applySynaptiXScene = ({
         pattern,
         phantomSequence,
@@ -73,7 +92,7 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
         return true;
     };
 
-    player.registerHandler('synaptix', (evt) => {
+    player.registerHandler('synaptix', (/** @type {Record<string, any>} */ evt) => {
         const action = evt.action || 'pattern';
         if (action === 'pattern' && evt.pattern) {
             applySynaptiXScene({
@@ -116,20 +135,20 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
         }
     });
 
-    player.registerHandler('mirror_coupling', (evt) => {
+    player.registerHandler('mirror_coupling', (/** @type {Record<string, any>} */ evt) => {
         synaptixEngine.setCouplingConfig({
             enabled: evt.enabled ?? true,
             strength: evt.strength ?? renderer.params.couplingStrength,
             windowSeconds: evt.windowSeconds ?? renderer.params.couplingWindowSeconds,
         });
     });
-    player.registerHandler('empathy_pulse', (evt) => synaptixEngine.triggerEmpathyPulse(evt));
-    player.registerHandler('divergence_storm', (evt) => synaptixEngine.triggerDivergenceStorm(evt));
+    player.registerHandler('empathy_pulse', (/** @type {Record<string, any>} */ evt) => synaptixEngine.triggerEmpathyPulse(evt));
+    player.registerHandler('divergence_storm', (/** @type {Record<string, any>} */ evt) => synaptixEngine.triggerDivergenceStorm(evt));
 
     // [Phase 1 WASM] Wire WASM simulation engine toggle
-    const wasmToggleBtn    = document.getElementById('btn-wasm-toggle');
-    const wasmBenchmarkBtn = document.getElementById('btn-wasm-benchmark');
-    const wasmStatusDiv    = document.getElementById('wasm-status');
+    const wasmToggleBtn    = buttonById('btn-wasm-toggle');
+    const wasmBenchmarkBtn = buttonById('btn-wasm-benchmark');
+    const wasmStatusDiv    = byId('wasm-status');
 
     if (wasmToggleBtn) {
         if (rendererInfo.usingWebGL) {
@@ -139,7 +158,10 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
             wasmToggleBtn.title = WEBGPU_ONLY_NOTE;
             const wasmLabel = wasmToggleBtn.closest('.control-group')?.querySelector('label');
             if (wasmLabel && !wasmLabel.querySelector('.webgpu-only-badge')) {
-                wasmLabel.insertAdjacentHTML('beforeend', ' <span class="webgpu-only-badge">WebGPU only</span>');
+                const badge = document.createElement('span');
+                badge.className = 'webgpu-only-badge';
+                badge.textContent = 'WebGPU only';
+                wasmLabel.append(' ', badge);
             }
             if (wasmStatusDiv) wasmStatusDiv.textContent = 'WASM simulation is only wired into the WebGPU renderer path.';
         }
@@ -186,8 +208,8 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
     // [Field Resolution] Runtime neural-field resolution selector. The renderer
     // resamples the live field across the change, so this is a quality knob
     // mid-session rather than a restart.
-    const voxelDimSelect = document.getElementById('select-voxel-dim');
-    const voxelDimStatus = document.getElementById('voxel-dim-status');
+    const voxelDimSelect = selectById('select-voxel-dim');
+    const voxelDimStatus = byId('voxel-dim-status');
     if (voxelDimSelect) {
         // [Capabilities] Grey out what this GPU cannot hold rather than let
         // setVoxelDim() fail with a device-limit error.
@@ -209,7 +231,7 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
             } catch (err) {
                 // An unsupported dim, or a device whose limits cannot hold it.
                 voxelDimSelect.value = String(previous);
-                if (voxelDimStatus) voxelDimStatus.textContent = err.message;
+                if (voxelDimStatus) voxelDimStatus.textContent = /** @type {Error} */ (err).message;
                 console.warn('[Field Resolution] setVoxelDim failed:', err);
             }
         });
@@ -262,23 +284,23 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
     controls.appendChild(audioBtn);
 
     // [SynaptiX] Wire AI tensor file loading
-    const aiTensorFileInput = document.getElementById('ai-tensor-file');
+    const aiTensorFileInput = inputById('ai-tensor-file');
     if (aiTensorFileInput) {
-        aiTensorFileInput.addEventListener('change', async (e) => {
-            const file = e.target.files[0];
+        aiTensorFileInput.addEventListener('change', async () => {
+            const file = aiTensorFileInput.files?.[0];
             if (!file) return;
             try {
                 await synaptixEngine.loadTensorFile(file);
             } catch (error) {
                 console.warn('[SynaptiX] Tensor import rejected:', error);
                 showToast({ kind: 'error', reason: 'tensor-import', title: 'AI tensor not loaded', message: userFacingMessage(error, describeBadFile(file.name, 'a tensor file (.npy, .bin or .csv)')) });
-                e.target.value = '';
+                aiTensorFileInput.value = '';
                 return;
             }
-            e.target.value = '';
+            aiTensorFileInput.value = '';
             if (renderer.params.style < 4.0) {
                 renderer.setSynaptiXParams({ style: 4.0 });
-                const mainStyle = document.getElementById('style-mode');
+                const mainStyle = selectById('style-mode');
                 if (mainStyle) mainStyle.value = '4';
                 if (styleSynaptix) styleSynaptix.value = '4';
             }
@@ -286,8 +308,8 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
     }
 
     // [SynaptiX] Wire AI pattern generation
-    const aiPatternSelect = document.getElementById('ai-pattern');
-    const btnGenerateAI = document.getElementById('btn-generate-ai');
+    const aiPatternSelect = selectById('ai-pattern');
+    const btnGenerateAI = byId('btn-generate-ai');
     if (btnGenerateAI && aiPatternSelect) {
         btnGenerateAI.addEventListener('click', () => {
             const pattern = aiPatternSelect.value;
@@ -312,21 +334,22 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
 
     // [SynaptiX] Wire SynaptiX tab style dropdown
     if (styleSynaptix) {
-        styleSynaptix.addEventListener('change', (evt) => {
-            const selectedStyle = parseFloat(evt.target.value);
+        styleSynaptix.addEventListener('change', () => {
+            const selectedStyle = parseFloat(styleSynaptix.value);
             renderer.setSynaptiXParams({ style: selectedStyle });
-            const mainStyle = document.getElementById('style-mode');
-            if (mainStyle) mainStyle.value = selectedStyle;
+            const mainStyle = selectById('style-mode');
+            if (mainStyle) mainStyle.value = String(selectedStyle);
         });
     }
 
     // [SynaptiX] Wire Layer scrubber
-    if (inputs.aiLayer) {
-        inputs.aiLayer.addEventListener('input', (evt) => {
-            const layer = parseInt(evt.target.value, 10);
+    const { aiLayer, fusionParticles, dualAvatar, frameRate, frameScrubber, liveSourceEnable } = inputs;
+    if (aiLayer) {
+        aiLayer.addEventListener('input', () => {
+            const layer = parseInt(aiLayer.value, 10);
             const layerMax = Math.max(1, synaptixEngine.layerCount - 1);
             renderer.setSynaptiXParams({ aiLayer: layer / layerMax });
-            if (labels.aiLayer) labels.aiLayer.textContent = layer;
+            if (labels.aiLayer) labels.aiLayer.textContent = String(layer);
             if (synaptixEngine.frameSequence.length > 0) {
                 const frameIndex = Math.round((layer / layerMax) * (synaptixEngine.frameSequence.length - 1));
                 synaptixEngine.scrubToFrame(frameIndex);
@@ -335,25 +358,23 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
     }
 
     // [SynaptiX] Wire Fusion Particles toggle
-    if (inputs.fusionParticles) {
-        inputs.fusionParticles.addEventListener('change', (evt) => {
-            synaptixEngine.fusionParticlesEnabled = evt.target.checked;
-            // Mirror to renderer params for shader visibility if needed
-            renderer.setSynaptiXParams({ fusionParticles: evt.target.checked ? 1.0 : 0.0 });
+    if (fusionParticles) {
+        fusionParticles.addEventListener('change', () => {
+            synaptixEngine.fusionParticlesEnabled = fusionParticles.checked;
         });
     }
 
     // [Multi-Brain] Two cortices vs. one cortex with the partner overlaid
     // (src/multi-brain-layout.js). The `multi_brain` routine event drives the
     // same param.
-    if (inputs.dualAvatar) {
-        inputs.dualAvatar.addEventListener('change', (evt) => {
-            renderer.setParams({ dualAvatarEnabled: evt.target.checked });
+    if (dualAvatar) {
+        dualAvatar.addEventListener('change', () => {
+            renderer.setParams({ dualAvatarEnabled: dualAvatar.checked });
         });
     }
 
     // [SynaptiX] Wire preset pattern buttons
-    document.querySelectorAll('.synaptix-preset').forEach((btn) => {
+    /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.synaptix-preset')).forEach((btn) => {
         btn.addEventListener('click', () => {
             const pattern = btn.dataset.pattern;
             if (pattern) {
@@ -368,11 +389,11 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
     });
 
     // [SynaptiX] Wire Token Playback controls
-    const btnFramePlay = document.getElementById('btn-frame-play');
-    const btnFramePause = document.getElementById('btn-frame-pause');
+    const btnFramePlay = byId('btn-frame-play');
+    const btnFramePause = byId('btn-frame-pause');
     if (btnFramePlay) {
         btnFramePlay.addEventListener('click', () => {
-            const rate = inputs.frameRate ? parseInt(inputs.frameRate.value, 10) : 4;
+            const rate = frameRate ? parseInt(frameRate.value, 10) : 4;
             synaptixEngine.playFrames(rate);
         });
     }
@@ -381,18 +402,18 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
             synaptixEngine.pauseFrames();
         });
     }
-    if (inputs.frameRate) {
-        inputs.frameRate.addEventListener('input', (evt) => {
-            const rate = parseInt(evt.target.value, 10);
+    if (frameRate) {
+        frameRate.addEventListener('input', () => {
+            const rate = parseInt(frameRate.value, 10);
             synaptixEngine.framePlaybackRate = rate;
-            if (labels.frameRate) labels.frameRate.textContent = rate;
+            if (labels.frameRate) labels.frameRate.textContent = String(rate);
         });
     }
-    if (inputs.frameScrubber) {
-        inputs.frameScrubber.addEventListener('input', (evt) => {
-            const idx = parseInt(evt.target.value, 10);
+    if (frameScrubber) {
+        frameScrubber.addEventListener('input', () => {
+            const idx = parseInt(frameScrubber.value, 10);
             synaptixEngine.scrubToFrame(idx);
-            if (labels.frameIndex) labels.frameIndex.textContent = idx;
+            if (labels.frameIndex) labels.frameIndex.textContent = String(idx);
         });
     }
 
@@ -403,8 +424,8 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
         }));
     }
 
-    const partnerWsUrl = document.getElementById('partner-websocket-url');
-    const partnerWsStatus = document.getElementById('partner-websocket-status');
+    const partnerWsUrl = inputById('partner-websocket-url');
+    const partnerWsStatus = byId('partner-websocket-status');
     document.getElementById('btn-partner-websocket')?.addEventListener('click', () => {
         const url = partnerWsUrl?.value?.trim();
         if (!url) return;
@@ -414,7 +435,7 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
             socket.addEventListener?.('open', () => { if (partnerWsStatus) partnerWsStatus.textContent = 'status: connected'; });
             socket.addEventListener?.('close', () => { if (partnerWsStatus) partnerWsStatus.textContent = 'status: disconnected; showing last frame'; });
         } catch (error) {
-            if (partnerWsStatus) partnerWsStatus.textContent = `status: ${error.message}`;
+            if (partnerWsStatus) partnerWsStatus.textContent = `status: ${/** @type {Error} */ (error).message}`;
         }
     });
     document.getElementById('btn-partner-websocket-disconnect')?.addEventListener('click', () => {
@@ -427,12 +448,12 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
     // SqueezeNet activations, stepped by src/main-update-loop.js. Turning it on
     // is what downloads the model and ONNX Runtime; until they are ready (or if
     // they cannot be had) it runs on synthetic activations.
-    const liveSourceStatus = document.getElementById('live-source-status');
-    if (inputs.liveSourceEnable) {
-        inputs.liveSourceEnable.addEventListener('change', (evt) => {
-            if (evt.target.checked) {
-                if (typeof window.setSynaptiXLiveSource === 'function') {
-                    window.setSynaptiXLiveSource(synaptixEngine);
+    const liveSourceStatus = byId('live-source-status');
+    if (liveSourceEnable) {
+        liveSourceEnable.addEventListener('change', () => {
+            if (liveSourceEnable.checked) {
+                if (typeof appWindow.setSynaptiXLiveSource === 'function') {
+                    appWindow.setSynaptiXLiveSource(synaptixEngine);
                     if (liveSourceStatus) liveSourceStatus.textContent = 'status: connected (callback)';
                 } else {
                     if (liveSourceStatus) liveSourceStatus.textContent = 'status: loading AI model';
@@ -445,7 +466,7 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
         });
     }
 
-    window.setPartnerFrame = (data) => {
+    appWindow.setPartnerFrame = (data) => {
         if (!data) return false;
         if (data instanceof Float32Array) {
             synaptixEngine.setPartnerTensorData(data, 'callback');
@@ -460,17 +481,17 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
         }
         return false;
     };
-    window.setLiveAIFrame = window.setPartnerFrame;
+    appWindow.setLiveAIFrame = appWindow.setPartnerFrame;
 
-    window.setSynaptiXPrompt = (prompt) => {
-        aiPromptRef.value = String(prompt || 'visual cortex resonance prompt');
+    appWindow.setSynaptiXPrompt = (prompt) => {
+        aiPrompt.value = String(prompt || 'visual cortex resonance prompt');
     };
 
-    window.runSynaptiXHallucinationDemo = async () => {
-        aiPromptRef.value = 'hallucination uncanny conflict prompt';
+    appWindow.runSynaptiXHallucinationDemo = async () => {
+        aiPrompt.value = 'hallucination uncanny conflict prompt';
         await loadInferenceModel(inferenceEngine);
         const result = await inferenceEngine.stepSynaptiX(synaptixEngine, renderer, {
-            prompt: aiPromptRef.value,
+            prompt: aiPrompt.value,
             tokenIndex: inferenceEngine.tokenCounter
         });
         if (result) {
@@ -483,14 +504,14 @@ export function setupSynaptiXIntegration(renderer, player, controls, inputs, lab
         return result;
     };
 
-    window.runSynaptiXShowcase = runSynaptiXShowcase;
-    window.__synaptixDebug = {
+    appWindow.runSynaptiXShowcase = runSynaptiXShowcase;
+    appWindow.__synaptixDebug = {
         runShowcase: runSynaptiXShowcase,
-        triggerEmpathy: (options) => synaptixEngine.triggerEmpathyPulse(options),
-        triggerDivergence: (options) => synaptixEngine.triggerDivergenceStorm(options),
-        setCoupling: (options) => synaptixEngine.setCouplingConfig(options),
-        setLegacyInfluence: (value) => renderer.setParams({ aiInfluence: value }),
-        benchmark: (options) => renderer.benchmarkSynaptiX(options),
+        triggerEmpathy: (/** @type {Record<string, any>} */ options) => synaptixEngine.triggerEmpathyPulse(options),
+        triggerDivergence: (/** @type {Record<string, any>} */ options) => synaptixEngine.triggerDivergenceStorm(options),
+        setCoupling: (/** @type {Record<string, any>} */ options) => synaptixEngine.setCouplingConfig(options),
+        setLegacyInfluence: (/** @type {number} */ value) => renderer.setParams({ aiInfluence: value }),
+        benchmark: (/** @type {{ warmupFrames?: number, sampleFrames?: number }} */ options) => renderer.benchmarkSynaptiX(options),
         getState: () => ({
             style: renderer.params.style,
             partnerInfluence: renderer.params.partnerInfluence,

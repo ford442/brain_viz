@@ -1,5 +1,7 @@
-// @ts-nocheck — checkJs backlog; see the comment in jsconfig.json before removing.
+// @ts-check
 // [Neuro-Weaver] Mini routines data, part 2 of 2 (split from mini-routines.js for file-size limits)
+import { appWindow } from '../app-window.js';
+
 export const MINI_ROUTINES_PART2 = {
     '@': [
         { time: 0.0, type: 'text', message: 'SIMULATING CIRCADIAN RHYTHM (24H CYCLE)', duration: 3.0 },
@@ -257,7 +259,7 @@ export const MINI_ROUTINES_PART2 = {
     'i': [ // Interactive Visual Overlays Demo
         { time: 0.0, type: 'text', message: 'Interactive Overlay Initiated...', duration: 2.0 },
         { time: 0.0, type: 'style', value: 1 }, // Cyber
-        { time: 2.0, type: 'overlay', content: '<h3>SYSTEM HALTED</h3><p>Awaiting user confirmation to proceed with deep scan.</p>', interactive: true, buttonText: 'Authorize Scan' },
+        { time: 2.0, type: 'overlay', content: '### SYSTEM HALTED\n\nAwaiting user confirmation to proceed with deep scan.', interactive: true, buttonText: 'Authorize Scan' },
         { time: 2.0, type: 'text', message: 'Waiting for Authorization...', duration: 0.0 },
         { time: 2.5, type: 'text', message: 'Authorization Accepted. Scanning...', duration: 3.0 },
         { time: 2.5, type: 'style', value: 2 }, // Connectome
@@ -296,7 +298,7 @@ export const MINI_ROUTINES_PART2 = {
         { time: 0.0, type: 'math', operator: 'mul', var1: 'state.baseIntensity', var2: 'state.loopCount', target: 'state.currentIntensity' },
         { time: 0.0, type: 'text', message: 'Loop $state.loopCount! Intensity: $state.currentIntensity', duration: 1.5 },
         { time: 0.0, type: 'stimulus', target: 'deep', intensity: '$state.currentIntensity' },
-        { time: 2.0, type: 'branch', condition: () => window.playerState.loopCount < 3, trueBranch: 'math_loop', falseBranch: 'math_end' }
+        { time: 2.0, type: 'branch', condition: () => Number(appWindow.playerState?.loopCount) < 3, trueBranch: 'math_loop', falseBranch: 'math_end' }
     ],
     'math_end': [
         { time: 0.0, type: 'text', message: 'Math Sequence Complete', duration: 2.0 },

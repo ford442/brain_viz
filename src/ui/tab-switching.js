@@ -1,14 +1,15 @@
-// @ts-nocheck — checkJs backlog; see the comment in jsconfig.json before removing.
+// @ts-check
 // [Neuro-Weaver] Tab bar and accordion-section interaction, persisted via
 // localStorage/sessionStorage. Must run after mountControlsShell() has inserted
 // the tab/section markup into the DOM.
 export function initTabSwitching() {
     // Reading storage throws where the browser blocks it (strict privacy settings).
-    const readStorage = (read) => { try { return read(); } catch { return null; } };
-    const tabBtns = document.querySelectorAll('.tab-btn');
+    const readStorage = (/** @type {() => string|null} */ read) => { try { return read(); } catch { return null; } };
+    const tabBtns = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.tab-btn'));
     const tabPanes = document.querySelectorAll('.tab-pane');
     const storageKey = 'neuro_weaver_active_tab';
 
+    /** @param {string} tabId */
     function activateTab(tabId) {
         tabBtns.forEach(btn => {
             if (btn.dataset.tab === tabId) btn.classList.add('active');
@@ -21,7 +22,7 @@ export function initTabSwitching() {
         try { localStorage.setItem(storageKey, tabId); } catch (e) {}
     }
     tabBtns.forEach(btn => {
-        btn.addEventListener('click', () => activateTab(btn.dataset.tab));
+        btn.addEventListener('click', () => activateTab(btn.dataset.tab ?? ''));
     });
     const requestedTab = new URLSearchParams(window.location.search).get('openTab');
     const requestedTabId = requestedTab ? `tab-${requestedTab}` : null;
@@ -33,7 +34,7 @@ export function initTabSwitching() {
     }
 
     // --- Accordion Sections ---
-    const sectionHeaders = document.querySelectorAll('.section-header');
+    const sectionHeaders = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.section-header'));
     const sectionPrefix = 'neuro_weaver_section_';
 
     sectionHeaders.forEach(header => {

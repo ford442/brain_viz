@@ -1,27 +1,39 @@
-// @ts-nocheck — checkJs backlog; see the comment in jsconfig.json before removing.
+// @ts-check
 import { exportEditedRoutine } from './ui-nwroutine-gallery.js';
 import { showToast } from './ui/toast.js';
+import { setStyle } from './ui/dom-write.js';
+
+/** @typedef {import('./types.js').RoutineEvent & { time: number, [key: string]: unknown }} EditedEvent */
 
 export class TimelineEditor {
-    constructor(player) {
+    /**
+     * @param {import('./routine-player.js').RoutinePlayer} player
+     * @param {import('./frame-tasks.js').FrameTasks} frameTasks Moves the playhead while the editor is open.
+     */
+    constructor(player, frameTasks) {
         this.player = player;
+        this.frameTasks = frameTasks;
+        /** @type {EditedEvent[]} */
         this.editingRoutine = [];
-        this.modal = null;
-        this.eventList = null;
-        this.timelineTrack = null;
-        this.playhead = null;
-        this.animationFrameId = null;
+        this.modal = document.createElement('div');
+        this.eventList = document.createElement('div');
+        this.timelineTrack = document.createElement('div');
+        this.playhead = document.createElement('div');
+        /** @type {{ dispose: () => void }|null} */
+        this.playheadTask = null;
+        this.listeners = new AbortController();
+        this.cachedWidth = 0;
         this.isDragging = false;
         this.dragEventIndex = -1;
         // [Neuro-Script] The package the editor was opened on; an export of
         // the edited routine forks it (src/ui-nwroutine-gallery.js).
+        /** @type {any} */
         this.sourcePackage = null;
 
         this.initDOM();
     }
 
     initDOM() {
-        this.modal = document.createElement('div');
         this.modal.style.position = 'fixed';
         this.modal.style.top = '10%';
         this.modal.style.left = '10%';
@@ -55,7 +67,6 @@ export class TimelineEditor {
         this.modal.appendChild(timelineContainer);
 
         // Track inside the container
-        this.timelineTrack = document.createElement('div');
         this.timelineTrack.style.height = '100%';
         this.timelineTrack.style.position = 'relative';
         this.timelineTrack.style.width = '2000px'; // Initial large width, updated dynamically
@@ -63,7 +74,6 @@ export class TimelineEditor {
         timelineContainer.appendChild(this.timelineTrack);
 
         // Playhead
-        this.playhead = document.createElement('div');
         this.playhead.style.position = 'absolute';
         this.playhead.style.top = '0';
         this.playhead.style.bottom = '0';
@@ -74,7 +84,6 @@ export class TimelineEditor {
         this.timelineTrack.appendChild(this.playhead);
 
         // Event List (Raw Editor)
-        this.eventList = document.createElement('div');
         this.eventList.style.flex = '1';
         this.eventList.style.overflowY = 'auto';
         this.eventList.style.marginBottom = '10px';
@@ -116,9 +125,10 @@ export class TimelineEditor {
         controls.appendChild(btnClose);
 
         // Timeline interaction
-        this.timelineTrack.addEventListener('mousedown', (e) => this.onTimelineMouseDown(e));
-        document.addEventListener('mousemove', (e) => this.onTimelineMouseMove(e));
-        document.addEventListener('mouseup', (e) => this.onTimelineMouseUp(e));
+        const { signal } = this.listeners;
+        this.timelineTrack.addEventListener('mousedown', (e) => this.onTimelineMouseDown(e), { signal });
+        document.addEventListener('mousemove', (e) => this.onTimelineMouseMove(e), { signal });
+        document.addEventListener('mouseup', () => this.onTimelineMouseUp(), { signal });
     }
 
     getTimelineDuration() {
@@ -130,15 +140,18 @@ export class TimelineEditor {
         return Math.max(maxTime + 5, 20); // Add padding
     }
 
+    /** @param {number} time */
     timeToPixels(time) {
         const duration = this.getTimelineDuration();
-        if (!this._cachedWidth || Math.abs(this._cachedWidth - this.timelineTrack.parentElement.clientWidth) > 5) {
-            this._cachedWidth = Math.max(this.timelineTrack.parentElement.clientWidth, 2000);
-            this.timelineTrack.style.width = this._cachedWidth + 'px';
+        const visible = this.timelineTrack.parentElement?.clientWidth ?? 0;
+        if (!this.cachedWidth || Math.abs(this.cachedWidth - visible) > 5) {
+            this.cachedWidth = Math.max(visible, 2000);
+            this.timelineTrack.style.width = this.cachedWidth + 'px';
         }
-        return (time / duration) * this._cachedWidth;
+        return (time / duration) * this.cachedWidth;
     }
 
+    /** @param {number} px */
     pixelsToTime(px) {
         const duration = this.getTimelineDuration();
         const width = this.timelineTrack.clientWidth;
@@ -151,14 +164,19 @@ export class TimelineEditor {
         this.render();
         this.modal.style.display = 'flex';
         this.updatePlayhead();
+        this.playheadTask ??= this.frameTasks.add('timeline-editor-playhead', () => this.updatePlayhead(), { hz: 30 });
     }
 
     close() {
         this.modal.style.display = 'none';
-        if (this.animationFrameId) {
-            cancelAnimationFrame(this.animationFrameId);
-            this.animationFrameId = null;
-        }
+        this.playheadTask?.dispose();
+        this.playheadTask = null;
+    }
+
+    dispose() {
+        this.close();
+        this.listeners.abort();
+        this.modal.remove();
     }
 
     addEvent() {
@@ -197,6 +215,7 @@ export class TimelineEditor {
         this.renderEventList();
     }
 
+    /** @param {string} type */
     getColorForType(type) {
         switch (type) {
             case 'camera': return '#4CAF50';
@@ -237,7 +256,7 @@ export class TimelineEditor {
             block.style.textOverflow = 'ellipsis';
             block.textContent = evt.type;
 
-            block.dataset.index = idx;
+            block.dataset.index = String(idx);
 
             // Simple drag handling is registered on parent for wider area, but we can do it here too
             block.addEventListener('mousedown', (e) => {
@@ -251,6 +270,7 @@ export class TimelineEditor {
         });
     }
 
+    /** @param {MouseEvent} e */
     onTimelineMouseDown(e) {
         // Seeking if clicked empty space
         const rect = this.timelineTrack.getBoundingClientRect();
@@ -261,6 +281,7 @@ export class TimelineEditor {
         }
     }
 
+    /** @param {MouseEvent} e */
     onTimelineMouseMove(e) {
         if (!this.isDragging || this.dragEventIndex === -1) return;
 
@@ -275,7 +296,7 @@ export class TimelineEditor {
         this.renderTimeline();
     }
 
-    onTimelineMouseUp(e) {
+    onTimelineMouseUp() {
         if (this.isDragging) {
             this.isDragging = false;
             this.dragEventIndex = -1;
@@ -284,15 +305,11 @@ export class TimelineEditor {
     }
 
     updatePlayhead() {
-        if (this.modal.style.display !== 'none' && this.player) {
-            const x = this.timeToPixels(this.player.elapsedTime);
-            this.playhead.style.left = x + 'px';
-        }
-        this.animationFrameId = requestAnimationFrame(() => this.updatePlayhead());
+        setStyle(this.playhead, 'left', `${this.timeToPixels(this.player.elapsedTime)}px`);
     }
 
     renderEventList() {
-        this.eventList.innerHTML = '';
+        this.eventList.replaceChildren();
         this.editingRoutine.forEach((evt, idx) => {
             const row = document.createElement('div');
             row.style.display = 'flex';
@@ -303,10 +320,10 @@ export class TimelineEditor {
             const timeInput = document.createElement('input');
             timeInput.type = 'number';
             timeInput.step = '0.1';
-            timeInput.value = evt.time;
+            timeInput.value = String(evt.time);
             timeInput.style.width = '60px';
-            timeInput.onchange = (e) => {
-                evt.time = parseFloat(e.target.value);
+            timeInput.onchange = () => {
+                evt.time = parseFloat(timeInput.value);
                 this.render();
             };
 
@@ -314,8 +331,8 @@ export class TimelineEditor {
             typeInput.type = 'text';
             typeInput.value = evt.type;
             typeInput.style.width = '100px';
-            typeInput.onchange = (e) => {
-                evt.type = e.target.value;
+            typeInput.onchange = () => {
+                evt.type = typeInput.value;
                 this.render();
             };
 
@@ -323,14 +340,12 @@ export class TimelineEditor {
             paramsInput.type = 'text';
             paramsInput.style.flex = '1';
 
-            const params = { ...evt };
-            delete params.time;
-            delete params.type;
+            const { time: _time, type: _type, ...params } = evt;
             paramsInput.value = JSON.stringify(params);
 
-            paramsInput.onchange = (e) => {
+            paramsInput.onchange = () => {
                 try {
-                    const parsed = JSON.parse(e.target.value);
+                    const parsed = JSON.parse(paramsInput.value);
                     // clear old params
                     Object.keys(evt).forEach(k => {
                         if (k !== 'time' && k !== 'type') delete evt[k];

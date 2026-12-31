@@ -24,6 +24,7 @@ import { join } from 'node:path';
 import { launchBrowser } from './lib/chromium.mjs';
 import { ROOT } from './lib/dev-server.mjs';
 import { serveDist } from './lib/serve-dist.mjs';
+import { hideAllButCanvas } from './lib/hide-chrome.mjs';
 import { analyzeFrame, decodePng, MIN_DRAWN_FRACTION } from './lib/pixels.mjs';
 
 const STYLES = [
@@ -165,13 +166,13 @@ async function main() {
                     const m = await measureLayout(page, CHROME_SELECTORS);
                     // Canvas only (chrome hidden). A headless WebGPU capture can catch a frame
                     // between presents, so take the best of three.
-                    const hide = await page.addStyleTag({ content: 'body > *:not(canvas), body > *:not(canvas) * { visibility: hidden !important; }' });
+                    const restore = await hideAllButCanvas(page);
                     let drawn = 0;
                     for (let attempt = 0; attempt < 3 && drawn < MIN_DRAWN_FRACTION * 2; attempt++) {
                         if (attempt) await page.waitForTimeout(400);
                         drawn = Math.max(drawn, analyzeFrame(decodePng(await page.screenshot())).drawnFraction);
                     }
-                    await hide.evaluate((el) => el.remove());
+                    await restore();
                     m.drawnFraction = drawn;
                     const file = join(opts.out, 'matrix', `${renderer}-${size}-${style.name}.png`);
                     await page.screenshot({ path: file });

@@ -73,6 +73,28 @@ against the preset schema and the renderer's param list, and a bad param or
 ease is an error. `{ "type": "phenomenon", "id": "<preset>" }` must name a
 built-in preset. See [`docs/phenomena.md`](phenomena.md).
 
+## Text and names
+
+Captions, overlay content, choice labels and training history come from the file,
+so they are **never parsed as HTML**. A small subset is formatted
+([`src/ui/rich-text.js`](../src/ui/rich-text.js)):
+
+| Write | Shows as |
+|---|---|
+| `# Title`, `## …`, `### …` at the start of a line | a heading |
+| `**bold**`, `*italic*` | bold, italic |
+| `[label](https://…)` | a link (`http:`, `https:`, `mailto:` only; `rel="noopener noreferrer"`) |
+| a newline; a blank line in overlay content | a line break; a new paragraph |
+
+Anything else, `<b>` and `<img onerror=…>` included, appears as written.
+`validateRoutine()` rejects a text field that is not a string or is over its
+limit (`TEXT_FIELD_LIMITS`, `MAX_CHOICES`, `MAX_CHOICE_TEXT`) and warns when it
+contains markup. It also rejects `__proto__`, `constructor` and `prototype` as
+state-variable, `stateUpdates` or sub-routine names.
+
+The page's Content-Security-Policy (`scripts/csp.mjs`) is the second line of
+defence.
+
 ## Fork lineage
 
 `forkPackage(pkg, overrides)` deep-copies a package and gives it a fresh `id`

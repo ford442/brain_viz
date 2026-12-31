@@ -588,3 +588,31 @@
     border-radius: var(--radius-sm);
     white-space: nowrap;
 }
+
+/* Synth keyboard mode (src/keymap.js): the badge, and the legend's toggle. */
+.synth-indicator {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 600;
+    padding: 6px 12px;
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--color-cyan-glow-mid);
+    background: var(--panel-bg);
+    color: var(--color-cyan);
+    font-family: var(--font-sans);
+    font-size: 12px;
+    white-space: nowrap;
+    pointer-events: none;
+}
+.synth-indicator[hidden] { display: none; }
+.legend-synth-toggle { width: 100%; margin-bottom: 12px; }
+
+/* Routine transport: the status dot pulses while a routine plays. */
+@keyframes pulse-cyan {
+    0% { box-shadow: 0 0 0 0 rgba(0, 229, 229, 0.7); }
+    70% { box-shadow: 0 0 0 6px rgba(0, 229, 229, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(0, 229, 229, 0); }
+}
+.status-pulse { animation: pulse-cyan 1.5s infinite; }

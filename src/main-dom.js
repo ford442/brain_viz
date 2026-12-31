@@ -1,93 +1,103 @@
-// main-dom.js
+// @ts-check
+// main-dom.js — the sliders, selects and value labels of the control shell.
+
+/** @param {string} id */
+const input = (id) => /** @type {HTMLInputElement|null} */ (document.getElementById(id));
+/** @param {string} id */
+const label = (id) => document.getElementById(id);
+
 export function collectInputsAndLabels() {
     const inputs = {
-    frequency: document.getElementById('freq'),
-    amplitude: document.getElementById('amp'),
-    spikeThreshold: document.getElementById('thresh'),
-    smoothing: document.getElementById('smooth'),
-    sliceZ: document.getElementById('clip'),
-    flowSpeed: document.getElementById('speed'),
-    colorShift: document.getElementById('shift'), // [Phase 5]
-    sparkle: document.getElementById('sparkle'), // [Phase 5]
-    growth: document.getElementById('growth'), // [Phase 6]
-    pointCloudDensity: document.getElementById('pointCloudDensity'), // [V3.1]
-    fiberCoupling: document.getElementById('fiberCoupling'), // [V3.2]
-    connectomeVariant: document.getElementById('connectomeVariant'), // [V3.3]
-    fiberSymmetry: document.getElementById('fiberSymmetry'), // [V3.3]
-    bundleCoherence: document.getElementById('bundleCoherence'), // [V3.3]
-    shake: document.getElementById('shake'), // [Phase 2]
-    stress: document.getElementById('stress'), // [Phase 2] Stress Distortion
-    cortisol: document.getElementById('cortisol'), // [Phase 5] Cortisol Decay
-    heavyMetal: document.getElementById('heavyMetal'), // [Phase 6] Heavy Metal Accumulation
-    fluidActive: document.getElementById('fluidActive'), // [Phase 6] Fluid Dynamics
-    fogDensity: document.getElementById('fogDensity'),
-    aberration: document.getElementById('aberration'), // [Phase 7]
-    grain: document.getElementById('grain'), // [Phase 7]
-    focus: document.getElementById('focus'), // [Phase 7]
-    aperture: document.getElementById('aperture'), // [Phase 7]
-    ambientLight: document.getElementById('ambientLight'), // [Phase 2]
-    dirIntensity: document.getElementById('dirIntensity'), // [Phase 2]
-    lightDirX: document.getElementById('lightDirX'), // [Phase 2]
-    lightDirY: document.getElementById('lightDirY'), // [Phase 2]
-    lightDirZ: document.getElementById('lightDirZ'), // [Phase 2]
-    altitude: document.getElementById('altitude'), // Altitude/Hypoxia
-    oxygen: document.getElementById('oxygen'), // Altitude/Hypoxia (read-only)
-    metabolicRate: document.getElementById('metabolic'), // Altitude/Hypoxia
-    style: document.getElementById('style-mode'),
-    partnerInfluence: document.getElementById('partnerInfluence'),
-    couplingStrength: document.getElementById('couplingStrength'),
-    couplingWindowSeconds: document.getElementById('couplingWindowSeconds'),
-    resonanceThreshold: document.getElementById('resonanceThreshold'),
-    aiLayer: document.getElementById('aiLayer'),
-    fusionParticles: document.getElementById('fusion-particles'),
-    dualAvatar: document.getElementById('dual-avatar-toggle'),
-    frameScrubber: document.getElementById('frame-scrubber'),
-    frameRate: document.getElementById('frame-rate'),
-    liveSourceEnable: document.getElementById('live-source-enable')
+        frequency: input('freq'),
+        amplitude: input('amp'),
+        spikeThreshold: input('thresh'),
+        smoothing: input('smooth'),
+        sliceZ: input('clip'),
+        flowSpeed: input('speed'),
+        colorShift: input('shift'), // [Phase 5]
+        sparkle: input('sparkle'), // [Phase 5]
+        growth: input('growth'), // [Phase 6]
+        pointCloudDensity: input('pointCloudDensity'), // [V3.1]
+        fiberCoupling: input('fiberCoupling'), // [V3.2]
+        connectomeVariant: input('connectomeVariant'), // [V3.3]
+        fiberSymmetry: input('fiberSymmetry'), // [V3.3]
+        bundleCoherence: input('bundleCoherence'), // [V3.3]
+        shake: input('shake'), // [Phase 2]
+        stress: input('stress'), // [Phase 2] Stress Distortion
+        cortisol: input('cortisol'), // [Phase 5] Cortisol Decay
+        heavyMetal: input('heavyMetal'), // [Phase 6] Heavy Metal Accumulation
+        fluidActive: input('fluidActive'), // [Phase 6] Fluid Dynamics
+        fogDensity: input('fogDensity'),
+        aberration: input('aberration'), // [Phase 7]
+        grain: input('grain'), // [Phase 7]
+        focus: input('focus'), // [Phase 7]
+        aperture: input('aperture'), // [Phase 7]
+        ambientLight: input('ambientLight'), // [Phase 2]
+        dirIntensity: input('dirIntensity'), // [Phase 2]
+        lightDirX: input('lightDirX'), // [Phase 2]
+        lightDirY: input('lightDirY'), // [Phase 2]
+        lightDirZ: input('lightDirZ'), // [Phase 2]
+        altitude: input('altitude'), // Altitude/Hypoxia
+        oxygen: input('oxygen'), // Altitude/Hypoxia (read-only)
+        metabolicRate: input('metabolic'), // Altitude/Hypoxia
+        style: /** @type {HTMLSelectElement|null} */ (document.getElementById('style-mode')),
+        partnerInfluence: input('partnerInfluence'),
+        couplingStrength: input('couplingStrength'),
+        couplingWindowSeconds: input('couplingWindowSeconds'),
+        resonanceThreshold: input('resonanceThreshold'),
+        aiLayer: input('aiLayer'),
+        fusionParticles: input('fusion-particles'),
+        dualAvatar: input('dual-avatar-toggle'),
+        frameScrubber: input('frame-scrubber'),
+        frameRate: input('frame-rate'),
+        liveSourceEnable: input('live-source-enable'),
     };
 
     const labels = {
-    frequency: document.getElementById('val-freq'),
-    amplitude: document.getElementById('val-amp'),
-    spikeThreshold: document.getElementById('val-thresh'),
-    smoothing: document.getElementById('val-smooth'),
-    sliceZ: document.getElementById('val-clip'),
-    flowSpeed: document.getElementById('val-speed'),
-    colorShift: document.getElementById('val-shift'), // [Phase 5]
-    sparkle: document.getElementById('val-sparkle'), // [Phase 5]
-    growth: document.getElementById('val-growth'), // [Phase 6]
-    pointCloudDensity: document.getElementById('val-pointCloudDensity'), // [V3.1]
-    fiberCoupling: document.getElementById('val-fiberCoupling'), // [V3.2]
-    connectomeVariant: document.getElementById('val-connectomeVariant'), // [V3.3]
-    fiberSymmetry: document.getElementById('val-fiberSymmetry'), // [V3.3]
-    bundleCoherence: document.getElementById('val-bundleCoherence'), // [V3.3]
-    shake: document.getElementById('val-shake'), // [Phase 2]
-    stress: document.getElementById('val-stress'), // [Phase 2] Stress Distortion
-    cortisol: document.getElementById('val-cortisol'), // [Phase 5] Cortisol Decay
-    heavyMetal: document.getElementById('val-heavyMetal'), // [Phase 6] Heavy Metal Accumulation
-    fluidActive: document.getElementById('val-fluidActive'), // [Phase 6] Fluid Dynamics
-    fogDensity: document.getElementById('val-fogDensity'),
-    aberration: document.getElementById('val-aberration'), // [Phase 7]
-    grain: document.getElementById('val-grain'), // [Phase 7]
-    focus: document.getElementById('val-focus'), // [Phase 7]
-    aperture: document.getElementById('val-aperture'), // [Phase 7]
-    ambientLight: document.getElementById('val-ambientLight'), // [Phase 2]
-    dirIntensity: document.getElementById('val-dirIntensity'), // [Phase 2]
-    lightDirX: document.getElementById('val-lightDirX'), // [Phase 2]
-    lightDirY: document.getElementById('val-lightDirY'), // [Phase 2]
-    lightDirZ: document.getElementById('val-lightDirZ'), // [Phase 2]
-    altitude: document.getElementById('val-altitude'), // Altitude/Hypoxia
-    oxygen: document.getElementById('val-oxygen'), // Altitude/Hypoxia (read-only)
-    metabolicRate: document.getElementById('val-metabolic'), // Altitude/Hypoxia
-    partnerInfluence: document.getElementById('val-partnerInfluence'),
-    couplingStrength: document.getElementById('val-couplingStrength'),
-    couplingWindowSeconds: document.getElementById('val-couplingWindowSeconds'),
-    resonanceThreshold: document.getElementById('val-resonanceThreshold'),
-    aiLayer: document.getElementById('val-aiLayer'),
-    frameIndex: document.getElementById('val-frame-index'),
-    frameTotal: document.getElementById('val-frame-total'),
-    frameRate: document.getElementById('val-frame-rate')
+        frequency: label('val-freq'),
+        amplitude: label('val-amp'),
+        spikeThreshold: label('val-thresh'),
+        smoothing: label('val-smooth'),
+        sliceZ: label('val-clip'),
+        flowSpeed: label('val-speed'),
+        colorShift: label('val-shift'), // [Phase 5]
+        sparkle: label('val-sparkle'), // [Phase 5]
+        growth: label('val-growth'), // [Phase 6]
+        pointCloudDensity: label('val-pointCloudDensity'), // [V3.1]
+        fiberCoupling: label('val-fiberCoupling'), // [V3.2]
+        connectomeVariant: label('val-connectomeVariant'), // [V3.3]
+        fiberSymmetry: label('val-fiberSymmetry'), // [V3.3]
+        bundleCoherence: label('val-bundleCoherence'), // [V3.3]
+        shake: label('val-shake'), // [Phase 2]
+        stress: label('val-stress'), // [Phase 2] Stress Distortion
+        cortisol: label('val-cortisol'), // [Phase 5] Cortisol Decay
+        heavyMetal: label('val-heavyMetal'), // [Phase 6] Heavy Metal Accumulation
+        fluidActive: label('val-fluidActive'), // [Phase 6] Fluid Dynamics
+        fogDensity: label('val-fogDensity'),
+        aberration: label('val-aberration'), // [Phase 7]
+        grain: label('val-grain'), // [Phase 7]
+        focus: label('val-focus'), // [Phase 7]
+        aperture: label('val-aperture'), // [Phase 7]
+        ambientLight: label('val-ambientLight'), // [Phase 2]
+        dirIntensity: label('val-dirIntensity'), // [Phase 2]
+        lightDirX: label('val-lightDirX'), // [Phase 2]
+        lightDirY: label('val-lightDirY'), // [Phase 2]
+        lightDirZ: label('val-lightDirZ'), // [Phase 2]
+        altitude: label('val-altitude'), // Altitude/Hypoxia
+        oxygen: label('val-oxygen'), // Altitude/Hypoxia (read-only)
+        metabolicRate: label('val-metabolic'), // Altitude/Hypoxia
+        partnerInfluence: label('val-partnerInfluence'),
+        couplingStrength: label('val-couplingStrength'),
+        couplingWindowSeconds: label('val-couplingWindowSeconds'),
+        resonanceThreshold: label('val-resonanceThreshold'),
+        aiLayer: label('val-aiLayer'),
+        frameIndex: label('val-frame-index'),
+        frameTotal: label('val-frame-total'),
+        frameRate: label('val-frame-rate'),
     };
 
     return { inputs, labels };
 }
+
+/** @typedef {ReturnType<typeof collectInputsAndLabels>['inputs']} UIInputs */
+/** @typedef {ReturnType<typeof collectInputsAndLabels>['labels']} UILabels */

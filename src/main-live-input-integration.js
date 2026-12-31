@@ -1,4 +1,4 @@
-// @ts-nocheck — checkJs backlog; see the comment in jsconfig.json before removing.
+// @ts-check
 // main-live-input-integration.js — [Neuro-Weaver] Wires the Live Input Bus
 // (src/live-input-bus.js) to the fragments it routes: AudioReactor features,
 // BCI band power, and Training Mode metrics. None of those modules are
@@ -11,25 +11,35 @@ import { METRICS as TRAINING_METRICS } from './training-engine.js';
 import { LiveMidiSource } from './live-midi-source.js';
 import { LiveHrSource } from './live-hr-source.js';
 import { setupLiveInputPanel } from './ui-live-input-panel.js';
+import { appWindow } from './app-window.js';
 
-/** The bus and its Live tab, as src/main-features.js loads them. */
-export function setupLiveInput(...args) {
-    const bus = setupLiveInputIntegration(...args);
-    setupLiveInputPanel(bus);
-    return bus;
+/** @typedef {Pick<import('./app-context.js').AppContext, 'renderer'|'player'|'audioReactor'|'synaptixEngine'>} LiveInputApp */
+
+/**
+ * The bus and its Live tab, as src/main-features.js loads them.
+ * @param {LiveInputApp} app
+ * @param {import('./bci/bci-session.js').BCISession|null} bciSession
+ */
+export function setupLiveInput(app, bciSession) {
+    const bus = setupLiveInputIntegration(app, bciSession);
+    const panel = setupLiveInputPanel(bus);
+    return Object.assign(bus, {
+        dispose: () => {
+            panel.dispose();
+            bus.close();
+        },
+    });
 }
 
 /**
- * @param {import('./brain-renderer.js').BrainRenderer} renderer
- * @param {import('./routine-player.js').RoutinePlayer} player
- * @param {import('./audio-reactor.js').AudioReactor} audioReactor
+ * @param {LiveInputApp} app
  * @param {import('./bci/bci-session.js').BCISession|null} bciSession
- * @param {import('./training-engine.js').TrainingEngine|null} trainingEngine
- * @param {import('./synaptix-engine.js').SynaptiXEngine|null} synaptixEngine
  */
-export function setupLiveInputIntegration(renderer, player, audioReactor, bciSession, trainingEngine, synaptixEngine) {
+export function setupLiveInputIntegration({ renderer, player, audioReactor, synaptixEngine }, bciSession) {
     const bus = new LiveInputBus(renderer);
     bus.deviceSources = { midi: new LiveMidiSource(), hr: new LiveHrSource() };
+    /** @type {WebSocket[]} */
+    const sockets = [];
 
     // Source: mic features. AudioReactor.update() is still called from
     // main-update-loop.js (it also drives the legacy ReactivityRouter and the
@@ -59,6 +69,7 @@ export function setupLiveInputIntegration(renderer, player, audioReactor, bciSes
         hz: 30,
         features: Object.keys(TRAINING_METRICS),
         sample: () => {
+            /** @type {Record<string, number>} */
             const values = {};
             for (const [key, metric] of Object.entries(TRAINING_METRICS)) {
                 values[key] = metric.sample(trainingCtx);
@@ -77,8 +88,8 @@ export function setupLiveInputIntegration(renderer, player, audioReactor, bciSes
         features: ['stress', 'calm'],
         sample: () => {
             // Read from a real external feed if available, otherwise mock it
-            if (window.latestWebcamEmotion) {
-                return window.latestWebcamEmotion;
+            if (appWindow.latestWebcamEmotion) {
+                return appWindow.latestWebcamEmotion;
             }
             const time = performance.now() / 1000;
             const stress = (Math.sin(time * 0.5) + 1.0) / 2.0;
@@ -91,6 +102,7 @@ export function setupLiveInputIntegration(renderer, player, audioReactor, bciSes
     // Neuromodulation External API
     // Connects to a generic WebSocket bridge only if requested via URL parameter
     // Expects JSON messages: { channels: { alpha: 0.4, stress: 0.8, ... } }
+    /** @type {Record<string, number>} */
     let latestExternalData = Object.create(null);
     const externalFeatures = new Set(['alpha', 'beta', 'stress', 'focus']);
     bus.registerSource('external', {
@@ -104,6 +116,7 @@ export function setupLiveInputIntegration(renderer, player, audioReactor, bciSes
     if (externalUrl) {
         try {
             const ws = new WebSocket(externalUrl);
+            sockets.push(ws);
             ws.onerror = (e) => {
                 if (e && e.preventDefault) e.preventDefault();
             };
@@ -112,6 +125,7 @@ export function setupLiveInputIntegration(renderer, player, audioReactor, bciSes
                 try {
                     const data = JSON.parse(event.data);
                     if (data && data.channels && typeof data.channels === 'object' && !Array.isArray(data.channels)) {
+                        /** @type {Record<string, number>} */
                         const channels = Object.create(null);
                         let added = false;
                         for (const [name, value] of Object.entries(data.channels)) {
@@ -127,7 +141,8 @@ export function setupLiveInputIntegration(renderer, player, audioReactor, bciSes
                         }
                         latestExternalData = channels;
                         if (added) {
-                            bus.sources.get('external').features = [...externalFeatures];
+                            const external = bus.sources.get('external');
+                            if (external) external.features = [...externalFeatures];
                             window.dispatchEvent(new Event('live-input-features-changed'));
                         }
                     }
@@ -143,11 +158,13 @@ export function setupLiveInputIntegration(renderer, player, audioReactor, bciSes
 
     // Collaborative Rooms
     const roomUrl = params.get('room');
+    /** @type {Record<string, unknown>} */
     let latestRoomData = {};
 
     if (roomUrl) {
         try {
             const ws = new WebSocket(roomUrl);
+            sockets.push(ws);
             ws.onerror = (e) => {
                 if (e && e.preventDefault) e.preventDefault();
             };
@@ -195,7 +212,14 @@ export function setupLiveInputIntegration(renderer, player, audioReactor, bciSes
     }
 
     player.liveInputBus = bus;
-    window.__liveInputDebug = { bus };
+    appWindow.__liveInputDebug = { bus };
 
-    return bus;
+    return Object.assign(bus, {
+        /** Close the bridge sockets and release any connected device. */
+        close: () => {
+            for (const socket of sockets.splice(0)) socket.close?.();
+            for (const source of Object.values(bus.deviceSources)) source.disconnect();
+            if (player.liveInputBus === bus) player.liveInputBus = null;
+        },
+    });
 }

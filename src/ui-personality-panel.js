@@ -84,10 +84,14 @@ export function setupPersonality(renderer, synaptixEngine) {
 /**
  * @param {import('./personality/controller.js').PersonalityRenderer} renderer
  * @param {import('./personality/controller.js').PersonalitySynaptiX|null} synaptixEngine
- * @returns {PersonalityController}
+ * @returns {PersonalityController & { dispose: () => void }}
  */
 function setupPersonalityPanel(renderer, synaptixEngine) {
-    const controller = new PersonalityController(renderer, synaptixEngine);
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    const controller = Object.assign(new PersonalityController(renderer, synaptixEngine), {
+        dispose: () => listeners.abort(),
+    });
 
     const byId = (/** @type {string} */ id) => document.getElementById(id);
     const humanSelect = /** @type {HTMLSelectElement|null} */ (byId('personality-human-select'));
@@ -217,12 +221,12 @@ function setupPersonalityPanel(renderer, synaptixEngine) {
     fill(partnerSelect, 'wof.lillith');
     showDetails(find(humanSelect.value));
 
-    humanSelect.addEventListener('change', () => showDetails(find(humanSelect.value)));
-    partnerSelect.addEventListener('change', () => showDetails(find(partnerSelect.value)));
-    byId('btn-personality-load-human')?.addEventListener('click', loadHuman);
+    humanSelect.addEventListener('change', () => showDetails(find(humanSelect.value)), { signal });
+    partnerSelect.addEventListener('change', () => showDetails(find(partnerSelect.value)), { signal });
+    byId('btn-personality-load-human')?.addEventListener('click', loadHuman, { signal });
     byId('btn-personality-load-partner')?.addEventListener('click', () => {
         if (loadPartner()) switchToSynaptiX();
-    });
+    }, { signal });
     byId('btn-personality-compare')?.addEventListener('click', () => {
         loadHuman();
         if (loadPartner()) {
@@ -230,17 +234,17 @@ function setupPersonalityPanel(renderer, synaptixEngine) {
             const h = find(humanSelect.value), p = find(partnerSelect.value);
             say(`Comparing ${h?.name ?? '—'} ⇄ ${p?.name ?? '—'}`);
         }
-    });
+    }, { signal });
     byId('btn-personality-clear')?.addEventListener('click', () => {
         controller.clearHuman();
         controller.clearPartner();
         say('Cleared — the field keeps evolving on its own');
-    });
+    }, { signal });
     sustain?.addEventListener('change', () => {
         controller.sustainEnabled = sustain.checked;
-    });
+    }, { signal });
 
-    byId('btn-personality-import')?.addEventListener('click', () => importFile?.click());
+    byId('btn-personality-import')?.addEventListener('click', () => importFile?.click(), { signal });
     importFile?.addEventListener('change', async () => {
         const file = importFile.files?.[0];
         importFile.value = '';
@@ -256,12 +260,12 @@ function setupPersonalityPanel(renderer, synaptixEngine) {
         }
         if (errors.length) console.warn('[Personality] Import problems:', errors);
         say(`Imported ${records.length} record${records.length === 1 ? '' : 's'}${errors.length ? `, skipped ${errors.length} (see console)` : ''}`, records.length === 0);
-    });
+    }, { signal });
 
     byId('btn-personality-export')?.addEventListener('click', () => {
         const record = find(humanSelect.value);
         if (record) downloadJson(`${record.id}.nwpersona.json`, record);
-    });
+    }, { signal });
 
     byId('btn-personality-capture')?.addEventListener('click', async () => {
         const name = (captureName?.value ?? '').trim() || `Capture ${new Date().toLocaleString()}`;
@@ -300,7 +304,7 @@ function setupPersonalityPanel(renderer, synaptixEngine) {
         } catch (err) {
             say(/** @type {Error} */ (err).message, true);
         }
-    });
+    }, { signal });
 
     byId('btn-personality-forget')?.addEventListener('click', () => {
         stored = [];
@@ -309,7 +313,7 @@ function setupPersonalityPanel(renderer, synaptixEngine) {
         fill(partnerSelect);
         showDetails(find(humanSelect.value));
         say('Forgot imported and captured records');
-    });
+    }, { signal });
 
     return controller;
 }

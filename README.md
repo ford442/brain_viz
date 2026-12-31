@@ -72,6 +72,8 @@ A segmented pill selector sits at the top of the control panel and is always vis
 
 The active mode is highlighted with a glow and a brief mode toast. Switching only updates a uniform — no pipeline rebuild — so rapid toggling is glitch-free in both the WebGPU and WebGL2 backends. Mode hotkeys are ignored while typing in a text field or slider.
 
+Press `?` for every other key. Letters and punctuation play mini-routines, `6`–`8` start the training demos, routines that used to sit on a digit are on Alt+digit, and `` ` `` toggles synth mode, where the home row plays notes. All bindings are in [`src/keymap.js`](src/keymap.js).
+
 ### Connectome modes
 
 The Connectome view defaults to **anatomical tractography**: bilaterally symmetric fibre bundles coloured by local orientation (DTI-style L-R red / I-S green / A-P blue) with a luminous emissive core. Three sliders tune it (Activity tab):

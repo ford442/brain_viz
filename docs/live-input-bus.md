@@ -44,7 +44,7 @@ already-updated public state.
     condition string (see Routine integration below).
   - Mappings persist to `localStorage['neuroWeaver.liveInputBus.mappings']`;
     sources are code-registered each session, not persisted.
-- **`src/main-live-input-integration.js`** — `setupLiveInputIntegration(...)`
+- **`src/main-live-input-integration.js`** — `setupLiveInputIntegration(app, bciSession)`
   constructs the bus and registers its built-in sources (see Sources below).
   Attaches the bus to the routine player as `player.liveInputBus` and exposes
   `window.__liveInputDebug.bus` for headless verification.

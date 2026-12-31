@@ -147,6 +147,14 @@
  * @property {number} [framesRendered] - Frames submitted/drawn since construction. render-watchdog.js reads it: a backend whose init succeeded but whose count never advances is shown the error card instead of a blank canvas.
  * @property {Object|null} [xrSession] - WebGL2 only (WebXR).
  * @property {boolean} [xrPresenting] - WebGL2 only (WebXR).
+ * @property {Float32Array} [_lastHumanTensor] - CPU copy of the human field, both backends; SynaptiX readouts and training metrics sample it.
+ * @property {'webgpu'|'webgl'} [requestedRenderer] - The backend that was asked for (brain-renderer-factory.js).
+ * @property {string|null} [rendererFallbackReason] - Why the other backend is in use, if it is.
+ * @property {import('./synaptix-engine.js').SynaptiXEngine} [synaptixEngine] - Set by main-synaptix-integration.js; the render loops ask it for coupling state.
+ * @property {() => { wireframe: boolean, tensorField: boolean, isolate: string }} [getDebugOptions] - WebGL2 only.
+ * @property {(options: { wireframe?: boolean, tensorField?: boolean, isolate?: string }) => void} [setDebugOptions] - WebGL2 only.
+ * @property {() => Object} [getSynaptiXPerformanceStats] - Frame cost with one and two avatars.
+ * @property {{ buildFeatures?: { simd128: boolean }|null, threadCount?: number, handoff?: string|null, unavailableReason?: string|null }|null} [wasmEngine] - WebGPU only, once WASM mode was asked for.
  * @property {(params: Object) => void} [setCameraParams]
  */
 
