@@ -1,9 +1,10 @@
-# Anatomy as data — the region atlas
+# Anatomy as data — atlases, surfaces and recordings
 
-> **Status:** phase 1 of 5 done (the label-volume spec and the procedural
-> atlas). Phases 2–5 are not started. The normative rules are in
-> [`docs/tensor-physics.md`](tensor-physics.md) §3.1; this page is the
-> overview, the data model and the plan.
+> **Status:** phases 1, 2, 3 and 5 of 5 are done: the region atlas, and loading a
+> parcellation, a cortex and a recording. Phase 4 (tractography) is not started.
+> The normative rules of the field are in
+> [`docs/tensor-physics.md`](tensor-physics.md) §3.1; this page is the overview,
+> the data model, the world space and the importer.
 >
 > **Illustrative, not diagnostic.** Whatever atlas is loaded, the field is a
 > stylised model. Atlas-driven visuals make the geography recognisable; they
@@ -72,6 +73,153 @@ the mesh and fiber vertex shaders read them too.
   boundary can now flow with the neighbouring region's speed. The WebGPU style
   screenshots moved by at most 0.001% of pixels.
 
+## World space
+
+`src/anatomy/space.js` holds the one transform between MNI millimetres and engine
+space. MNI (and NIfTI) coordinates are RAS+: +R towards the subject's right, +A
+to the front, +S up. Engine space is what the camera sees at rotation (0, 0):
++x right on screen, +y up, +z towards the viewer.
+
+```
+x = −R / 60        y = (S − 8) / 60        z = (A + 18) / 60
+```
+
+- **The brain faces the viewer, so the subject's left is on the right of the
+  screen: x > 0.** Code that needs a side uses `HEMISPHERE_X.left` / `.right`,
+  the only place the sign is written.
+- The linear part is a rotation, never a mirror (its determinant is +1/60³).
+  These are also glTF's axes (+Y up, +Z forward), so a mesh exported in MNI space
+  needs a scale and a shift only.
+- 60 mm is one engine unit. The MNI cerebrum is 2.9 units long and lies inside
+  the field's ±1.6 cube.
+- Field voxel `z·dim² + y·dim + x` covers a cell of that cube (§4.1);
+  `engineToVoxel()` is the lookup.
+
+A mirrored brain looks as plausible as the right one. So the tests put a marker in
+the left hemisphere of sform, qform and flipped-axis files and find it on the left
+in the field, the mesh, the BCI projection and the orientation preview.
+`npm run verify:anatomy` repeats it in the running app with a file stored right to
+left.
+
+**What moved when this was settled.** "Left" used to be x < 0 in some places,
+which put it on the wrong side of a brain seen from the front. The left BCI
+electrodes, `nacLeft` / `pfcLeft` of the dopamine pathway and the hemisphere that
+panned audio stimulates are now at x > 0, and their right-hand twins at x < 0.
+Routines that give coordinates are unaffected.
+
+## Loading real anatomy
+
+The **Anatomy** tab (`src/ui-anatomy-panel.js`) takes files by picker or drag and
+drop, or loads the cortex that ships with the app. **Files are read in the browser
+and never leave it.** The procedural brain is the default, and with it nothing of
+this is downloaded.
+
+| File | Becomes | How |
+| --- | --- | --- |
+| 3D `.nii`, `.nii.gz` | Region atlas | `parcellation.js` → `setRegionAtlas()` |
+| 4D `.nii`, `.nii.gz` | Recording | `recording.js` → `TensorPlayer.loadRecording()` |
+| `.glb` | Surface, and its regions if it has any | `cortex-glb.js` → `setCortexMesh()` |
+| `.tsv`, `.csv`, `.txt`, `.lut`, `.json` | Names for the parcellation's numbers | `label-table.js` |
+| `.json` from *Export JSON* | Rows of the region table | `loaded-atlas.js` |
+
+Everything is expected in **MNI152 space**. There is no registration: a file in
+scanner space is placed where its header says, with a warning when that is not
+where a brain would be.
+
+An import runs in a worker of its own (`import-worker.js`), which ends with the
+import; a recording's worker lives as long as the recording. A failed or
+cancelled import changes nothing.
+
+### Files are untrusted
+
+| Check | Where |
+| --- | --- |
+| At most 544 bytes are inflated before the header is checked: dimensions, data type, declared size, affine | `nifti.js` |
+| The image is inflated as a stream and never past the size the header declared, so a gzip bomb ends there | `nifti.js` |
+| 256 MB for a volume, 64 MB for one time point, 8 GB streamed for a recording (`NIFTI_LIMITS`) | `nifti.js` |
+| An orientation that is missing, not numbers, or flat is refused: left and right could not be told apart | `nifti.js` |
+| GLB chunk lengths, accessor sizes and node graphs are checked before anything is decoded; files that refer to other files are refused | `cortex-glb.js` |
+
+When both transforms are set, the sform wins, as in nibabel and ITK. `scl_slope`
+and `scl_inter` are applied.
+
+### Loading a parcellation
+
+- Label values become rows 1–255 of the table; row 0 is *Unlabelled*. With more
+  regions than that, the smallest are joined to the nearest of the same lobe and
+  side, and the tab says how many.
+- Each of 32³, 48³ and 64³ is filtered from the file itself, so 64³ is not an
+  enlarged 32³. The filter is a **mode filter**: labels are never interpolated. A
+  cell takes the commonest region in it when at least a quarter of the cell is
+  labelled, since a cortex is thinner than a cell.
+- The zone (§3.4) comes from the region's name when it says one ("Left Occipital
+  Pole", `7Networks_LH_Vis_3`), otherwise from which procedural lobe most of it
+  lies in. Decay and diffusion start as that zone's.
+
+### The region table
+
+Decay, diffusion, flow and lobe of each region, live. Limits are `REGION_ROW_LIMITS`,
+which the spec's stability arguments need. *Export JSON* writes
+`neuro-weaver-region-table` version 1; importing it matches rows by name, then by
+number if it is the same atlas. Only a flow below −0.1 has an effect (§6.7), and
+the editor says so.
+
+### Loading a cortex
+
+`renderer.setCortexMesh(createCortexMesh({ id, positions, normals, indices, sulcalDepth }) | null)`,
+on both backends. The mesh replaces the procedural surface in all five styles, and
+device loss and context restore bring it back.
+
+The folds overlap, so both backends draw a loaded cortex twice: depth alone, then
+colour on the nearest layer only (`drawSurface()`, `drawMesh()`). Blended in file
+order, the layers show through each other as jagged patches. The procedural surface
+is drawn once, as before.
+
+- Attributes: `POSITION`, optionally `NORMAL`, sulcal depth (`_SULCAL_DEPTH`,
+  `_SULC`, `_CURVATURE`) and a region per vertex (`_REGION`, `_LABEL`, `_PARCEL`).
+  `EXT_meshopt_compression` and `KHR_mesh_quantization` are decoded.
+- A file from our build script says which axes it uses. For any other, the shape
+  decides between glTF and RAS axes, which cannot reveal a mirrored file: check L
+  and R in the preview, and pick the axes there if they are wrong.
+- `capabilities.maxCortexTriangles` is 300,000 on WebGPU and 40,000 on WebGL2,
+  which colours every vertex on the CPU. A larger mesh is simplified on import.
+- Regions reach the field through a layer under the surface about as deep as the
+  cortex (`labelVolumeFromSurface()`).
+- **The cortical patch is off** while a cortex is loaded, because it is generated
+  from the procedural surface's own function;
+  `capabilities.corticalPatchReason` says so. The fine brick keeps running.
+- Tracts and cells are still procedural. Those that lie inside the surface are
+  drawn; the field keeps all of them.
+- GIFTI (`.gii`) and FreeSurfer surfaces are not read. Convert them to `.glb`.
+
+### Playing a recording
+
+- One pass over the file finds the brain (a mask), each voxel's average and the
+  2nd and 98th percentile inside the mask, which become 0 and 1 for every frame.
+- *Level* shows the value itself. *Change* shows the rise above the voxel's own
+  average, which is what is visible in raw BOLD. The file suggests one; the tab
+  switches.
+- Frames are read and resampled one at a time as the playhead needs them. At most
+  eight are held on the page, and the field is blended between the two nearest.
+- The playhead runs in real time and loops. While a routine plays, it **follows the
+  routine's clock**: pausing the routine or seeking in it moves the recording too.
+- A recording replaces the simulated field, like any tensor playback; the region
+  table has no effect on it until it is stopped.
+
+### The shipped cortex
+
+`public/anatomy/mni152-cortex.glb` (0.5 MB): the ICBM 152 2009c average brain,
+99,920 triangles, with 100 regions of the Schaefer 2018 parcellation. Its sources,
+licences and rebuild command are in
+[`public/anatomy/LICENSES.md`](../public/anatomy/LICENSES.md).
+**No derived file is committed before its licence is settled there**;
+`tests/test_anatomy_assets.js` fails on an unlisted file or another checksum.
+fsaverage was considered and is not shipped.
+
+`npm run build:anatomy` (`scripts/build_anatomy_assets.mjs`, options at its top)
+makes such a file from probability volumes and a parcellation you supply. The same
+inputs give the same bytes.
+
 ## API
 
 ```js
@@ -127,6 +275,12 @@ numbers needs checking.
 | `npm test` → `test_field_stats.js`, `npm run verify:field-stats` | Statistics, coupling, sonification and BCI projection over the atlas; the GPU pass against the CPU twin. |
 | `npm run test:golden` | The C++ engine matches all three fixtures, bit-identical at 1–4 threads; baseline/neuromod hashes unchanged. |
 | `npm run test:wgsl` | The production compute shader matches the CPU reference over the procedural and the shells atlas. |
+| `npm test` → `test_anatomy_space.js` | The world transform, and the left–right marker through sform, qform and flipped-axis files into the field, the mesh and the BCI projection. |
+| `npm test` → `test_anatomy_import.js`, `test_anatomy_recording.js`, `test_anatomy_cortex.js`, `test_anatomy_worker.js` | Reading, mode filtering, normalisation and playback; truncated, oversized and malformed files; the worker's protocol. |
+| `npm test` → `test_anatomy_panel.js` | What the tab does with each file, the region-table editor, and L and R in the orientation views. |
+| `npm test` → `test_anatomy_assets.js` | Licences and checksums of shipped files, their sides, and that the build script is reproducible. |
+| `npm run test:golden`, `npm run test:wgsl` | Also step the shipped parcellation at 32³, 48³ and 64³: C++ and WGSL against the CPU reference. |
+| `npm run verify:anatomy` | The Anatomy tab on both backends: every style draws the cortex, it survives device loss and context restore, a parcellation at every resolution, the editor, a recording, refused files, and no request while files load. |
 | `npm run verify:region-atlas` | In the app: the label texture read back after `setVoxelDim(48/64)` and `setRegionAtlas()`, every bind group rebuilt, the brick stepping with the atlas, and the same on WebGL2. |
 
 ## Phases
@@ -134,11 +288,10 @@ numbers needs checking.
 | Phase | What | Status |
 | --- | --- | --- |
 | 1 | Label-volume spec (§3.1), the procedural atlas, the lookup in all three steppers and the render shaders, `setRegionAtlas()` | **Done** |
-| 2 | NIfTI atlas loader (a published parcellation resampled to `voxelDim`) and a region-table UI to edit rows | Not started |
-| 3 | glTF cortex mesh replacing the procedural surface | Not started |
+| 2 | NIfTI atlas loader (a published parcellation resampled to `voxelDim`) and a region-table UI to edit rows | **Done** |
+| 3 | glTF cortex mesh replacing the procedural surface | **Done** |
 | 4 | Tractography import replacing the procedural fiber affinities (§7) | Not started |
-| 5 | NIfTI time-series playback through the existing tensor-playback path | Not started |
+| 5 | NIfTI time-series playback through the existing tensor-playback path | **Done** |
 
-Phase 2 already has its seam: a loader produces `{ id, dim, labels, regions }`
-and calls `setRegionAtlas()`; `resampleRegionAtlas()` brings any supported
-resolution to the field's.
+Phase 4 places streamlines with the transform above (`.trk` and `.tck` are in
+RAS+ millimetres too) and replaces the affinities the field reads.

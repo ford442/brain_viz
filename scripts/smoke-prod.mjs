@@ -523,7 +523,7 @@ async function flowTabs(leg) {
     const { page } = leg;
     await leg.step('tabs', async () => {
         const tabs = await page.$$eval('.tab-btn', (els) => els.map((e) => /** @type {HTMLElement} */ (e).dataset.tab));
-        if (tabs.length < 12) throw new Error(`expected 12 control-panel tabs, found ${tabs.length}`);
+        if (tabs.length < 15) throw new Error(`expected 15 control-panel tabs, found ${tabs.length}`);
         for (const id of tabs) {
             await page.click(`.tab-btn[data-tab="${id}"]`);
             const pane = await page.evaluate((tab) => {
@@ -669,6 +669,29 @@ async function flowSynaptix(leg) {
     });
 }
 
+/** @param {Leg} leg */
+async function flowAnatomy(leg) {
+    const { page } = leg;
+    // The importer's worker and its parsers under the production CSP, on the cortex the app ships.
+    await leg.step('anatomy-sample', async () => {
+        await page.click('.tab-btn[data-tab="tab-anatomy"]');
+        await page.selectOption('#anatomy-source', 'sample');
+        await page.waitForFunction(() => document.getElementById('anatomy-progress')?.hidden && document.getElementById('anatomy-status')?.textContent, null, { timeout: 60_000 });
+        const loaded = await page.evaluate(() => {
+            const { renderer } = window.__routineDebug;
+            return { triangles: (renderer.getCortexMesh()?.indices.length ?? 0) / 3, atlas: renderer.getRegionAtlas(), status: document.getElementById('anatomy-status')?.textContent };
+        }).then(({ atlas, ...rest }) => ({ ...rest, id: atlas.id, regions: atlas.regions.length }));
+        if (!loaded.triangles || loaded.id !== 'mni152-cortex') throw new Error(`the shipped cortex did not load: ${loaded.status}`);
+        await leg.framesAdvance(4);
+        const detail = await leg.assertDrawn({ label: 'anatomy' });
+        await leg.shot('anatomy');
+        await page.selectOption('#anatomy-source', 'procedural');
+        await leg.framesAdvance(2);
+        if (await page.evaluate(() => Boolean(window.__routineDebug.renderer.getCortexMesh()))) throw new Error('the procedural brain did not come back');
+        return `${loaded.triangles} triangles, ${loaded.regions - 1} regions, ${detail}`;
+    });
+}
+
 /** @param {Leg} leg @param {string} baseUrl @param {string} url the leg's own page URL (backend query included) */
 async function runCoreFlows(leg, baseUrl, url) {
     await flowStyles(leg, url);
@@ -679,6 +702,8 @@ async function runCoreFlows(leg, baseUrl, url) {
     await flowFieldResolution(leg);
     await freshStart(leg, url);
     await flowRoutines(leg, baseUrl);
+    await freshStart(leg, url);
+    await flowAnatomy(leg);
     await freshStart(leg, url);
     await flowSynaptix(leg);
 }

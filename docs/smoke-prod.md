@@ -74,7 +74,7 @@ Each runs on a freshly loaded page, asserts no console/network errors and a draw
    regions, random pulse, Calm, Reset) must leave its mark on the field (a region
    button at that region; Calm and Reset leave it quiet), and a frontal pulse must
    light the frontal region and change the frame.
-3. **Tabs** — all 12 control-panel tabs open.
+3. **Tabs** — all 15 control-panel tabs open.
 4. **Field resolution** — 32³ → 48³ → 32³ (skipped with a note when the adapter does not
    offer 48³).
 5. **Routines** — every bundled `public/routines/*.json` is served and parses; `deep_thought`
@@ -82,7 +82,9 @@ Each runs on a freshly loaded page, asserts no console/network errors and a draw
    is in the field), pauses (60 more steps would have moved it), resumes from where it
    stopped, and then keeps advancing on its own loop; then the first `.nwroutine`
    gallery entry is played.
-6. **SynaptiX** — style 4, generate a code-native pattern and run the showcase; phantom
+6. **Anatomy** — the shipped cortex loads through the importer's worker, under the
+   production Content-Security-Policy, and the procedural brain comes back.
+7. **SynaptiX** — style 4, generate a code-native pattern and run the showcase; phantom
    frames must exist and the partner-energy meter must leave 0 %.
 
 ## Artifacts

@@ -2,6 +2,7 @@
 // player.sonificationEngine (wired in src/main-sonification-integration.js) —
 // handlers no-op gracefully if it isn't present (e.g. a MockRenderer-based
 // test harness).
+import { HEMISPHERE_X } from '../anatomy/space.js';
 import { withDefaults, emitText } from './helpers.js';
 
 export function registerSonificationHandlers(handlers, player) {
@@ -102,16 +103,14 @@ export function registerSonificationHandlers(handlers, player) {
         const pan = evt.pan !== undefined ? evt.pan : 0.0;
         const { intensity, duration } = withDefaults(evt, { intensity: 1.0, duration: 1.0 });
 
-        if (pan < -0.2) {
-            // Left hemisphere
-            player.executeEvent({ type: 'stimulus', target: [-0.8, 0, 0], intensity: intensity * Math.abs(pan), duration: duration });
-        } else if (pan > 0.2) {
-            // Right hemisphere
-            player.executeEvent({ type: 'stimulus', target: [0.8, 0, 0], intensity: intensity * Math.abs(pan), duration: duration });
+        // Which side of the head hears it, as the hemisphere that lights up.
+        const side = { left: [0.8 * HEMISPHERE_X.left, 0, 0], right: [0.8 * HEMISPHERE_X.right, 0, 0] };
+        if (Math.abs(pan) > 0.2) {
+            player.executeEvent({ type: 'stimulus', target: pan < 0 ? side.left : side.right, intensity: intensity * Math.abs(pan), duration: duration });
         } else {
             // Center (both)
-            player.executeEvent({ type: 'stimulus', target: [-0.8, 0, 0], intensity: intensity * 0.5, duration: duration });
-            player.executeEvent({ type: 'stimulus', target: [0.8, 0, 0], intensity: intensity * 0.5, duration: duration });
+            player.executeEvent({ type: 'stimulus', target: side.left, intensity: intensity * 0.5, duration: duration });
+            player.executeEvent({ type: 'stimulus', target: side.right, intensity: intensity * 0.5, duration: duration });
         }
         emitText(player, evt, duration);
     });

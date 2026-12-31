@@ -26,6 +26,9 @@ export class TensorPlayer {
         this.lastFrameTime = 0;
         this.onFrameChange = null;  // callback(currentFrame, totalFrames)
         this.onPlayStateChange = null; // callback(isPlaying)
+        // [Anatomy] A streamed recording, played instead of `frames`.
+        /** @type {import('./anatomy/recording-playback.js').RecordingPlayback|null} */
+        this.recording = null;
 
         // WebSocket for real-time BCI (future)
         this._ws = null;
@@ -299,7 +302,16 @@ export class TensorPlayer {
 
     // ─── Playback Controls ─────────────────────────────────────────────────────
 
+    /** @param {import('./anatomy/recording-playback.js').RecordingPlayback|null} recording */
+    loadRecording(recording) {
+        if (this.recording && this.renderer.tensorPlaybackMode) this.stop();
+        this.recording?.close();
+        this.recording = recording;
+        recording?.setSpeed(this.playbackSpeed);
+    }
+
     loadFrames(frames) {
+        this.loadRecording(null);
         this.frames = frames;
         this.currentFrame = 0;
         this.lastFrameTime = 0;
@@ -307,7 +319,7 @@ export class TensorPlayer {
     }
 
     play() {
-        if (!this.frames.length) return;
+        if (!this.totalFrames) return;
         this.isPlaying = true;
         this.renderer.tensorPlaybackMode = true;
         this.lastFrameTime = performance.now();
@@ -325,6 +337,7 @@ export class TensorPlayer {
         this.renderer.tensorPlaybackMode = false; // Re-enable compute shader physics
         this.onPlayStateChange?.(false);
         this.onFrameChange?.(0, this.frames.length);
+        this.recording?.seek(0);
     }
 
     seek(frameIndex) {
@@ -337,12 +350,18 @@ export class TensorPlayer {
 
     setSpeed(multiplier) {
         this.playbackSpeed = Math.max(0.1, Math.min(8.0, multiplier));
+        this.recording?.setSpeed(this.playbackSpeed);
     }
 
     // Call this every animation frame from main.js
     update(timestamp) {
-        if (!this.isPlaying || !this.frames.length) return;
         const elapsed = timestamp - this.lastFrameTime;
+        if (this.recording) {
+            this.lastFrameTime = timestamp;
+            this.recording.update(elapsed / 1000, this.isPlaying);
+            return;
+        }
+        if (!this.isPlaying || !this.frames.length) return;
         const frameInterval = 1000 / (this.fps * this.playbackSpeed);
         if (elapsed >= frameInterval) {
             this.renderer.setVoxelData(fitField(this.frames[this.currentFrame], this.voxelDim));
@@ -380,7 +399,7 @@ export class TensorPlayer {
         this.renderer.tensorPlaybackMode = false;
     }
 
-    get totalFrames() { return this.frames.length; }
+    get totalFrames() { return this.recording ? this.recording.source.frameCount : this.frames.length; }
     get frameIndex() { return this.currentFrame; }
 }
 

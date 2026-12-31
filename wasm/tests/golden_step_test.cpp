@@ -49,7 +49,7 @@ constexpr uint32_t kSteps = 24u;
 constexpr float kDt = 0.016f;
 constexpr float kEpsilon = 2e-3f;  // GOLDEN_EPSILON in tests/golden-scenario.js
 
-enum class Scenario { Baseline, Neuromod, Stimuli };
+enum class Scenario { Baseline, Neuromod, Stimuli, Parcellation };
 
 // `atlas` is the region-atlas fixture stem the scenario steps with (its
 // `atlas` id in golden-scenario.js; the procedural one when it names none).
@@ -64,9 +64,9 @@ constexpr Fixture kFixtures[] = {
     {Scenario::Stimuli, "stimuli-v1", "tensor-field-golden-stimuli", "region-atlas-procedural-32"},
 };
 
-void apply_scenario(BrainTensorParams& p, Scenario scenario)
+void apply_scenario(BrainTensorParams& p, Scenario scenario, uint32_t dim)
 {
-    p.voxelDim = kVoxelDim;
+    p.voxelDim = dim;
     p.frequency = 2.0f;
     p.amplitude = 0.5f;
     p.spikeThreshold = 0.6f;
@@ -99,7 +99,7 @@ void apply_scenario(BrainTensorParams& p, Scenario scenario)
     p.retentionBias[1] = 0.0f;
     p.retentionBias[2] = 0.2f;
     p.retentionBias[3] = 0.2f;
-    if (scenario == Scenario::Neuromod) {
+    if (scenario == Scenario::Neuromod || scenario == Scenario::Parcellation) {
         p.decayRate = 0.93f;
         p.diffusionRate = 0.16f;
         p.retentionBias[0] = 1.1f;   // frontal
@@ -107,6 +107,8 @@ void apply_scenario(BrainTensorParams& p, Scenario scenario)
         p.retentionBias[2] = 0.9f;   // temporal
         p.retentionBias[3] = -0.4f;  // parietal
     }
+
+    if (scenario == Scenario::Parcellation) p.spikeThreshold = 2.0f;  // §6.5 off
 
     p.stimulusExtraCount = 0u;
     if (scenario == Scenario::Stimuli) {
@@ -222,19 +224,19 @@ uint64_t field_hash(const std::vector<float>& field)
 }
 
 // Returns 0 on a match, 1 on drift.
-int run_fixture(const Fixture& fixture, const std::string& fixtureDir)
+int run_fixture(const Fixture& fixture, const std::string& fixtureDir, uint32_t dim)
 {
-    void* engine = create_engine(kVoxelDim);
+    void* engine = create_engine(dim);
     bte_fill_reference_fiber_affinities(engine);
     const Atlas atlas = load_atlas(fixtureDir + "/" + fixture.atlas + ".nwra");
-    if (atlas.dim != kVoxelDim) {
-        std::fprintf(stderr, "[golden] %s.nwra is %u³, the scenario is %u³\n", fixture.atlas, atlas.dim, kVoxelDim);
+    if (atlas.dim != dim) {
+        std::fprintf(stderr, "[golden] %s.nwra is %u³, the scenario is %u³\n", fixture.atlas, atlas.dim, dim);
         std::exit(2);
     }
     upload_atlas(engine, atlas, fixture.atlas);
 
     BrainTensorParams params{};
-    apply_scenario(params, fixture.scenario);
+    apply_scenario(params, fixture.scenario, dim);
 
     for (uint32_t step = 0; step < kSteps; ++step) {
         params.time = static_cast<float>(step) * kDt;
@@ -315,8 +317,7 @@ void run_invariance()
     bte_set_ai_tensor(engine, ai.data(), count);
 
     BrainTensorParams params{};
-    apply_scenario(params, Scenario::Baseline);
-    params.voxelDim = dim;
+    apply_scenario(params, Scenario::Baseline, dim);
     params.synaptiXActive = 1.0f;
     params.aiInfluence = 0.4f;
     params.fiberCoupling = 0.7f;
@@ -384,7 +385,15 @@ int main(int argc, char** argv)
     }
 
     int failures = 0;
-    for (const Fixture& fixture : kFixtures) failures += run_fixture(fixture, fixtureDir);
+    for (const Fixture& fixture : kFixtures) failures += run_fixture(fixture, fixtureDir, kVoxelDim);
+    // §3.1 A loaded parcellation at every resolution (tests/parcellation-scenario.js),
+    // from the directory scripts/gen_parcellation_fixture.mjs wrote to.
+    if (argc > 3) {
+        for (uint32_t dim : {32u, 48u, 64u}) {
+            const std::string name = "parcellation-" + std::to_string(dim);
+            failures += run_fixture({Scenario::Parcellation, name.c_str(), name.c_str(), name.c_str()}, argv[3], dim);
+        }
+    }
     run_invariance();
     if (failures > 0) return 1;
 

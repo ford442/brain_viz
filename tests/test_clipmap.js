@@ -431,6 +431,19 @@ await test('Clipmap controller', async () => {
     assert.equal(reduced.reduce((a, b) => a + b), 4, `reduced tier: every other of 8, however they fall into frames (${reduced})`);
     assert.equal(f.fineSteps < 48, true, 'and the in-brick raymarch is shortened');
 
+    // [Anatomy] A loaded cortex: the brick stays, the patch has no surface to extend.
+    const cortex = /** @type {any} */ ({ radiusAt: () => 1.0 });
+    const uploads = calls.patch;
+    controller.setCortex(cortex);
+    for (let i = 0; i < 40; i++) {
+        f = frame({ zoom: 2.2 });
+        assert.equal(f.patch.draw, false);
+    }
+    assert.ok(f.active && calls.patch === uploads);
+    controller.setCortex(null);
+    for (let i = 0; i < 60; i++) f = frame({ zoom: 2.2 });
+    assert.ok(f.patch.draw, 'and it comes back with the procedural surface');
+
     // Heatmap keeps the brick (raymarch) but has no patch; connectome / SynaptiX have neither.
     for (let i = 0; i < 60; i++) f = frame({ zoom: 2.2, style: 3 });
     assert.ok(f.active && !f.patch.draw);

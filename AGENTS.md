@@ -155,6 +155,7 @@ brain_viz/
 - **`routine-player.js`** — Orchestrates timed events (stimulus, camera, lerp, audio, text, choice/branching). Supports sub-routines, procedural generation, CSV parsing, and an extensible handler registry.
 - **`tensor-player.js`** — Generates synthetic BCI patterns (alpha waves, working memory, visual burst, seizure spread, meditation) and loads `.bin`, `.npy`, and `.csv` tensor series.
 - **`bci/`** — Normalizes Muse Classic/Athena and OpenBCI samples, derives alpha/beta/gamma features, projects them into the human tensor, and owns local `.nwbci` recording/replay.
+- **`anatomy/`** — Anatomy as data: the region atlas, MNI world space (`space.js`), and the importer for parcellations, cortex meshes and recordings (`import-worker.js`, `loaded-anatomy.js`). See §5.4b.
 - **`telemetry/`** — Region statistics of the field on both backends: the CPU twin (`field-stats.js`), when to sample (`field-stats-sampler.js`), the facade methods (`field-telemetry.js`), `field.*` bus signals and the Scope tab's maths. The only definition of a lobe outside the atlas. See `docs/field-telemetry.md`.
 - **`webxr-manager.js`** — Owns immersive VR/AR session lifecycle, per-eye WebGL matrices, controller/hand input, lobe viewpoints, and routine-driven XR rig state.
 - **`wasm-engine.js`** — [Phase 1] JavaScript loader and bridge for the C++ `BrainTensorEngine` WASM module. Provides `WasmTensorEngine` class with `init()`, `update()`, `injectStimulus()`, `getTensorData()`, `benchmark()`, and `dispose()`. Gracefully falls back when WASM build is absent.
@@ -337,6 +338,18 @@ three steppers read the same atlas, and `renderer.setRegionAtlas(atlas | null)`
   The label texture is a `voxelDim`-sized resource: created in
   `createTensorStorageBuffers()`, resampled and rebuilt by `setVoxelDim()`.
 - `npm run verify:region-atlas` checks it in the running app on both backends.
+- **World space** is `src/anatomy/space.js`: MNI millimetres (RAS+) to engine
+  space, once. The brain faces the viewer, so the subject's left is x > 0
+  (`HEMISPHERE_X`). Never write a hemisphere's sign, or a millimetre scale, anywhere else.
+- **Loaded anatomy** (the Anatomy tab: `src/anatomy/loaded-anatomy.js`,
+  `src/ui-anatomy-panel.js`): NIfTI parcellations, a glTF cortex
+  (`renderer.setCortexMesh(mesh | null)` on both backends) and 4D NIfTI
+  recordings. Files are untrusted: parse them only in the import worker, check
+  the header before inflating, and never resample labels with interpolation.
+  Nothing is sent anywhere.
+- A derived anatomical file goes into `public/anatomy/` only with its licence,
+  sources and checksum in `public/anatomy/LICENSES.md`.
+- `npm run verify:anatomy` checks the tab on both backends.
 - Atlas-driven visuals are **illustrative, not diagnostic** — see §11.
 
 ### 5.5 WASM Hybrid Architecture
@@ -444,7 +457,7 @@ messages, and the WebGL2 context had no context-loss handling.
   hand-written byte count.
 - WebGPU pipelines are created with `create*PipelineAsync` in named groups
   (`PIPELINE_GROUP_BUILDERS` in `src/brain-renderer/pipelines.js`). Only `core`
-  is awaited by `initialize()`; `connectome`, `synaptix`, `clipmap` and `patch`
+  is awaited by `initialize()`; `connectome`, `synaptix`, `clipmap`, `patch` and `cortex`
   compile on first use via `ensurePipelineGroup()`, which returns `false` (draw
   nothing) until they are ready.
 - Every shader module goes through `createCheckedShaderModule()` and every
@@ -570,6 +583,7 @@ npm run verify:webgpu-styles   # WebGPU (SwiftShader) per-style screenshots vs v
 npm run verify:gpu-context     # WebGPU (SwiftShader) + WebGL: capabilities, reduced-limits adapter, lazy pipelines, shader diagnostics, HDR, WebGL context loss/restore
 npm run verify:region-atlas    # WebGPU (SwiftShader) + WebGL: region atlas upload, setVoxelDim(48|64) resamples the labels and rebuilds the bind groups, clipmap brick
 npm run verify:field-stats     # WebGPU (SwiftShader) + WebGL: GPU region statistics vs the CPU twin, readback ring, highlight, Scope tab
+npm run verify:anatomy         # WebGPU (SwiftShader) + WebGL: the Anatomy tab — cortex in every style and after GPU loss, parcellation at every resolution, recording, refused files
 npm run verify:sim-clock       # WebGPU (SwiftShader) + WebGL: same field at any frame rate, two stimuli in one frame, hidden tab, canvas at DPR 2
 npm run check:facade # standalone: both backends implement src/renderer-contract.js
 ```
@@ -640,7 +654,7 @@ for browser jobs, installs Python Playwright's Chromium.
 WebGPU is not reliable enough to block on):
 
 - `webgpu-smoke` — the WebGPU smoke leg (it fails, never skips, when an adapter comes up and the canvas is blank) and the WebGPU UI audit matrix.
-- `webgpu-checks` — `npm run test:wgsl` (the WGSL oracle, `docs/tensor-physics.md` §9.2), `verify:webgpu-routine`, `verify:webgpu-styles` (pixelmatch vs `verification/goldens/`, diffs uploaded as `style-diffs`), `verify:region-atlas` (§5.4b), `verify:sim-clock` (§5.2) and `verify:field-stats` (`docs/field-telemetry.md`).
+- `webgpu-checks` — `npm run test:wgsl` (the WGSL oracle, `docs/tensor-physics.md` §9.2), `verify:webgpu-routine`, `verify:webgpu-styles` (pixelmatch vs `verification/goldens/`, diffs uploaded as `style-diffs`), `verify:region-atlas` (§5.4b), `verify:sim-clock` (§5.2), `verify:field-stats` (`docs/field-telemetry.md`) and `verify:anatomy` (§5.4b).
 
 The WASM build (`npm run build:wasm`) stays a local/manual step and is **not** a CI gate unless an Emscripten toolchain is added to the workflow later.
 

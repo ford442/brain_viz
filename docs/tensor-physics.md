@@ -595,6 +595,11 @@ parameter.
 | `atlas-v1` | `tensor-field-golden-atlas.{bin,json}` | `neuromod-v1`'s parameters over `shells-v1`, a synthetic non-box atlas (`tests/golden-atlases.js`): two labels in one zone with different physics, a flow bias outside the frontal zone, an inert positive one, and a zone-0 row that is not the Default. Proves the lookup, not just the procedural table. |
 | `stimuli-v1` | `tensor-field-golden-stimuli.{bin,json}` | `baseline-v1` with four more stimuli per step (§6.9): paint over paint, an erase between two paints, default and explicit radii. `spikeThreshold` is out of reach, because the overlaps put voxels on the §6.5 gate. |
 
+The C++ test also steps `neuromod-v1`'s parameters over the parcellation the app
+ships (`docs/anatomy.md`: 100 regions) at 32³, 48³ and 64³
+(`tests/parcellation-scenario.js`). Those fields are made for the run by
+`scripts/gen_parcellation_fixture.mjs`, not committed.
+
 Both pre-atlas fixtures step with the procedural atlas (§3.1.1). **Neither was
 regenerated when the region tests became an atlas lookup**: they reproduce
 bit for bit in JS, and the C++ hashes are unchanged — the proof that the
@@ -662,9 +667,13 @@ buffers exactly as `src/brain-renderer/pipelines.js` does, uploads the same
 reference tract field the fixtures use (§7.2) and the scenario's region atlas
 (§3.1; label texture + table uniform), steps, reads the field back and
 compares it with `stepTensorField` over the same parameters and atlas.
-Its four scenarios follow the golden ones: `structured-baseline`,
+The first four scenarios follow the golden ones: `structured-baseline`,
 `structured-neuromod` and `structured-stimuli` over the procedural atlas,
-`structured-atlas` over `shells-v1`. The 24 steps go in five submits of 3, 8, 5, 1
+`structured-atlas` over `shells-v1`. Three more step the parcellation the app
+ships at 32³, 48³ and 64³, without tracts: above 32³ the nearest-voxel tract
+sample (§4.2) lands on the other side of a cell boundary in single precision at an
+isolated voxel, whatever the atlas, which would hide what they are there to show.
+The 24 steps go in five submits of 3, 8, 5, 1
 and 7, through the uniform ring and the ping-pong of §12.4: writing one uniform
 buffer per step instead would fail here.
 

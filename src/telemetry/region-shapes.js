@@ -6,6 +6,7 @@
 //
 // Coordinates are normalised, −1 to 1 across the field: (i / dim) · 2 − 1 (§4.1).
 
+import { HEMISPHERE_X } from '../anatomy/space.js';
 import { FIELD_REGIONS, ZONE_REGIONS } from './field-stats.js';
 
 /**
@@ -16,7 +17,7 @@ import { FIELD_REGIONS, ZONE_REGIONS } from './field-stats.js';
  * @property {[number, number, number]} max
  */
 
-/** @typedef {{ left: RegionShape, right: RegionShape, both: RegionShape }} RegionSides `left` is x < 0. */
+/** @typedef {{ left: RegionShape, right: RegionShape, both: RegionShape }} RegionSides `left` is the subject's left: x > 0 (src/anatomy/space.js). */
 
 /** @type {WeakMap<object, Record<string, RegionSides>>} */
 const SHAPES = new WeakMap();
@@ -42,7 +43,7 @@ export function regionShapes(atlas) {
                 const p = [x, y, z].map((c) => (c / dim) * 2 - 1);
                 const sides = byLabel[labels[i++]];
                 // The x = 0 plane is neither hemisphere: counting it as one would pull that centre inwards.
-                const shapesHere = p[0] === 0 ? [sides.both] : [sides.both, p[0] < 0 ? sides.left : sides.right];
+                const shapesHere = p[0] === 0 ? [sides.both] : [sides.both, p[0] * HEMISPHERE_X.left > 0 ? sides.left : sides.right];
                 for (const shape of shapesHere) {
                     shape.count++;
                     for (let axis = 0; axis < 3; axis++) {

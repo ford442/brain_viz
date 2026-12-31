@@ -25,12 +25,17 @@ The first tagged release of Neuro-Weaver. It replaces the December 2025 build th
   region lights it up. Routines can branch on the same numbers (`live.field.frontal.mean > 0.05`; press `;`).
 - **One definition of a region.** SynaptiX, sonification and BCI projection read the region atlas, so some of their
   numbers differ from earlier builds (`docs/anatomy.md`). SynaptiX's human energy no longer reads 0 on WebGPU.
+- **Real anatomy** (Anatomy tab, `docs/anatomy.md`): load a NIfTI parcellation, a glTF cortex or a 4D NIfTI recording,
+  or the average brain that ships with the app (100 regions). A region table edits the physics of each region. Files
+  are read in the browser and never leave it. Illustrative, not diagnostic.
+- **Left is the subject's left.** The brain faces you, so its left is on the right of the screen. The left and right BCI
+  electrodes, dopamine-pathway targets and audio-panned stimuli changed sides to agree with that.
 - **Clipmap zoom** (WebGPU): a 64³ fine brick in a 256³ lattice, and a cortical patch when zoomed further.
 - **Inputs and extras:** Muse and OpenBCI headsets, microphone, webcam, MIDI, heart rate, WebXR,
   neurofeedback training, sessions and personality records.
 - **WASM engine:** in the source tree (C++, SIMD, worker), **not shipped** in this release build.
   `npm run build:full` includes it (needs emsdk).
-- **Smaller first load:** the entry chunk is 371 kB; ONNX Runtime and the model are not requested until used.
+- **Smaller first load:** the entry chunk is 375 kB; ONNX Runtime and the model are not requested until used.
 - **Designed failures:** a lost GPU device or WebGL context, uncaught errors, bad files and refused
   permissions end in a recovery, a message or an error card (`docs/performance.md`).
 

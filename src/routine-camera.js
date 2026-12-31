@@ -3,7 +3,7 @@ import { FIT_ZOOM } from './camera-framing.js';
 const CAMERA_PRESETS = {
     'frontal': { rotation: { x: 0.1, y: 0 }, zoom: 3.0 },     // Face on
     'occipital': { rotation: { x: 0.2, y: Math.PI }, zoom: 3.0 }, // Back
-    'temporal': { rotation: { x: 0, y: -Math.PI / 2 }, zoom: 3.5 }, // Right Side
+    'temporal': { rotation: { x: 0, y: -Math.PI / 2 }, zoom: 3.5 }, // From +x: the left side (src/anatomy/space.js)
     'parietal': { rotation: { x: 1.0, y: 0 }, zoom: 3.5 },    // Top-ish
     'deep': { rotation: { x: 0.3, y: 0.3 }, zoom: 2.5 },      // Close up angle
     'global': { rotation: { x: 0.3, y: 0 }, zoom: FIT_ZOOM },  // Standard view: whole brain in frame

@@ -1,4 +1,5 @@
 // @ts-check
+import { CORTEX_NORMAL_W, drawnGeometry } from '../anatomy/surface.js';
 import { BrainGeometry } from '../brain-geometry.js';
 import { BRAIN_RANGE } from './constants.js';
 import { releaseGLResources } from './context.js';
@@ -34,21 +35,26 @@ export function applyGeometryMethods(Klass) {
             // Local on purpose: its plain-number arrays are over 100 MB, and only the
             // typed copies below are used afterwards.
             const geometry = /** @type {any} */ (this.buildGeometry()); // getters come from mixins
-            this.baseVertices = geometry.getVertexData();
-            const paddedNormals = geometry.getNormalData();
+            // [Anatomy] All of it, or a loaded cortex and what lies inside.
+            const drawn = drawnGeometry(this.cortexMesh, geometry);
+            this.baseVertices = drawn.getVertexData();
+            const paddedNormals = drawn.getNormalData();
             this.baseNormals = new Float32Array(paddedNormals.length / 4 * 3);
+            this.baseFoldShade = new Float32Array(paddedNormals.length / 4).fill(1);
             for (let i = 0, j = 0; i < paddedNormals.length; i += 4, j += 3) {
                 this.baseNormals[j + 0] = paddedNormals[i + 0];
                 this.baseNormals[j + 1] = paddedNormals[i + 1];
                 this.baseNormals[j + 2] = paddedNormals[i + 2];
+                // As on WebGPU (mesh.js): the sulci of a loaded cortex are darker.
+                if (paddedNormals[i + 3]) this.baseFoldShade[i / 4] = 1 - 0.6 * Math.max(0, paddedNormals[i + 3] - CORTEX_NORMAL_W);
             }
-            this.baseIndices = geometry.getIndexData();
-            this.baseFiberVertices = geometry.getFiberData();
-            this.baseFiberPaths = geometry.getFiberPathData();
-            this.baseFiberMeta = geometry.getFiberDataWithMetadata();
-            this.basePathwayMeta = geometry.getPathwayMetadata();
+            this.baseIndices = drawn.getIndexData();
+            this.baseFiberVertices = drawn.getFiberData();
+            this.baseFiberPaths = drawn.getFiberPathData();
+            this.baseFiberMeta = drawn.getFiberDataWithMetadata();
+            this.basePathwayMeta = drawn.getPathwayMetadata();
             this.pathwaySelections = geometry.getPathwaySelections();
-            this.baseSomaInstances = geometry.getSomaInstanceData();
+            this.baseSomaInstances = drawn.getSomaInstanceData();
             this.fiberAffinityData = geometry.getFiberAffinityData();
             // [Tensor Physics] Tract directions are normalised once per geometry
             // build, not once per frame — see docs/tensor-physics.md §7.1.
@@ -169,6 +175,17 @@ export function applyGeometryMethods(Klass) {
             this.geometryDirty = false;
             this.lastGeometryRebuildTime = typeof performance !== 'undefined' ? performance.now() : 0;
             this.lastGeometryGenerationMs = startedAt ? this.lastGeometryRebuildTime - startedAt : 0;
+        },
+
+        setCortexMesh(mesh) {
+            if (mesh === this.cortexMesh) return;
+            this.cortexMesh = mesh;
+            if (!this.gl || this.isContextLost) return; // buildGLResources() uploads it
+            this.buildAndUploadGeometry();
+        },
+
+        getCortexMesh() {
+            return this.cortexMesh;
         },
 
         buildBridgeResources() {

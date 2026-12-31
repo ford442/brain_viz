@@ -1,5 +1,5 @@
 // @ts-check
-import { vertexShader, fragmentShader, computeShader, somaVertexShader, somaFragmentShader, sparkVertexShader, sparkFragmentShader, postVertexShader, postFragmentShader, pointCloudVertexShader, pointCloudFragmentShader } from '../shaders.js';
+import { vertexShader, fragmentShader, cortexDepthFragmentShader, computeShader, somaVertexShader, somaFragmentShader, sparkVertexShader, sparkFragmentShader, postVertexShader, postFragmentShader, pointCloudVertexShader, pointCloudFragmentShader } from '../shaders.js';
 import { fiberVertexShader, fiberFragmentShader } from '../shaders/fiber.js';
 import { RENDER_UNIFORM_BUFFER_SIZE, COMPUTE_UNIFORM_BUFFER_SIZE } from './constants.js';
 import { immuneVertexShader, immuneFragmentShader } from '../shaders/immune.js';
@@ -20,6 +20,12 @@ const ALPHA_BLEND = {
     color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
     alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' }
 };
+
+/** @type {GPUVertexBufferLayout[]} Position, and the normal padded to match the shared shader. */
+const MESH_BUFFERS = [
+    { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] },
+    { arrayStride: 16, attributes: [{ shaderLocation: 1, offset: 0, format: 'float32x4' }] },
+];
 
 export function applyPipelineMethods(Target) {
     /**
@@ -219,6 +225,7 @@ export function applyPipelineMethods(Target) {
     //               left to finish in the background; the brick stays off until
     //               it does
     //   patch       the cortical patch — on the first frame that wants it
+    //   cortex      depth of a loaded cortex — on the first frame that draws one
     //
     // A group's pipelines are assigned to the renderer together, only once all
     // of them exist, so a draw never sees half a group. While a lazily-built
@@ -238,11 +245,12 @@ export function applyPipelineMethods(Target) {
         synaptix: 'buildSynaptiXPipelines',
         clipmap: 'buildClipmapPipelines',
         patch: 'buildPatchPipelines',
+        cortex: 'buildCortexPipelines',
         telemetry: 'buildTelemetryPipelines',
     };
 
     /** Groups whose pipelines render into the scene target (rebuilt when its format changes). */
-    const SCENE_FORMAT_GROUPS = ['connectome', 'synaptix', 'patch'];
+    const SCENE_FORMAT_GROUPS = ['connectome', 'synaptix', 'patch', 'cortex'];
 
     /**
      * A labelled shader module; compilation messages are checked in dev builds
@@ -371,7 +379,7 @@ export function applyPipelineMethods(Target) {
      * Additive-blend render pipeline over the shared render bind group layout:
      * the common shape of every instanced scene draw.
      * @param {string} label
-     * @param {{vs: [string, string], fs: [string, string], vsEntry?: string, buffers: any[], cullMode?: GPUCullMode, depthWrite?: boolean, blend?: any, topology?: GPUPrimitiveTopology}} spec
+     * @param {{vs: [string, string], fs: [string, string], vsEntry?: string, buffers: any[], cullMode?: GPUCullMode, depthWrite?: boolean, depthBias?: number, writeMask?: number, blend?: any, topology?: GPUPrimitiveTopology}} spec
      * @param {GPUTextureFormat} format
      */
     Target.prototype.buildScenePipeline = async function(label, spec, format) {
@@ -379,9 +387,9 @@ export function applyPipelineMethods(Target) {
         return createCheckedPipeline(this.device, 'render', label, () => ({
             layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.renderBindGroupLayout] }),
             vertex: { module: vsModule, entryPoint: spec.vsEntry ?? 'main', buffers: spec.buffers },
-            fragment: { module: fsModule, entryPoint: 'main', targets: [{ format, blend: spec.blend ?? ADDITIVE_BLEND }] },
+            fragment: { module: fsModule, entryPoint: 'main', targets: [{ format, blend: spec.blend ?? ADDITIVE_BLEND, writeMask: spec.writeMask ?? GPUColorWrite.ALL }] },
             primitive: { topology: spec.topology ?? 'triangle-list', cullMode: spec.cullMode ?? 'none' },
-            depthStencil: { depthWriteEnabled: spec.depthWrite ?? false, depthCompare: 'less', format: 'depth32float' }
+            depthStencil: { depthWriteEnabled: spec.depthWrite ?? false, depthCompare: 'less', depthBias: spec.depthBias ?? 0, format: 'depth32float' }
         }));
     };
 
@@ -390,12 +398,43 @@ export function applyPipelineMethods(Target) {
         return this.buildScenePipeline('mesh', {
             vs: ['mesh.js:vertexShader', vertexShader],
             fs: ['mesh.js:fragmentShader', fragmentShader],
-            buffers: [
-                { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }, // Pos
-                { arrayStride: 16, attributes: [{ shaderLocation: 1, offset: 0, format: 'float32x4' }] }  // Normal (padded to match shared shader)
-            ],
+            buffers: MESH_BUFFERS,
             blend: ALPHA_BLEND,
         }, format);
+    };
+
+    /**
+     * Group 'cortex': depth only, a hair behind the surface, so that the mesh
+     * pipeline's 'less' then passes on the nearest layer and nothing under it.
+     */
+    Target.prototype.buildCortexPipelines = async function() {
+        return {
+            cortexDepthPipeline: await this.buildScenePipeline('cortex-depth', {
+                vs: ['mesh.js:vertexShader', vertexShader],
+                fs: ['mesh.js:cortexDepthFragmentShader', cortexDepthFragmentShader],
+                buffers: MESH_BUFFERS,
+                depthWrite: true,
+                depthBias: 16,
+                writeMask: 0,
+            }, this.sceneFormat),
+        };
+    };
+
+    /**
+     * Draw the brain surface with the bind group that is set. The folds of a
+     * loaded cortex overlap: without the depth pass they blend in file order.
+     * @param {GPURenderPassEncoder} pass
+     */
+    Target.prototype.drawSurface = function(pass) {
+        pass.setVertexBuffer(0, this.vertexBuffer);
+        pass.setVertexBuffer(1, this.normalBuffer);
+        pass.setIndexBuffer(this.indexBuffer, 'uint32');
+        if (this.cortexMesh && this.ensurePipelineGroup('cortex')) {
+            pass.setPipeline(this.cortexDepthPipeline);
+            pass.drawIndexed(this.indexCount);
+        }
+        pass.setPipeline(this.pipeline);
+        pass.drawIndexed(this.indexCount);
     };
 
     /**

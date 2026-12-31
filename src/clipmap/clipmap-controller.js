@@ -175,6 +175,8 @@ export class ClipmapController {
         this.unsupportedReason = 'WebGPU device not initialised';
         this.geometry = null;
         this.geometryKey = '';
+        /** A loaded cortex, drawn instead of the geometry's surface. @type {Readonly<import('../anatomy/cortex-mesh.js').CortexMesh>|null} */
+        this.cortex = null;
 
         /** Brick placement the controller wants (null = never placed). */
         this.origin = null;
@@ -251,6 +253,18 @@ export class ClipmapController {
     }
 
     /**
+     * [Anatomy] Follow a loaded cortex, or the procedural surface again (null).
+     * The brick then sits under that surface. The patch is generated from the
+     * procedural one, so it goes at once: the mesh it blended into has.
+     * @param {Readonly<import('../anatomy/cortex-mesh.js').CortexMesh>|null} mesh
+     */
+    setCortex(mesh) {
+        this.cortex = mesh;
+        this.patchJob = null;
+        this.patchBlend = 0;
+    }
+
+    /**
      * The GPU objects were (re)created — first init, or device-loss recovery.
      * Nothing the controller believed was on the GPU is there any more: the
      * atlas is empty, the brick state is zero, the patch buffers are gone.
@@ -310,7 +324,7 @@ export class ClipmapController {
             const recent = now - injectedAt <= STIMULUS_FOCUS_MS;
             if (mode === 'stimulus' || (mode === 'auto' && recent)) return pos.slice(0, 3);
         }
-        const radius = this.geometry
+        const radius = this.cortex ? this.cortex.radiusAt(cameraDir[0], cameraDir[1], cameraDir[2]) : this.geometry
             ? this.geometry.sampleCorticalSurface(cameraDir[0], cameraDir[1], cameraDir[2], true).radius
             : 1.5;
         const r = Math.max(0, radius - CAMERA_FOCUS_INSET);
@@ -539,7 +553,7 @@ export class ClipmapController {
         }
 
         // --- Phase C: cortical patch ---
-        const patchZone = this.options.patch && surfaceStyle && tier > BRICK_TIERS.OFF
+        const patchZone = this.options.patch && !this.cortex && surfaceStyle && tier > BRICK_TIERS.OFF
             && inputs.zoom < CLIPMAP_ZOOM.patchStart + 0.25;
         if (patchZone && this.geometry) {
             const key = this._patchKey(origin);

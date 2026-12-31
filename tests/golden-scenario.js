@@ -125,10 +125,11 @@ export const GOLDEN_FIXTURES = Object.freeze([
 ]);
 
 /**
- * The region atlas a scenario steps with: the one it names, else the procedural one.
- * @param {{voxelDim: number, atlas?: string}} scenario
+ * The region atlas a scenario steps with: the one it holds or names, else the procedural one.
+ * @param {{voxelDim: number, atlas?: string, regionAtlas?: import('../src/anatomy/region-atlas.js').RegionAtlas}} scenario
  */
 export function scenarioAtlas(scenario) {
+    if (scenario.regionAtlas) return scenario.regionAtlas;
     const id = scenario.atlas ?? PROCEDURAL_ATLAS_ID;
     const make = GOLDEN_ATLASES[id];
     if (!make) throw new Error(`golden scenario: unknown region atlas '${id}'`);

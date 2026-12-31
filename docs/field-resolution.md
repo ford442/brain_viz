@@ -335,6 +335,10 @@ inside the brick's footprint is swapped for a **cortical patch**
 - **Hand-off** — the mesh fades out inside a cone around the patch axis
   (`patchFootprint()`), the patch fades out radially toward its rim, and the
   two ramps overlap.
+- **Off with a loaded cortex** ([`anatomy.md`](anatomy.md)) — the patch refines the
+  procedural surface function, which a loaded mesh does not have.
+  `capabilities.corticalPatchSupported` is then false and `corticalPatchReason` says
+  why. The brick keeps running.
 - **Impostor fallback** — at the reduced tier (budget pressure or
   `cognitiveLoad` ≥ 0.4) the patch draws as camera-facing point sprites driven
   by the same brick, and the soma meshes are dropped.

@@ -70,6 +70,11 @@ export class BrainRenderer {
         // Conservative until initialize() negotiates the device; frozen, and
         // replaced rather than mutated.
         this.capabilities = pendingCapabilities('webgpu');
+        /** What the device can do whatever is loaded (setCortexMesh() narrows `capabilities`). */
+        this.deviceCapabilities = this.capabilities;
+        // [Anatomy] The loaded cortex; null draws the procedural surface (setCortexMesh()).
+        /** @type {Readonly<import('./anatomy/cortex-mesh.js').CortexMesh>|null} */
+        this.cortexMesh = null;
         // [Async Pipelines] Formats the scene and the swap chain render to
         // (equal; rgba16float while HDR output is on — setHdrOutput()).
         /** @type {GPUTextureFormat|null} */

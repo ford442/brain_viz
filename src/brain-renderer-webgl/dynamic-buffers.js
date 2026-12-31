@@ -45,13 +45,14 @@ export function applyDynamicBufferMethods(Klass) {
                 this.meshPositions[i + 1] = pos[1] + normal[1] * displacement;
                 this.meshPositions[i + 2] = pos[2] + normal[2] * displacement;
                 const lit = this.highlightAt(pos);
+                const shade = this.baseFoldShade?.[i / 3] ?? 1;
                 const color = style >= 4.0 ? [0.02 + humanVal * 0.15, 0.28 + humanVal * 0.72, 0.38 + humanVal * 0.62] : this.getFieldColor(humanVal, aiVal, pos, style);
-                this.meshColors[i + 0] = mix(color[0], HIGHLIGHT_COLOR[0], lit);
-                this.meshColors[i + 1] = mix(color[1], HIGHLIGHT_COLOR[1], lit);
-                this.meshColors[i + 2] = mix(color[2], HIGHLIGHT_COLOR[2], lit);
+                this.meshColors[i + 0] = mix(color[0] * shade, HIGHLIGHT_COLOR[0], lit);
+                this.meshColors[i + 1] = mix(color[1] * shade, HIGHLIGHT_COLOR[1], lit);
+                this.meshColors[i + 2] = mix(color[2] * shade, HIGHLIGHT_COLOR[2], lit);
                 if (style >= 4.0) {
                     const partnerDisplacement = aiVal * (0.018 + this.params.amplitude * 0.05);
-                    const partnerGain = 0.18 + (this.params.partnerInfluence ?? 0.5) * 0.82;
+                    const partnerGain = (0.18 + (this.params.partnerInfluence ?? 0.5) * 0.82) * shade;
                     const partnerColor = [0.22 + aiVal * 0.78, 0.02 + aiVal * 0.18, 0.3 + aiVal * 0.7];
                     this.partnerMeshPositions[i + 0] = pos[0] + normal[0] * partnerDisplacement;
                     this.partnerMeshPositions[i + 1] = pos[1] + normal[1] * partnerDisplacement;

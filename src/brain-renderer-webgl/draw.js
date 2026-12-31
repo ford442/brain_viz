@@ -64,6 +64,15 @@ export function applyDrawMethods(Klass) {
             const gl = this.gl;
             this.setMeshUniforms(mvp, !wireframe);
             gl.bindVertexArray(vao || (wireframe ? this.wireVao : this.meshVao));
+            if (this.cortexMesh && !wireframe) {
+                // As on WebGPU (drawSurface()): depth first, so overlapping folds do not blend in file order.
+                gl.colorMask(false, false, false, false);
+                gl.enable(gl.POLYGON_OFFSET_FILL);
+                gl.polygonOffset(0, 16);
+                gl.drawElements(gl.TRIANGLES, this.baseIndices.length, gl.UNSIGNED_INT, 0);
+                gl.disable(gl.POLYGON_OFFSET_FILL);
+                gl.colorMask(true, true, true, true);
+            }
             gl.drawElements(wireframe ? gl.LINES : gl.TRIANGLES, wireframe ? this.wireIndexCount : this.baseIndices.length, gl.UNSIGNED_INT, 0);
         },
 
@@ -134,7 +143,8 @@ export function applyDrawMethods(Klass) {
                 this.drawFibers(mvp);
                 this.drawPoints(mvp, this.somaVao, this.baseSomaInstances.length / 9);
             }
-            if (shouldDrawMesh && (style < 3.0 || style >= 4.0 || isolate === 'mesh')) {
+            // Heatmap shows the field's points alone, or over a loaded cortex.
+            if (shouldDrawMesh && (style < 3.0 || style >= 4.0 || this.cortexMesh || isolate === 'mesh')) {
                 const wireframe = this.debugOptions.wireframe || style === 1.0;
                 this.drawMesh(mvp, wireframe);
             }

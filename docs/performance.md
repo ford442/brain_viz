@@ -12,8 +12,8 @@ separate chunk:
 | When | What | Where |
 |---|---|---|
 | At once | `index.html`, the entry chunk, the stylesheet, **one** renderer backend | `src/main.js`, `src/brain-renderer-factory.js` |
-| As soon as the brain is on screen | The tabs' logic (BCI, Session, XR, Training, Live, Exchange, Persona), the gallery, sonification, the reactivity router | `FEATURES` in `src/main-features.js` |
-| On first use | ONNX Runtime and SqueezeNet (AI dreaming: the Live Source switch or the hallucination demo), the timeline editor, the C++ engine and its worker | `src/onnx-runtime.js`, `src/ui-routine-transport.js`, `src/wasm-engine-proxy.js` |
+| As soon as the brain is on screen | The tabs' logic (BCI, Session, XR, Training, Live, Exchange, Persona, Anatomy), the gallery, sonification, the reactivity router | `FEATURES` in `src/main-features.js` |
+| On first use | ONNX Runtime and SqueezeNet (AI dreaming: the Live Source switch or the hallucination demo), the timeline editor, the C++ engine and its worker, the anatomy importer (a worker, the NIfTI and glTF parsers, 206 kB) and the shipped cortex (0.5 MB) | `src/onnx-runtime.js`, `src/ui-routine-transport.js`, `src/wasm-engine-proxy.js`, `src/anatomy/import-client.js` |
 
 The features load straight after the first frame, not on the first click, so the
 app still works if the network goes away after load. A chunk that does not arrive
@@ -30,8 +30,8 @@ statically: one static import puts it, and all it imports, back in the entry chu
 
 | | Before | Now | Hard limit |
 |---|---|---|---|
-| Entry chunk | 779 kB | 371 kB (102 kB gzipped) | 400 kB |
-| First visit, gzipped, without the AI path | — | 234.5 kB in 18 files | 260 kB |
+| Entry chunk | 779 kB | 375 kB (103 kB gzipped) | 400 kB |
+| First visit, gzipped, without the AI path | — | 251.0 kB in 24 files | 260 kB |
 | First visit, ONNX Runtime + model | 25.0 MB + 5.0 MB | not requested | not requested |
 | AI dreaming, on first use | 25.0 MB + 5.0 MB | 12.4 MB + 5.0 MB (3.7 MB + about 4.6 MB gzipped) | ±10 % |
 

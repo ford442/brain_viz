@@ -28,6 +28,7 @@
  * @property {import('./training-engine.js').TrainingEngine} [training]
  * @property {import('./live-input-bus.js').LiveInputBus & Disposable} [liveInput]
  * @property {Disposable} [scope]
+ * @property {ReturnType<typeof import('./ui-anatomy-panel.js').setupAnatomyPanel>} [anatomy]
  */
 
 /**

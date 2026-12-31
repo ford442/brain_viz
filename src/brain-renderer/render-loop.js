@@ -176,17 +176,17 @@ export function applyRenderLoopMethods(Target) {
         renderPass.setVertexBuffer(1, this.immuneInstanceBuffer);
         renderPass.draw(6, this.immunePool ? this.immunePool.activeCount : 0);
     }
+
+    // 6. [Anatomy] A loaded cortex, as a glass shell around the tracts. The
+    // procedural surface is not drawn in this style.
+    if (this.cortexMesh) this.drawSurface(renderPass);
         }
 
         if (isMultiBrainActive(this.params)) {
-    renderPass.setPipeline(this.pipeline);
-    renderPass.setVertexBuffer(0, this.vertexBuffer);
-    renderPass.setVertexBuffer(1, this.normalBuffer);
-    renderPass.setIndexBuffer(this.indexBuffer, 'uint32');
     renderPass.setBindGroup(0, this.avatarABindGroup);
-    renderPass.drawIndexed(this.indexCount);
+    this.drawSurface(renderPass);
     renderPass.setBindGroup(0, this.partnerBindGroup);
-    renderPass.drawIndexed(this.indexCount);
+    this.drawSurface(renderPass);
 
     // Bridges compile on the first multi-brain frame; the two cortices draw meanwhile.
     if (this.ensurePipelineGroup('synaptix')) {
@@ -205,11 +205,7 @@ export function applyRenderLoopMethods(Target) {
     };
         } else if (!isConnectome) {
     // --- SOLID MESH MODE (Organic / Cyber / Heatmap / SynaptiX overlay) ---
-    renderPass.setPipeline(this.pipeline);
-    renderPass.setVertexBuffer(0, this.vertexBuffer);
-    renderPass.setVertexBuffer(1, this.normalBuffer);
-    renderPass.setIndexBuffer(this.indexBuffer, 'uint32');
-    renderPass.drawIndexed(this.indexCount);
+    this.drawSurface(renderPass);
     // [Clipmap Phase C] Below the recursive-zoom threshold, the cortical
     // patch draws the cortex inside the fine brick's footprint (the mesh
     // fragment shader fades itself out there — patchFootprint()).

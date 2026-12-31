@@ -36,8 +36,10 @@ import {
     stepTensorField,
 } from '../src/physics/tensor-field.js';
 import { packRegionTable } from '../src/anatomy/region-atlas.js';
+import { fiberAffinityByteLengthFor } from '../src/voxel-dim.js';
 import { COMPUTE_UNIFORM_SLOT_BYTES } from '../src/brain-renderer/constants.js';
 import { MAX_SUBSTEPS } from '../src/sim-clock.js';
+import { parcellationScenarios } from '../tests/parcellation-scenario.js';
 import { ATLAS_SCENARIO, GOLDEN_SCENARIO, NEUROMOD_SCENARIO, STIMULI_SCENARIO, scenarioAtlas } from '../tests/golden-scenario.js';
 
 const REQUIRE = process.env.REQUIRE_WGSL_ORACLE === '1';
@@ -61,13 +63,19 @@ const ORACLE_SCENARIOS = [
     { name: 'structured-neuromod', from: NEUROMOD_SCENARIO },
     { name: 'structured-atlas', from: ATLAS_SCENARIO },
     { name: 'structured-stimuli', from: STIMULI_SCENARIO },
-].map(({ name, from }) => ({
+    // A loaded parcellation, at 32³, 48³ and 64³, without tracts: the §4.2 flips
+    // described below come from tract reads, one of them (8e-3 at 48³, under any
+    // atlas) alone exceeds the bounds, and a parcel can be a few dozen voxels.
+    // Tracts over an atlas are what structured-atlas covers.
+    ...(await parcellationScenarios()).map((from) => ({ name: from.name, from, fibers: false })),
+].map(({ name, from, fibers = true }) => ({
     name,
     atlas: scenarioAtlas(from),
     voxelDim: from.voxelDim,
     // WGSL_ORACLE_STEPS=n runs a prefix — for bisecting a disagreement.
     steps: Number(process.env.WGSL_ORACLE_STEPS) || from.steps,
     dt: from.dt,
+    fibers: fibers ? makeReferenceFiberAffinities(from.voxelDim) : new Float32Array(fiberAffinityByteLengthFor(from.voxelDim) / 4),
     params: { ...from.params, ...INERT_DIVERGENCES },
 }));
 
@@ -225,11 +233,10 @@ async function gpuRun({ shader, voxelDim, steps, paramImages, slotBytes, ringSlo
 }
 
 function cpuRun(scenario) {
-    const { voxelDim, steps, dt, params, atlas: regionAtlas } = scenario;
+    const { voxelDim, steps, dt, params, atlas: regionAtlas, fibers: fiberAffinity } = scenario;
     const count = voxelDim ** 3;
     let field = new Float32Array(count);
     let next = new Float32Array(count);
-    const fiberAffinity = makeReferenceFiberAffinities(voxelDim);
     for (let step = 0; step < steps; step++) {
         stepTensorField(field, next, { params: resolveFieldParams({ ...params, voxelDim, time: step * dt }), fiberAffinity, frame: step, regionAtlas });
         [field, next] = [next, field];
@@ -266,7 +273,7 @@ try {
             voxelDim, steps, paramImages,
             slotBytes: COMPUTE_UNIFORM_SLOT_BYTES,
             ringSlots: MAX_SUBSTEPS,
-            fibers: Array.from(makeReferenceFiberAffinities(voxelDim)),
+            fibers: Array.from(scenario.fibers),
             labels: Array.from(scenario.atlas.labels),
             table: Array.from(packRegionTable(scenario.atlas.regions)),
         });
@@ -296,7 +303,9 @@ try {
         console.log(`[wgsl_oracle] ${scenario.name}: ${steps} steps in ${gpu.submits} submits at ${voxelDim}³ on ${gpu.adapter || 'unknown adapter'} (${gpu.ms.toFixed(0)} ms)`);
         console.log(`[wgsl_oracle]   field mean ${cpuMean.toFixed(6)}; per-voxel |GPU−CPU| mean ${(sumDiff / cpu.length).toExponential(2)}, max ${maxDiff.toExponential(2)} (voxel ${worst}: GPU ${gpu.field[worst].toFixed(7)} vs CPU ${cpu[worst].toFixed(7)})`);
         console.log(`[wgsl_oracle]   relative L2 ‖GPU−CPU‖/‖CPU‖ ${relL2.toExponential(2)}`);
-        console.log(`[wgsl_oracle]   region means |GPU−CPU| (${scenario.atlas.id} atlas): ${scenario.atlas.regions.map((r, z) => `${r.name} ${lobeDiffs[z].toExponential(1)}`).join(', ')}`);
+        const byRegion = lobeDiffs.length > 12 ? `worst of ${lobeDiffs.length}: ${maxLobeDiff.toExponential(1)}`
+            : scenario.atlas.regions.map((r, z) => `${r.name} ${lobeDiffs[z].toExponential(1)}`).join(', ');
+        console.log(`[wgsl_oracle]   region means |GPU−CPU| (${scenario.atlas.id} atlas): ${byRegion}`);
 
         if (!(cpuMean > 0.01 && cpuMean < 0.99)) {
             console.error(`[wgsl_oracle] ${scenario.name}: the CPU field is dead or saturated (mean ${cpuMean}); the comparison would discriminate nothing.`);

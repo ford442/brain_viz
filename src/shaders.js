@@ -8,7 +8,7 @@
 // (one module per pipeline) to keep individual files under ~700 lines; see
 // those files for the actual shader code.
 
-export { vertexShader, fragmentShader } from './shaders/mesh.js';
+export { vertexShader, fragmentShader, cortexDepthFragmentShader } from './shaders/mesh.js';
 export { fiberVertexShader, fiberFragmentShader } from './shaders/fiber.js';
 export { somaVertexShader, somaFragmentShader } from './shaders/soma-render.js';
 export { sparkVertexShader, sparkFragmentShader } from './shaders/spark-render.js';

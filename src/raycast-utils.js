@@ -12,7 +12,7 @@
 // correct if the camera/projection setup ever changes.
 import { Mat4, raySphere } from './math-utils.js';
 
-// Radius of the sphere used for hit-testing against the brain mesh. Mirrors
+// Radius of the sphere used for hit-testing against the procedural brain. Mirrors
 // webxr-manager.js's VR raycast (1.55 * model.scale, with scale=1 on desktop).
 const PAINT_HIT_RADIUS = 1.55;
 
@@ -46,8 +46,8 @@ function getModelMatrix(renderer) {
 
 /**
  * Raycasts from a screen pixel into brain-local coordinates, or returns null
- * if the ray misses the brain's hit-test sphere.
- * @param {*} renderer - BrainRenderer or BrainRendererWebGL (needs .zoom, .fov, .rotation.x/.y)
+ * if the ray misses the brain (its hit-test sphere, or the loaded cortex).
+ * @param {*} renderer - BrainRenderer or BrainRendererWebGL (needs .zoom, .fov, .rotation.x/.y; .getCortexMesh() when it has one)
  * @param {HTMLCanvasElement} canvas
  * @param {number} clientX - mouse/pointer clientX
  * @param {number} clientY - mouse/pointer clientY
@@ -66,12 +66,14 @@ export function screenToBrainCoords(renderer, canvas, clientX, clientY) {
     const origin = [0, 0, renderer.zoom];
     const direction = normalize([ndcX * tanHalfFov * aspect, ndcY * tanHalfFov, -1]);
 
-    const hit = raySphere(origin, direction, [0, 0, 0], PAINT_HIT_RADIUS);
-    if (!hit) return null;
-
     // model maps brain-local -> world; it's a pure rotation, so transpose == inverse.
     const modelInverse = Mat4.transpose(getModelMatrix(renderer));
-    const [lx, ly, lz] = transformPoint(modelInverse, [hit[0], hit[1], hit[2], 1]);
+    const toLocal = (p) => transformPoint(modelInverse, [p[0], p[1], p[2], 1]);
+    const cortex = renderer.getCortexMesh?.();
+    const worldHit = cortex ? null : raySphere(origin, direction, [0, 0, 0], PAINT_HIT_RADIUS);
+    const hit = cortex ? cortex.hit(toLocal(origin), toLocal(direction)) : worldHit && toLocal(worldHit);
+    if (!hit) return null;
+    const [lx, ly, lz] = hit;
 
     return [
         Math.max(-BRAIN_COORD_LIMIT, Math.min(BRAIN_COORD_LIMIT, lx)),

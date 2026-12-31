@@ -45,6 +45,9 @@ export class BrainRendererWebGL {
         this.rendererFallbackReason = null;
         // [Capabilities] Conservative until initialize(); see src/renderer-capabilities.js.
         this.capabilities = pendingCapabilities('webgl');
+        // [Anatomy] The loaded cortex; null draws the procedural surface (setCortexMesh()).
+        /** @type {Readonly<import('./anatomy/cortex-mesh.js').CortexMesh>|null} */
+        this.cortexMesh = null;
         // Set between 'webglcontextlost' and 'webglcontextrestored' (brain-renderer-webgl/context.js).
         this.isContextLost = false;
         /** @type {(() => void)|null} Optional app hooks around a context loss. */
@@ -138,6 +141,8 @@ export class BrainRendererWebGL {
         this.baseVertices = null;
         this.baseNormals = null;
         this.baseIndices = null;
+        /** Per vertex: 1, or darker in the sulci of a loaded cortex. @type {Float32Array|null} */
+        this.baseFoldShade = null;
         this.baseFiberVertices = null;
         this.baseFiberPaths = null;
         this.baseFiberMeta = null;

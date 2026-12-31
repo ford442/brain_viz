@@ -83,6 +83,17 @@ require_same_hashes() {
     fi
 }
 
+# A loaded parcellation at 32³, 48³ and 64³: the reference fields are made here,
+# from the shipped cortex, rather than committed. The 0 below keeps the build's
+# own thread count.
+PARCELLATION_ARGS=()
+if command -v node >/dev/null 2>&1 && [[ -d "${REPO_ROOT}/node_modules/@gltf-transform" ]]; then
+    node "${SCRIPT_DIR}/gen_parcellation_fixture.mjs" "${BUILD_DIR}"
+    PARCELLATION_ARGS=("${BUILD_DIR}")
+else
+    echo "[test_golden] No node or node_modules — SKIPPING the loaded parcellation." >&2
+fi
+
 read -r -a THREAD_COUNTS <<< "${GOLDEN_THREADS:-1 2 3 4}"
 HOST_REF=""
 HOST_REF_LABEL=""
@@ -91,7 +102,7 @@ for n in "${THREAD_COUNTS[@]}"; do
     "${CXX_BIN}" "${BTE_HOST_FLAGS[@]}" -DBTE_THREADS="${n}" \
         "${BTE_SRCS[@]}" "${BTE_GOLDEN_SRC}" \
         -o "${BUILD_DIR}/golden_step_test_t${n}"
-    out="$("${BUILD_DIR}/golden_step_test_t${n}" "${FIXTURE_DIR}")" && status=0 || status=$?
+    out="$("${BUILD_DIR}/golden_step_test_t${n}" "${FIXTURE_DIR}" 0 "${PARCELLATION_ARGS[@]}")" && status=0 || status=$?
     echo "${out}"
     [[ ${status} -eq 0 ]] || exit "${status}"
     hashes="$(echo "${out}" | hash_lines)"
@@ -124,7 +135,7 @@ if [[ "${GOLDEN_WASM:-0}" == "1" ]]; then
         "${BTE_SRCS[@]}" "${BTE_GOLDEN_SRC}" \
         -o "${BUILD_DIR}/golden_step_test_pthreads.cjs"
 
-    out="$(node "${BUILD_DIR}/golden_step_test.cjs" "${FIXTURE_DIR}")" && status=0 || status=$?
+    out="$(node "${BUILD_DIR}/golden_step_test.cjs" "${FIXTURE_DIR}" 0 "${PARCELLATION_ARGS[@]}")" && status=0 || status=$?
     echo "${out}"
     [[ ${status} -eq 0 ]] || exit "${status}"
     WASM_REF="$(echo "${out}" | hash_lines)"
@@ -135,10 +146,10 @@ if [[ "${GOLDEN_WASM:-0}" == "1" ]]; then
         exit 1
     fi
 
-    out="$(node "${BUILD_DIR}/golden_step_test_scalar.cjs" "${FIXTURE_DIR}")" || { echo "${out}"; exit 1; }
+    out="$(node "${BUILD_DIR}/golden_step_test_scalar.cjs" "${FIXTURE_DIR}" 0 "${PARCELLATION_ARGS[@]}")" || { echo "${out}"; exit 1; }
     require_same_hashes "wasm scalar" "wasm SIMD" "${WASM_REF}" "$(echo "${out}" | hash_lines)"
     for n in 1 2 4; do
-        out="$(node "${BUILD_DIR}/golden_step_test_pthreads.cjs" "${FIXTURE_DIR}" "${n}")" || { echo "${out}"; exit 1; }
+        out="$(node "${BUILD_DIR}/golden_step_test_pthreads.cjs" "${FIXTURE_DIR}" "${n}" "${PARCELLATION_ARGS[@]}")" || { echo "${out}"; exit 1; }
         require_same_hashes "wasm pthreads (${n} threads)" "wasm SIMD" "${WASM_REF}" "$(echo "${out}" | hash_lines)"
     done
     echo "[test_golden] PASS: wasm SIMD, scalar and pthreads (1/2/4 threads) are bit-identical."

@@ -56,6 +56,9 @@ npm run verify:gpu-context
 # Region atlas in the app (WebGPU SwiftShader + WebGL2): upload, setVoxelDim(48|64) resampling, bind-group rebuild, clipmap brick
 npm run verify:region-atlas
 
+# The Anatomy tab (WebGPU SwiftShader + WebGL2): cortex in every style and after GPU loss, parcellation, recording, refused files
+npm run verify:anatomy
+
 # Simulation clock (WebGPU SwiftShader + WebGL2): same field at any frame rate, two stimuli in one frame, hidden tab, canvas at DPR 2
 npm run verify:sim-clock
 npm run verify:field-stats
@@ -130,6 +133,8 @@ Region physics is a region atlas, not lobe thresholds in code: a `voxelDim`³ la
 
 - The lobe rules live only in `src/anatomy/procedural-atlas.js` (the default atlas). `tests/test_region_atlas.js` fails the build on a threshold copy anywhere in `src/`, `wasm/` or `scripts/`.
 - On the GPU the labels are an `r8uint` 3D texture and the table a 4 KiB uniform array (not storage buffers: compatibility-mode limits). The label texture is `voxelDim`-sized, so `setVoxelDim()` resamples it and rebuilds every bind group holding it.
+- Left and right come from `src/anatomy/space.js`, the one transform from MNI millimetres to engine space: the subject's left is x > 0 (`HEMISPHERE_X`). Never write a sign of your own.
+- Loaded anatomy (the Anatomy tab) is untrusted input: parse it only in `src/anatomy/import-worker.js`, check the header before inflating, never interpolate labels, send nothing anywhere. A derived file is committed only with its licence and checksum in `public/anatomy/LICENSES.md`.
 - Atlas-driven visuals are **illustrative, not diagnostic** (`docs/SCIENTIFIC_ACCURACY_REPORT.md`).
 
 #### 3c. **One Field Resolution, Nine Consumers**
