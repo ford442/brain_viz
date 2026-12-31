@@ -27,13 +27,14 @@ function describe(renderer) {
     if (t.gpuTimestamps && t.totalMs !== null) {
         row('GPU ms', `field ${fmt(t.fieldMs)}  brick ${fmt(t.brickMs)}`);
         row('', `scene ${fmt(t.sceneMs)}  post ${fmt(t.postMs)}`);
+        row('', `stats ${fmt(t.statsMs)}`);
         row('total', `${fmt(t.totalMs)} / ${fmt(t.budgetMs, 1)} ms budget`);
     } else if (t.backend === 'webgpu') {
         row('GPU', t.gpuTimestamps ? 'waiting for timestamps…' : 'no timestamp-query');
         row('frame', `${fmt(t.cpuFrameMs, 1)} ms (budget signal)`);
     } else {
         row('frame', `${fmt(t.cpuFrameMs, 1)} ms (no GPU timing)`);
-        row('CPU step', `${fmt(t.cpuFieldStepMs)} ms`);
+        row('CPU step', `${fmt(t.cpuFieldStepMs)} ms  stats ${fmt(t.cpuStatsMs)}`);
     }
     row('pressure', `${fmt(t.pressure)}  LoD load ${fmt(t.lodLoad)}`);
 

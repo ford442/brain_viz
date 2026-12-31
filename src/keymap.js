@@ -280,7 +280,7 @@ const ROUTINE_BINDINGS = [
         ['X', 'SynaptiX showcase'], ['J', 'Multi-brain mode'], ['i', 'Interactive overlay'], ['q', 'Choose-your-path story'],
         ['w', 'Routine variables'], ['A', 'Generated narrative'], ['B', 'Biofeedback audio'],
         ['.', 'External data sonification'], ['/', 'Spatial audio mapping'], ['>', 'Gamma waves (binaural)'],
-        ['G', 'Binaural generation'],
+        ['G', 'Binaural generation'], [';', 'Field feedback'],
     ]),
 ];
 

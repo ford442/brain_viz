@@ -103,6 +103,7 @@ export function applyRenderLoopMethods(Target) {
         // [Sim Clock] The coarse field's steps, each followed by the brick's:
         // before the scene pass, which samples both.
         this.encodeSimulation(commandEncoder);
+        this.encodeFieldStats(commandEncoder);
 
         // --- PASS 1: RENDER SCENE TO TEXTURE ---
         const renderPass = commandEncoder.beginRenderPass({
@@ -234,6 +235,7 @@ export function applyRenderLoopMethods(Target) {
 
         if (this.gpuTimer) this.gpuTimer.resolve(commandEncoder, this._plannedSteps.length);
         this.device.queue.submit([commandEncoder.finish()]);
+        this.readbackFieldStats();
         this.framesRendered++;
         this._trackSubmittedFrame();
         if (this.gpuTimer) this.gpuTimer.readback();

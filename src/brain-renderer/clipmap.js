@@ -611,6 +611,7 @@ export function applyClipmapMethods(Target) {
             brickMs: span('brick'),
             sceneMs: span('scene'),
             postMs: span('post'),
+            statsMs: live ? timer.lastStatsMs : null,
             cpuFrameMs: this._lastIntervalMs ?? null,
             cpuEncodeMs: this._lastEncodeMs ?? null,
             budgetMs: budget ? budget.budgetMs : null,

@@ -11,6 +11,7 @@
 // docs/tensor-physics.md.
 import { clamp01, mix, smoothstep } from '../webgl-gl-utils.js';
 import { BRAIN_RANGE } from './constants.js';
+import { computeFieldStats } from '../telemetry/field-stats.js';
 import { normalizeFiberAffinities, resolveFieldParams, stepTensorField } from '../physics/tensor-field.js';
 
 /** @param {import('./types.js').WebGLRendererClass} Klass */
@@ -159,6 +160,17 @@ export function applyTensorSimMethods(Klass) {
             this._lastHumanTensor.set(this._nextHumanTensor);
             this._tensorFrame = (this._tensorFrame | 0) + 1;
             this._lastFieldStepMs = performance.now() - stepStartedAt;
+        },
+
+        // [Telemetry] Sample the field's region statistics if a sample is due.
+        sampleFieldStats() {
+            const { time } = this.simClock;
+            if (!this.fieldStats.due(time)) return;
+            const startedAt = performance.now();
+            const stats = computeFieldStats(this._lastHumanTensor, this._lastAITensor, this.regionAtlas, time);
+            this._lastFieldStatsMs = performance.now() - startedAt;
+            this.fieldStats.taken(time);
+            this.fieldStats.publish(stats);
         },
     }));
 }

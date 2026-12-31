@@ -13,7 +13,8 @@ function percentile(values, ratio) {
     return sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * ratio))];
 }
 
-function spectralPower(samples, sampleRate, bands) {
+/** Power of every FFT bin of a Hann-windowed signal; its length is a power of two. */
+function binPowers(samples) {
     const count = samples.length;
     let mean = 0;
     for (let i = 0; i < count; i++) mean += samples[i];
@@ -54,10 +55,27 @@ function spectralPower(samples, sampleRate, bands) {
         }
     }
 
+    return real.map((re, bin) => (re * re + imag[bin] * imag[bin]) / (count * count));
+}
+
+/**
+ * Power from 0 Hz to half the sample rate, the mean removed.
+ * @param {ArrayLike<number>} samples A power of two of them.
+ * @param {number} sampleRate
+ * @returns {{ hz: number, power: Float64Array }} `hz` is the distance between bins.
+ */
+export function powerSpectrum(samples, sampleRate) {
+    const count = samples.length;
+    return { hz: sampleRate / count, power: binPowers(samples).slice(0, count / 2 + 1) };
+}
+
+function spectralPower(samples, sampleRate, bands) {
+    const count = samples.length;
+    const powers = binPowers(samples);
     const totals = Object.fromEntries(Object.keys(bands).map((name) => [name, 0]));
     for (let bin = 1; bin <= Math.floor((45 * count) / sampleRate); bin++) {
         const hz = (bin * sampleRate) / count;
-        const power = (real[bin] * real[bin] + imag[bin] * imag[bin]) / (count * count);
+        const power = powers[bin];
         for (const [name, [low, high]] of Object.entries(bands)) {
             if (hz >= low && hz <= high) totals[name] += power;
         }

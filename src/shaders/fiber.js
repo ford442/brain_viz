@@ -36,7 +36,7 @@ struct FiberVertexOutput {
     @location(6) distToCenter: f32,
     @location(7) fiberMaterial: vec4<f32>,
     @location(8) fiberTangent: vec3<f32>,
-    @location(9) fiberFlags: vec2<f32>,
+    @location(9) fiberFlags: vec3<f32>,
     @location(10) pathwayEmission: f32,
 }
 
@@ -252,7 +252,12 @@ fn main(input: FiberVertexInput) -> FiberVertexOutput {
     output.distToCenter = length(input.position);
     output.fiberMaterial = vec4<f32>(effectiveMyelin, radius, hierarchy, taper);
     output.fiberTangent = tangent;
-    output.fiberFlags = vec2<f32>(select(0.0, 1.0, isAI), resonance);
+    // z: the highlighted region's fibers 1, the others -1, 0 with no highlight.
+    var highlighted = 0.0;
+    if (uniforms.regionHighlight != 0.0) {
+        highlighted = regionHighlighted(regionLabelAt(finalPos), uniforms.regionHighlight) * 2.0 - 1.0;
+    }
+    output.fiberFlags = vec3<f32>(select(0.0, 1.0, isAI), resonance, highlighted);
     output.pathwayEmission = pathwayEmission;
     return output;
 }
@@ -275,7 +280,7 @@ struct FiberFragmentInput {
     @location(6) distToCenter: f32,
     @location(7) fiberMaterial: vec4<f32>,
     @location(8) fiberTangent: vec3<f32>,
-    @location(9) fiberFlags: vec2<f32>,
+    @location(9) fiberFlags: vec3<f32>,
     @location(10) pathwayEmission: f32,
 }
 
@@ -356,7 +361,12 @@ fn main(input: FiberFragmentInput) -> @location(0) vec4<f32> {
     let breadcrumbColor = vec3<f32>(1.0, 0.9, 0.4) * breadcrumbGlow * 3.0;
     let glowLuma = max(emissive.r, max(emissive.g, emissive.b));
 
-    let finalRgb = diffuse * twistShade + highlight + activityGlow + avalancheColor + emissive + reasoningWarm + breadcrumbColor + vec3<f32>(1.0, 0.95, 0.65) * resonance * 0.35;
+    var finalRgb = diffuse * twistShade + highlight + activityGlow + avalancheColor + emissive + reasoningWarm + breadcrumbColor + vec3<f32>(1.0, 0.95, 0.65) * resonance * 0.35;
+    if (input.fiberFlags.z != 0.0) {
+        // Fibers overlap into white: the rest has to go dark for a tint to show.
+        let tinted = vec3<f32>(1.0, 0.62, 0.12) * (0.15 + min(1.0, dot(finalRgb, vec3<f32>(0.333))) * 0.35);
+        finalRgb = mix(finalRgb * 0.04, tinted, clamp(input.fiberFlags.z * 0.5 + 0.5, 0.0, 1.0));
+    }
     let alpha = clamp(0.18 + input.signal * 0.4 + ndotl * 0.16 + rim * 0.18 + anisotropic * 0.12 + glowLuma * 0.12, 0.12, 0.96) * ambientOcclusion * mix(0.82, 1.0, taper);
 
         // [Phase 19] Dopamine Trails Glow

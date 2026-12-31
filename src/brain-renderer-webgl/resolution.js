@@ -49,6 +49,7 @@ export function applyResolutionMethods(Klass) {
             this._lastHumanTensor = new Float32Array(human);
             this._lastAITensor = new Float32Array(ai);
             this._nextHumanTensor = new Float32Array(this.voxelCount);
+            this.fieldStats.invalidate();
 
             if (this.gl) {
                 // Affinity data is baked per-dim, so the cached normalisation

@@ -195,6 +195,14 @@ export const REGION_ATLAS_HELPERS = `
         return u32(regionTable[label].w);
     }
 
+    // [Telemetry] 1 when code (highlightCode(), src/telemetry/field-telemetry.js)
+    // names this label or its zone.
+    fn regionHighlighted(label: u32, code: f32) -> f32 {
+        let named = i32(round(code));
+        let hit = select(i32(label) == named - 1, i32(regionZone(label)) == -named - 1, named < 0);
+        return select(0.0, 1.0, named != 0 && hit);
+    }
+
     // §6.1 (decay, diffusion, flowBias) of a label. Cyber style (1) replaces
     // every row with its own fixed physics.
     fn getRegionPhysics(label: u32, style: f32) -> vec3<f32> {

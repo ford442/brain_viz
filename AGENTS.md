@@ -68,7 +68,7 @@ brain_viz/
 │   ├── routine-player.js       # Timed sequence engine (extensible event system)
 │   ├── tensor-player.js        # BCI tensor frame playback + synthetic pattern generators
 │   ├── bci/                     # Live EEG adapters, DSP, tensor projection, recording/replay
-│   ├── tensor-utils.js         # Per-lobe activity statistics of a field
+│   ├── telemetry/              # Region statistics of the field, field.* signals, Scope data
 │   ├── webxr-manager.js        # XR session, stereo rig, navigation, ray stimuli
 │   ├── wasm-engine.js          # [Phase 1] JS loader + bridge for C++ BrainTensorEngine WASM module
 │   ├── inference-engine.js     # SqueezeNet wrapper for AI mode; loads onnx-runtime.js on first use
@@ -155,7 +155,7 @@ brain_viz/
 - **`routine-player.js`** — Orchestrates timed events (stimulus, camera, lerp, audio, text, choice/branching). Supports sub-routines, procedural generation, CSV parsing, and an extensible handler registry.
 - **`tensor-player.js`** — Generates synthetic BCI patterns (alpha waves, working memory, visual burst, seizure spread, meditation) and loads `.bin`, `.npy`, and `.csv` tensor series.
 - **`bci/`** — Normalizes Muse Classic/Athena and OpenBCI samples, derives alpha/beta/gamma features, projects them into the human tensor, and owns local `.nwbci` recording/replay.
-- **`tensor-utils.js`** — `computeLobeStats()`: mean and variance of the field per lobe, for sonification.
+- **`telemetry/`** — Region statistics of the field on both backends: the CPU twin (`field-stats.js`), when to sample (`field-stats-sampler.js`), the facade methods (`field-telemetry.js`), `field.*` bus signals and the Scope tab's maths. The only definition of a lobe outside the atlas. See `docs/field-telemetry.md`.
 - **`webxr-manager.js`** — Owns immersive VR/AR session lifecycle, per-eye WebGL matrices, controller/hand input, lobe viewpoints, and routine-driven XR rig state.
 - **`wasm-engine.js`** — [Phase 1] JavaScript loader and bridge for the C++ `BrainTensorEngine` WASM module. Provides `WasmTensorEngine` class with `init()`, `update()`, `injectStimulus()`, `getTensorData()`, `benchmark()`, and `dispose()`. Gracefully falls back when WASM build is absent.
 - **`app-context.js`** / **`frame-tasks.js`** / **`keymap.js`** — the composition layer (§5.8): the typed `AppContext` every setup function takes, the one scheduler for per-frame UI work, and every keyboard binding.
@@ -569,6 +569,7 @@ npm run verify:webgpu-routine  # WebGPU (SwiftShader) routine playback keeps run
 npm run verify:webgpu-styles   # WebGPU (SwiftShader) per-style screenshots vs verification/goldens/ (--update to rewrite)
 npm run verify:gpu-context     # WebGPU (SwiftShader) + WebGL: capabilities, reduced-limits adapter, lazy pipelines, shader diagnostics, HDR, WebGL context loss/restore
 npm run verify:region-atlas    # WebGPU (SwiftShader) + WebGL: region atlas upload, setVoxelDim(48|64) resamples the labels and rebuilds the bind groups, clipmap brick
+npm run verify:field-stats     # WebGPU (SwiftShader) + WebGL: GPU region statistics vs the CPU twin, readback ring, highlight, Scope tab
 npm run verify:sim-clock       # WebGPU (SwiftShader) + WebGL: same field at any frame rate, two stimuli in one frame, hidden tab, canvas at DPR 2
 npm run check:facade # standalone: both backends implement src/renderer-contract.js
 ```
@@ -639,7 +640,7 @@ for browser jobs, installs Python Playwright's Chromium.
 WebGPU is not reliable enough to block on):
 
 - `webgpu-smoke` — the WebGPU smoke leg (it fails, never skips, when an adapter comes up and the canvas is blank) and the WebGPU UI audit matrix.
-- `webgpu-checks` — `npm run test:wgsl` (the WGSL oracle, `docs/tensor-physics.md` §9.2), `verify:webgpu-routine`, `verify:webgpu-styles` (pixelmatch vs `verification/goldens/`, diffs uploaded as `style-diffs`), `verify:region-atlas` (§5.4b) and `verify:sim-clock` (§5.2).
+- `webgpu-checks` — `npm run test:wgsl` (the WGSL oracle, `docs/tensor-physics.md` §9.2), `verify:webgpu-routine`, `verify:webgpu-styles` (pixelmatch vs `verification/goldens/`, diffs uploaded as `style-diffs`), `verify:region-atlas` (§5.4b), `verify:sim-clock` (§5.2) and `verify:field-stats` (`docs/field-telemetry.md`).
 
 The WASM build (`npm run build:wasm`) stays a local/manual step and is **not** a CI gate unless an Emscripten toolchain is added to the workflow later.
 

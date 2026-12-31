@@ -238,6 +238,7 @@ export function applyPipelineMethods(Target) {
         synaptix: 'buildSynaptiXPipelines',
         clipmap: 'buildClipmapPipelines',
         patch: 'buildPatchPipelines',
+        telemetry: 'buildTelemetryPipelines',
     };
 
     /** Groups whose pipelines render into the scene target (rebuilt when its format changes). */

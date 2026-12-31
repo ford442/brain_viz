@@ -1,4 +1,6 @@
-import { DEFAULT_VOXEL_DIM, normalizeVoxelDim, voxelCountFor } from '../voxel-dim.js';
+import { regionShapes } from '../telemetry/region-shapes.js';
+import { defaultRegionAtlas } from '../anatomy/atlas-state.js';
+import { DEFAULT_VOXEL_DIM, voxelCountFor } from '../voxel-dim.js';
 
 export const MUSE_CHANNEL_MAP = Object.freeze({
     TP9: 'temporalLeft',
@@ -28,27 +30,44 @@ export const REGION_NAMES = Object.freeze([
     'temporalLeft', 'temporalRight', 'occipitalLeft', 'occipitalRight', 'deep',
 ]);
 
-const CENTERS = {
-    frontalLeft: [-0.45, 0.15, 0.62], frontalRight: [0.45, 0.15, 0.62],
-    parietalLeft: [-0.38, 0.62, 0.0], parietalRight: [0.38, 0.62, 0.0],
-    temporalLeft: [-0.72, -0.05, 0.0], temporalRight: [0.72, -0.05, 0.0],
-    occipitalLeft: [-0.35, 0.1, -0.68], occipitalRight: [0.35, 0.1, -0.68],
-    deep: [0, -0.1, 0],
-};
+/**
+ * Centre of an electrode region: its lobe's centroid in the atlas, on that side.
+ * @param {string} name A REGION_NAMES entry.
+ * @param {Readonly<import('../anatomy/region-atlas.js').RegionAtlas>} atlas
+ */
+function regionCenter(name, atlas) {
+    const shapes = regionShapes(atlas);
+    if (name === 'deep') return shapes.deep.both.center;
+    const side = name.endsWith('Left') ? 'left' : 'right';
+    return shapes[name.replace(/(Left|Right)$/, '')][side].center;
+}
 
 export class TensorResampler {
     /**
      * @param {Object} [mapping] - Electrode -> region map.
-     * @param {number} [voxelDim] - Grid the projected tensors are emitted at.
-     *   [Field Resolution] Was hardcoded 32; masks are now baked at whatever
-     *   resolution the renderer is running, because a projected tensor is fed
-     *   straight into `setVoxelData()` and has to match its buffer.
+     * @param {Readonly<import('../anatomy/region-atlas.js').RegionAtlas>} [atlas] -
+     *   Where the regions are, and the grid the projected tensors are emitted
+     *   at: they go straight into `setVoxelData()`.
      */
-    constructor(mapping = MUSE_CHANNEL_MAP, voxelDim = DEFAULT_VOXEL_DIM) {
+    constructor(mapping = MUSE_CHANNEL_MAP, atlas = defaultRegionAtlas(DEFAULT_VOXEL_DIM)) {
         this.mapping = { ...mapping };
-        this.voxelDim = normalizeVoxelDim(voxelDim);
-        this.voxelCount = voxelCountFor(this.voxelDim);
+        this.atlas = atlas;
+        this.voxelDim = atlas.dim;
+        this.voxelCount = voxelCountFor(atlas.dim);
         this.masks = new Map();
+        this._bakeMasks(atlas);
+    }
+
+    /** Follow the renderer's atlas and resolution; the same one is free. */
+    setAtlas(atlas) {
+        if (atlas !== this.atlas) this._bakeMasks(atlas);
+    }
+
+    /** @param {Readonly<import('../anatomy/region-atlas.js').RegionAtlas>} atlas */
+    _bakeMasks(atlas) {
+        this.atlas = atlas;
+        this.voxelDim = atlas.dim;
+        this.voxelCount = voxelCountFor(this.voxelDim);
         for (const region of REGION_NAMES) this.masks.set(region, this._makeMask(region));
         this.posteriorMask = this._combineMasks(['occipitalLeft', 'occipitalRight', 'parietalLeft', 'parietalRight']);
         this.frontalMask = this._combineMasks(['frontalLeft', 'frontalRight', 'parietalLeft', 'parietalRight']);
@@ -81,16 +100,16 @@ export class TensorResampler {
     _makeMask(region) {
         const VOXEL_DIM = this.voxelDim;
         const VOXEL_COUNT = this.voxelCount;
-        const [cx, cy, cz] = CENTERS[region];
+        const [cx, cy, cz] = regionCenter(region, this.atlas);
         const sigma = region === 'deep' ? 0.42 : 0.34;
         const mask = new Float32Array(VOXEL_COUNT);
         let index = 0;
         for (let z = 0; z < VOXEL_DIM; z++) {
-            const wz = (z / (VOXEL_DIM - 1)) * 2 - 1;
+            const wz = (z / VOXEL_DIM) * 2 - 1;
             for (let y = 0; y < VOXEL_DIM; y++) {
-                const wy = (y / (VOXEL_DIM - 1)) * 2 - 1;
+                const wy = (y / VOXEL_DIM) * 2 - 1;
                 for (let x = 0; x < VOXEL_DIM; x++) {
-                    const wx = (x / (VOXEL_DIM - 1)) * 2 - 1;
+                    const wx = (x / VOXEL_DIM) * 2 - 1;
                     const brain = wx * wx + wy * wy + wz * wz <= 1.0;
                     const d2 = (wx - cx) ** 2 + (wy - cy) ** 2 + (wz - cz) ** 2;
                     mask[index++] = brain ? Math.exp(-d2 / (2 * sigma * sigma)) : 0;

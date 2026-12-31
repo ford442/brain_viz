@@ -40,7 +40,9 @@ import {
 } from '../src/session-format.js';
 import { TensorResampler } from '../src/bci/tensor-resampler.js';
 import { AITensorProjector } from '../src/synaptix-engine.js';
-import { getAnatomicalRegionMeans } from '../src/synaptix-coupling.js';
+import { regionMeans } from '../src/telemetry/field-stats.js';
+import { FieldStatsSampler } from '../src/telemetry/field-stats-sampler.js';
+import { makeProceduralAtlas } from '../src/anatomy/procedural-atlas.js';
 import { BrainGeometry } from '../src/brain-geometry.js';
 
 // --- 1. The module itself ---------------------------------------------------
@@ -191,7 +193,7 @@ assert.throws(() => encodeTensorPayload(new Float32Array(voxelCountFor(32)), 64)
 // --- 5. Downstream consumers follow the dimension ---------------------------
 
 for (const dim of SUPPORTED_VOXEL_DIMS) {
-    const resampler = new TensorResampler(undefined, dim);
+    const resampler = new TensorResampler(undefined, makeProceduralAtlas(dim));
     const projected = resampler.project({ quality: 1, bands: { alpha: 1, beta: 1, gamma: 1 }, channels: {} });
     assert.equal(projected.length, voxelCountFor(dim), `TensorResampler must emit ${dim}³`);
 
@@ -201,7 +203,7 @@ for (const dim of SUPPORTED_VOXEL_DIMS) {
 
     // Region means are computed over whatever grid they are handed.
     const field = new Float32Array(voxelCountFor(dim)).fill(1);
-    const means = getAnatomicalRegionMeans(field);
+    const means = regionMeans(field, makeProceduralAtlas(dim));
     for (const [region, value] of Object.entries(means)) {
         assert.ok(Math.abs(value - 1) < 1e-6, `${region} mean at ${dim}³ should be 1, got ${value}`);
     }
@@ -251,6 +253,7 @@ class StubGPURenderer {
         this._lastHumanTensor = new Float32Array(this.voxelCount).fill(0.4);
         this._lastAITensor = new Float32Array(this.voxelCount).fill(0.2);
         this.device = makeStubDevice();
+        this.fieldStats = new FieldStatsSampler();
         this.wasmEngine = null;
         this.wasmMode = false;
         this.log = [];
@@ -265,6 +268,8 @@ class StubGPURenderer {
     createComputeBindGroup() { this.log.push('computeBindGroup'); }
     // [Clipmap] The fine-brick step reads the coarse tensors through its own bind groups.
     createBrickBindGroups() { this.log.push('brickBindGroups'); }
+    // [Telemetry] So does the statistics pass.
+    createFieldStatsBindGroup() { this.log.push('fieldStatsBindGroup'); }
 }
 applyGPUResolution(StubGPURenderer);
 
@@ -285,7 +290,7 @@ assert.ok(Math.abs(gpu._lastHumanTensor[voxelCountFor(64) >> 1] - 0.4) < 1e-6,
 assert.deepEqual(
     gpu.log,
     ['discardSteps', 'destroy:tensor', 'destroy:ai', 'destroy:fiber', 'createBuffers', 'rebuildGeometry',
-     'renderBindGroups', 'computeBindGroup', 'brickBindGroups'],
+     'renderBindGroups', 'computeBindGroup', 'brickBindGroups', 'fieldStatsBindGroup'],
     'buffers must be recreated before the bind groups that capture them'
 );
 
@@ -317,6 +322,7 @@ class StubGLRenderer {
         this._lastHumanTensor = new Float32Array(this.voxelCount).fill(0.7);
         this._lastAITensor = new Float32Array(this.voxelCount);
         this._nextHumanTensor = new Float32Array(this.voxelCount);
+        this.fieldStats = new FieldStatsSampler();
         this._normalizedFiberAffinity = 'stale';
         this.log = [];
         this.meshBuffers = { tensorPosition: 'p', tensorColorSize: 'c' };

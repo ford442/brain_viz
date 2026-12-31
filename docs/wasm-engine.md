@@ -382,8 +382,8 @@ The proxy picks by `chooseTensorHandoff(crossOriginIsolated, typeof SharedArrayB
 Either way **the array `getTensorData()` returns is valid until the next
 `requestSteps()`/`getTensorData()` call** — use it synchronously
 (`queue.writeBuffer` and `TypedArray.set` copy at call time), never keep it.
-The render loop keeps `_lastHumanTensor` for SynaptiX and uploads that, never
-the view. Why a shared read never races the worker's write is spelled out at
+The render loop copies it into its own `_lastHumanTensor` (private to the
+renderer; `docs/field-telemetry.md`) and uploads that, never the view. Why a shared read never races the worker's write is spelled out at
 the top of `src/wasm-engine-proxy.js`; `tests/test_wasm_engine_worker.js`
 runs both handoffs through an in-process worker (one frame behind, coalescing,
 epoch discard, input order, zero-copy detach, alternating slots).

@@ -126,6 +126,7 @@ export class WasmEngineProxy {
         this._seq = 0;          // seq of the newest batch requested
         this._epoch = 0;        // bumped when the field is reset/overwritten
         this._busy = false;     // a batch is in flight
+        this._inFlightSteps = 0; // steps in that batch
         /** TensorParams images requested while busy: the next batch. @type {ArrayBuffer[]} */
         this._pending = [];
         this._stepErrorLogged = false;
@@ -216,6 +217,11 @@ export class WasmEngineProxy {
      */
     get stepCapacity() {
         return Math.max(0, substepLimit(this.lastStepMs) - this._pending.length);
+    }
+
+    /** Steps asked for that the newest field does not have yet. */
+    get stepsOwed() {
+        return this._pending.length + (this._busy ? this._inFlightSteps : 0);
     }
 
     /**
@@ -384,9 +390,11 @@ export class WasmEngineProxy {
         const worker = this._worker;
         if (!worker) return;
         const params = concatImages(this._pending);
+        const steps = this._pending.length;
         this._seq = (this._seq + 1) | 0;
         if (this._ctrl) {
             this._busy = true;
+            this._inFlightSteps = steps;
             this._pending = [];
             worker.postMessage({ type: 'step', seq: this._seq, epoch: this._epoch, params }, [params]);
             return;
@@ -394,6 +402,7 @@ export class WasmEngineProxy {
         const buffer = this._free.pop();
         if (!buffer) return; // cannot happen with one step in flight; stay idle rather than throw
         this._busy = true;
+        this._inFlightSteps = steps;
         this._pending = [];
         worker.postMessage({ type: 'step', seq: this._seq, epoch: this._epoch, params, buffer }, [params, buffer]);
     }

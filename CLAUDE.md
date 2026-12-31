@@ -27,6 +27,7 @@ npm run verify:webgpu-routine  # WebGPU (SwiftShader) routine playback check
 npm run verify:webgpu-styles   # WebGPU (SwiftShader) per-style screenshots vs verification/goldens/ (-- --update)
 npm run verify:gpu-context     # WebGPU/WebGL context hardening: capabilities, reduced adapter, lazy pipelines, shader diagnostics, HDR, WebGL context loss
 npm run verify:region-atlas    # WebGPU (SwiftShader) + WebGL2: region atlas upload, setVoxelDim(48|64) resampling + bind-group rebuild, clipmap brick
+npm run verify:field-stats     # WebGPU (SwiftShader) + WebGL2: GPU region statistics vs the CPU twin, readback ring, highlight, Scope tab
 npm run verify:sim-clock       # WebGPU (SwiftShader) + WebGL2: same field at any frame rate, two stimuli in one frame, hidden tab, canvas at DPR 2
 npm run check:facade           # Both renderer backends implement src/renderer-contract.js
 npm run dev                    # Start dev server (http://localhost:5173)
@@ -351,7 +352,13 @@ allows four storage buffers per stage and none in the vertex stage.
 3. The label texture is a §3c `voxelDim`-sized resource: created in
    `createTensorStorageBuffers()`, resampled (regenerated, or mode-filtered)
    by `setVoxelDim()`, and every bind group holding it rebuilt.
-4. Atlas-driven visuals are **illustrative, not diagnostic**
+4. **Read the field through `renderer.getFieldStats()` / `subscribeFieldStats()`**
+   (per label, per lobe, whole field; `docs/field-telemetry.md`), never through
+   `_lastHumanTensor`, which is private to the renderers and stale on WebGPU. A new
+   statistic goes into `src/telemetry/field-stats.js` and
+   `src/shaders/field-stats-compute.js` together; `npm run verify:field-stats`
+   compares them. Never await a readback in the render loop.
+5. Atlas-driven visuals are **illustrative, not diagnostic**
    (`docs/SCIENTIFIC_ACCURACY_REPORT.md`). Never present one as clinical.
 
 ### 3g. Small First Load, Designed Failures
@@ -505,6 +512,7 @@ npm run dev
 - **docs/webgl-fallback.md** / **docs/wasm-engine.md** — WebGL2 fallback and WASM hybrid engine details
 - **docs/performance.md** — First-load and bundle budgets, caching policy, frame-time table, soak test, what happens on each kind of failure
 - **docs/nwroutine.md** — `.nwroutine` packages, the built-in gallery, the import sandbox and fork lineage
+- **docs/field-telemetry.md** — Region statistics of the field: API, GPU pass and CPU twin, tolerance, Scope tab, `field.*` signals
 - **docs/anatomy.md** — Anatomy as data: the region atlas (labels + table), the procedural default, and the phase plan for loaded atlases, meshes and tractography
 - **docs/personality.md** — Personality records (Weeks on Fire characters, Jokesters impersonations): schema, adapters, the Persona tab and the seed/sustain loader
 - **.github/copilot-instructions.md** — Comprehensive guide for AI agents

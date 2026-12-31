@@ -31,6 +31,8 @@ struct VertexOutput {
     @location(9) fiberFlags: vec2<f32>,
     // [Clipmap] Model-space (field-space) position, for per-fragment brick reads.
     @location(10) modelPos: vec3<f32>,
+    // [Telemetry] 1 in the region the Scope tab points at.
+    @location(11) highlight: f32,
 }
 
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
@@ -192,6 +194,10 @@ fn main(input: VertexInput, @builtin(vertex_index) vertexIndex: u32) -> VertexOu
     output.position = uniforms.mvpMatrix * vec4<f32>(finalPos, 1.0);
     output.worldPos = (uniforms.modelMatrix * vec4<f32>(finalPos, 1.0)).xyz;
     output.modelPos = finalPos;
+    output.highlight = 0.0;
+    if (uniforms.regionHighlight != 0.0) {
+        output.highlight = regionHighlighted(regionLabelAt(input.position), uniforms.regionHighlight);
+    }
     output.normal = normalize((uniforms.modelMatrix * vec4<f32>(finalNormal, 0.0)).xyz);
     output.color = finalColor;
     output.activity = activity;
@@ -297,10 +303,17 @@ struct FragmentInput {
     @location(8) fiberTangent: vec3<f32>,
     @location(9) fiberFlags: vec2<f32>,
     @location(10) modelPos: vec3<f32>,
+    @location(11) highlight: f32,
 }
 
 @fragment
 fn main(input: FragmentInput) -> @location(0) vec4<f32> {
+    let color = shadeBrain(input);
+    let tint = clamp(input.highlight, 0.0, 1.0);
+    return vec4<f32>(mix(color.rgb, vec3<f32>(1.0, 0.78, 0.25), tint * 0.55), max(color.a, tint * 0.45));
+}
+
+fn shadeBrain(input: FragmentInput) -> vec4<f32> {
     // V2.2 Clipping: Discard pixels behind plane
     if (input.clipDist < 0.0) { discard; }
 

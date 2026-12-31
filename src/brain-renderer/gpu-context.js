@@ -327,6 +327,8 @@ const GPU_BUFFER_KEYS = [
     'sparkInstanceBuffer', 'sparkQuadBuffer',
     'immuneInstanceBuffer', 'immuneQuadBuffer',
     'synaptixBridgeBuffer',
+    // [Telemetry] src/brain-renderer/field-stats.js
+    'fieldStatsBuffer', 'fieldStatsReadbackA', 'fieldStatsReadbackB', 'fieldStatsReadbackC',
     // [Clipmap] src/brain-renderer/clipmap.js
     'brickUniformBuffer', 'patchVertexBuffer', 'patchIndexBuffer', 'patchSomaBuffer'
 ];
@@ -371,7 +373,9 @@ export function destroyGPUResources(renderer) {
         'brickComputePipeline', 'brickBindGroupLayout', 'brickBindGroup',
         'brickRestrictPipeline', 'brickRestrictBindGroupLayout', 'brickRestrictBindGroup',
         'brickCorrectPipeline', 'brickCorrectBindGroupLayout', 'brickCorrectBindGroup',
-        'patchPipeline', 'patchSomaPipeline', 'patchImpostorPipeline', 'brickSampler'
+        'patchPipeline', 'patchSomaPipeline', 'patchImpostorPipeline', 'brickSampler',
+        // [Telemetry]
+        'fieldStatsPipeline', 'fieldStatsBindGroupLayout', 'fieldStatsBindGroup'
     ]) {
         if (key in renderer) renderer[key] = null;
     }
@@ -385,13 +389,14 @@ export function destroyGPUResources(renderer) {
  *   brick — the fine-brick compute passes
  *   scene — the main render pass
  *   post  — the post-processing pass to the swap chain
+ *   stats — the region statistics pass, on the frames that sample the field
  */
 const GPU_COMPUTE_SPANS = Object.freeze(['field', 'brick']);
 // [Sim Clock] A frame encodes one compute pass per substep at most, each with
 // its own slots ('field', 'field#1', …), summed per span in the readback.
 const GPU_TIMER_SPANS = Object.freeze([
     ...GPU_COMPUTE_SPANS.flatMap((span) => Array.from({ length: MAX_SUBSTEPS }, (_, i) => spanSlot(span, i))),
-    'scene', 'post',
+    'scene', 'post', 'stats',
 ]);
 const GPU_RENDER_SPANS = Object.freeze(['scene', 'post']);
 
@@ -437,7 +442,9 @@ export function spanDurationsMs(times, spans, written) {
  *   lastFrameMs   — render passes (scene + post). The name predates compute
  *                   timing and is kept for what it always meant: draw time.
  *   lastComputeMs — compute passes (coarse field + fine brick).
- *   lastTotalMs   — both.
+ *   lastTotalMs   — both, and the statistics pass when the frame had one.
+ *   lastStatsMs   — the last statistics pass measured. Not in lastComputeMs: the
+ *                   step cost and the substep cap come from that.
  *   lastSpanMs    — each pass on its own.
  *
  * Timestamps resolve asynchronously; only one readback is in flight at a
@@ -461,6 +468,8 @@ export class GPUTimer {
         this.lastTotalMs = null;
         /** @type {Record<string, number>|null} */
         this.lastSpanMs = null;
+        /** @type {number|null} */
+        this.lastStatsMs = null;
         /** Compute time per field step, from the last frame that took any. @type {number|null} */
         this.lastStepMs = null;
         this.samples = 0;
@@ -543,7 +552,8 @@ export class GPUTimer {
             this.lastSpanMs = ms;
             this.lastComputeMs = GPU_COMPUTE_SPANS.reduce((sum, span) => sum + (ms[span] || 0), 0);
             this.lastFrameMs = GPU_RENDER_SPANS.reduce((sum, span) => sum + (ms[span] || 0), 0);
-            this.lastTotalMs = this.lastComputeMs + this.lastFrameMs;
+            if (spansWritten.has('stats')) this.lastStatsMs = ms.stats;
+            this.lastTotalMs = this.lastComputeMs + this.lastFrameMs + (ms.stats ?? 0);
             if (steps) this.lastStepMs = this.lastComputeMs / steps;
             this.samples++;
             this._reading = false;

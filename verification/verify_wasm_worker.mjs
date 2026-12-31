@@ -109,14 +109,15 @@ try {
                 };
             }
         }
-        const sum = () => renderer._lastHumanTensor.reduce((a, b) => a + b, 0);
+        const sum = async () => (await renderer.getVoxelDataSnapshot()).reduce((a, b) => a + b, 0);
         // Activity to step: a stimulus at the start of the window.
         renderer.injectStimulus(0.3, 0.1, 0.2, 1.0, 0.0);
-        const sumBefore = sum();
+        const sumBefore = await sum();
         const stepsBefore = engine.stepsCompleted ?? 0;
         const start = performance.now();
         await new Promise((r) => setTimeout(r, windowMs));
         const end = performance.now();
+        const sumAfter = await sum();
         restore.forEach((fn) => fn());
         const tasks = rec.longTasks.filter((t) => t.start >= start && t.start < end);
         const frames = rec.frames.filter((t) => t >= start && t < end).length;
@@ -133,7 +134,7 @@ try {
             lastStepMs: engine.lastStepMs ?? null,
             threads: engine.threadCount ?? null,
             handoff: engine.handoff ?? null,
-            fieldChanged: wasm ? Math.abs(sum() - sumBefore) > 1e-3 : null,
+            fieldChanged: wasm ? Math.abs(sumAfter - sumBefore) > 1e-3 : null,
         };
     }, { wasm, windowMs: WINDOW_MS, longTaskMs: LONG_TASK_MS });
 

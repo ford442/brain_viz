@@ -21,6 +21,7 @@ export function applyRegionAtlasMethods(Klass) {
          */
         setRegionAtlas(atlas) {
             this.regionAtlas = regionAtlasAt(atlas, this.voxelDim);
+            this.fieldStats.invalidate();
             return this.regionAtlas;
         },
 

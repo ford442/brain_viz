@@ -88,7 +88,7 @@ export const METRICS = {
     flowResonance: {
         label: 'Flow / Resonance',
         sample: (ctx) => {
-            const stats = ctx.synaptixEngine?.computeResonanceStats?.(ctx.renderer?._lastHumanTensor);
+            const stats = ctx.synaptixEngine?.computeResonanceStats?.();
             if (stats && (stats.resonance || stats.humanEnergy || stats.aiEnergy)) {
                 return clamp01(stats.resonance / 100);
             }

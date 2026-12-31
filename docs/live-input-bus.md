@@ -66,6 +66,7 @@ already-updated public state.
 | `training` | `calm`, `occipitalAlpha`, `flowResonance` | `training-engine.js`'s `METRICS` samplers, independent of whether a course is running |
 | `midi` | `cc0`–`cc127`, `note` | MIDI control changes and note velocity, normalized to 0–1 |
 | `hr` | `hr`, `bpm` | Bluetooth Heart Rate Measurement; `hr` maps 40–180 BPM to 0–1 and clamps, `bpm` is the raw measurement |
+| `field`, `field.<region>` | `mean`, `variance`, `peak`, `active`, `ai_mean`, `correlation` | The simulated field's own statistics ([`field-telemetry.md`](field-telemetry.md)): the whole field, the five lobes (`field.frontal`, …), and every label of the region atlas in effect (`prefrontal-left` is `field.prefrontal_left`). Sampled only while a routine plays or a mapping reads one |
 | `external` | packet channel names | Most recent valid WebSocket JSON packet |
 
 Use the Live tab's MIDI and heart-rate buttons to request device access with a

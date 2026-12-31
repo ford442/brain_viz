@@ -4,8 +4,6 @@
 // SonificationEngine turns live brain-activity state (tensor stats per lobe,
 // neuromodulator retention bias, style, flowSpeed) into an ambient,
 // continuously-generated soundscape. Requires no microphone permission.
-import { computeLobeStats } from './tensor-utils.js';
-import { inferVoxelDim, normalizeVoxelDim } from './voxel-dim.js';
 
 export const SONIFICATION_PRESETS = {
     meditation: {
@@ -61,8 +59,6 @@ const LOBE_LAYERS = {
     occipital: { ratio: 2.0,    pan: 0.6 }
 };
 
-const LOBE_POLL_INTERVAL_MS = 200; // GPU tensor readback is too costly per-frame
-
 export class SonificationEngine {
     constructor(audioReactor = null) {
         this.audioReactor = audioReactor; // optional mutex/mix-bus reference
@@ -77,10 +73,6 @@ export class SonificationEngine {
         this.layers = {}; // lobe -> { osc, gain, panner }
         this.noise = null; // { source, filter, gain }
         this.binaural = null; // { oscL, oscR, panL, panR, gain }
-
-        this.lobeStats = null;
-        this._pendingSnapshot = false;
-        this._lastPollTime = 0;
     }
 
     async start() {
@@ -183,10 +175,10 @@ export class SonificationEngine {
     }
 
     // Called every animation frame from the main update loop.
-    update(renderer, player, synaptixEngine, timestampMs = performance.now()) {
+    update(renderer, player, synaptixEngine) {
         if (!this.isActive || !renderer) return;
 
-        this._pollLobeStats(renderer, timestampMs);
+        const regions = renderer.getFieldStats?.()?.regions;
 
         const cfg = SONIFICATION_PRESETS[this.currentPreset];
         const p = renderer.params || {};
@@ -198,7 +190,7 @@ export class SonificationEngine {
         const isSynaptiX = (p.style ?? 0) >= 4.0;
         let resonance = 100;
         if (isSynaptiX && synaptixEngine?.computeResonanceStats) {
-            const stats = synaptixEngine.computeResonanceStats(renderer._lastHumanTensor);
+            const stats = synaptixEngine.computeResonanceStats();
             resonance = stats?.resonance ?? 100;
         }
 
@@ -212,7 +204,7 @@ export class SonificationEngine {
         };
 
         for (const [lobe, layer] of Object.entries(this.layers)) {
-            const stat = this.lobeStats?.[lobe];
+            const stat = regions?.[lobe]?.human;
             const activation = stat ? Math.max(0, Math.min(1, stat.mean)) : 0;
             const variance = stat ? stat.variance : 0;
             const retentionNorm = Math.max(0, Math.min(1, (retention[lobe] + 1) / 3));
@@ -250,21 +242,6 @@ export class SonificationEngine {
         // is also running so neither channel is fighting to dominate the mix.
         const mixFactor = this.audioReactor?.isActive ? 0.5 : 1.0;
         return base * mixFactor;
-    }
-
-    async _pollLobeStats(renderer, timestampMs) {
-        if (this._pendingSnapshot) return;
-        if (timestampMs - this._lastPollTime < LOBE_POLL_INTERVAL_MS) return;
-        this._lastPollTime = timestampMs;
-        this._pendingSnapshot = true;
-        try {
-            const snapshot = await renderer.getVoxelDataSnapshot();
-            if (snapshot) this.lobeStats = computeLobeStats(snapshot, normalizeVoxelDim(renderer.voxelDim, inferVoxelDim(snapshot)));
-        } catch (e) {
-            // GPU readback can fail transiently (e.g. context loss) — skip this poll.
-        } finally {
-            this._pendingSnapshot = false;
-        }
     }
 
     _buildLobeLayers() {

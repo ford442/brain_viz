@@ -136,6 +136,7 @@ export class BCISession {
         if (!features) return;
         this.latestFeatures = features;
         this.recorder.appendFeatures(features);
+        this.resampler.setAtlas(this.renderer.getRegionAtlas());
         const tensor = this.resampler.project(features);
         this._commitTensor(tensor, features.timestamp);
         this._checkThresholds(features);
