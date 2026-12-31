@@ -262,9 +262,8 @@ for (const [name, source, labelBinding, tableBinding] of [
 // 10. The procedural lobe rules exist in exactly one place. They used to be
 //     written in the JS reference, the C++ engine and WGSL; a copy that comes
 //     back would silently disagree with the atlas the moment a real one loads.
-//     (Other lobe classifiers — computeLobeStats, SynaptiX coupling — use their
-//     own, different cut-offs for statistics; they are not §3.1 and do not
-//     match these patterns.)
+//     The same goes for any other cut-off that says where a lobe is: statistics,
+//     coupling, phantoms and BCI projection read the atlas too (docs/anatomy.md).
 // ---------------------------------------------------------------------------
 await test('The procedural lobe rules exist in exactly one place. They used to be written in the JS reference, the C++ engine and WGSL; a copy that comes back would silently disagree with the atlas the moment a real one loads', async () => {
     const RULES = [
@@ -274,6 +273,18 @@ await test('The procedural lobe rules exist in exactly one place. They used to b
         ['parietal y > 0.6', /(?:\.|\bw)y\s*>\s*(?:fr\()?0\.6(?:f|\b)/],
     ];
     const HOME = 'src/anatomy/procedural-atlas.js';
+    // A field position (wx, wy, wz) held against a fraction is a lobe by another
+    // name: `wz > 0.3`, `Math.abs(wx) > 0.4`, `0.3 - wz`, `Math.max(0, wy - 0.25)`.
+    const LITERAL = String.raw`-?(?:fr\()?0?\.\d+f?`;
+    const POSITION = String.raw`(?:(?:Math\.|std::)?f?abs\(\s*w[xyz]\s*\)|\bw[xyz]\b)`;
+    const CUTOFFS = [
+        new RegExp(String.raw`${POSITION}\s*[<>]=?\s*${LITERAL}`),
+        new RegExp(String.raw`(?<![\w.])${LITERAL}\s*[<>]=?\s*${POSITION}`),
+        new RegExp(String.raw`max\(\s*0(?:\.0)?f?,\s*(?:${POSITION}\s*[-+]\s*${LITERAL}|${LITERAL}\s*-\s*${POSITION})`),
+    ];
+    for (const sample of ['if (wz > 0.3) {', 'Math.abs(wx) > 0.4', 'Math.max(0, wz + 0.3) ** 2', 'Math.max(0, 0.3 - wy)', 'Math.max(0, wz - 0.3) / 0.7', 'wz < -0.5f']) {
+        assert.ok(CUTOFFS.some((re) => re.test(sample)), `test premise: the guard recognises "${sample}"`);
+    }
     const files = [];
     const walk = (dir) => {
         for (const entry of readdirSync(dir)) {
@@ -288,8 +299,13 @@ await test('The procedural lobe rules exist in exactly one place. They used to b
     for (const path of files) {
         const rel = relative(root, path).split('\\').join('/');
         const text = readFileSync(path, 'utf8');
+        const code = text.split('\n').filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join('\n');
+        if (rel !== HOME) {
+            for (const re of CUTOFFS) {
+                assert.doesNotMatch(code, re, `${rel} decides where a lobe is with a cut-off of its own. Read the region atlas, or regionShapes() for its extent.`);
+            }
+        }
         for (const [rule, re] of RULES) {
-            const code = text.split('\n').filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join('\n');
             if (!re.test(code)) continue;
             if (rel === HOME) homeHits.push(rule);
             else assert.fail(`${rel} contains the §3.1.1 ${rule} rule. The procedural lobes are data now: ` +

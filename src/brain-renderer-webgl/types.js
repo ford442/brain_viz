@@ -51,6 +51,7 @@
  * @property {() => Object} getSynaptiXPerformanceStats
  *
  * @property {() => void} updateDynamicBuffers
+ * @property {(worldPos: ArrayLike<number>) => number} highlightAt
  * @property {() => void} updateBridgeBuffers
  * @property {() => void} updateImmuneParticles
  * @property {() => void} updatePathwayStateBuffer - From src/pathway-renderer.js (shared with WebGPU).
@@ -61,6 +62,7 @@
  * @property {() => void} prepareFiberAffinities
  * @property {(stimuli: import('../stimulus-queue.js').StepStimuli) => Object} collectFieldParams
  * @property {(stimuli: import('../stimulus-queue.js').StepStimuli) => void} updateTensorSimulation - One field step.
+ * @property {() => void} sampleFieldStats - The CPU twin of the WebGPU statistics pass, when a sample is due.
  *
  * @property {boolean} [xrPresenting] - Set by webxr-manager.js.
  * @property {(timestamp?: number) => void} advanceSimulation - This frame's field steps (lifecycle.js).

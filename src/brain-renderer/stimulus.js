@@ -56,6 +56,8 @@ export function applyStimulusMethods(Target) {
         // Instantly clear the volumetric tensor data
         const emptyData = new Float32Array(this.voxelCount);
         this._lastHumanTensor.fill(0);
+        this._cpuFieldIsNewest = true;
+        this.fieldStats.invalidate();
         this.stimulusQueue.clear();
         this.discardPlannedSteps();
         if (this.device && !this.isContextLost) this.device.queue.writeBuffer(this.tensorBuffer, 0, emptyData);
@@ -65,6 +67,8 @@ export function applyStimulusMethods(Target) {
 
     Target.prototype.enableWasmMode = async function() {
         const ok = await this.wasmEngine.init();
+        // The seed below reads the CPU copy, which GPU steps leave behind.
+        if (ok) await this.getVoxelDataSnapshot();
         if (ok) {
     this.wasmMode = true;
     // Hand the engine the same tract geometry the compute shader reads, and

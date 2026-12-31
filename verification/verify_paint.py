@@ -34,9 +34,13 @@ def launch_dev_server() -> subprocess.Popen:
 
 def tensor_sum(page) -> float:
     return page.evaluate(
-        "() => Array.from(window.routineEngine.renderer._lastHumanTensor)"
+        "async () => (await window.routineEngine.renderer.getVoxelDataSnapshot())"
         ".reduce((a, b) => a + b, 0)"
     )
+
+
+def injections(page) -> int:
+    return page.evaluate("() => window.__injections")
 
 
 def stimulus_pos(page):
@@ -98,6 +102,11 @@ def verify() -> None:
             page.wait_for_timeout(1000)
             baseline_sum = tensor_sum(page)
 
+            page.evaluate(
+                "() => { const r = window.routineEngine.renderer; const inject = r.injectStimulus; window.__injections = 0;"
+                " r.injectStimulus = function (...args) { window.__injections++; return inject.apply(this, args); }; }"
+            )
+
             # Drag stroke across two distinct points on the canvas.
             point_a = (box["x"] + box["width"] * 0.3, box["y"] + box["height"] * 0.4)
             point_b = (box["x"] + box["width"] * 0.7, box["y"] + box["height"] * 0.6)
@@ -139,18 +148,19 @@ def verify() -> None:
             if not disabled:
                 raise AssertionError("Paint mode did not disable after clicking #paint-toggle again")
 
-            after_disable_sum = tensor_sum(page)
+            # Count what the drag injects: the field's energy rises and falls by
+            # itself, so two sums taken a second apart say nothing about it.
+            enabled_injections = injections(page)
             page.mouse.move(*point_a)
             page.mouse.down()
             page.mouse.move(*point_b, steps=10)
             page.wait_for_timeout(300)
             page.mouse.up()
-            post_disable_sum = tensor_sum(page)
-            if post_disable_sum > after_disable_sum + 0.01:
-                raise AssertionError(
-                    "Tensor energy increased from a drag after disabling paint mode "
-                    f"(before={after_disable_sum:.4f}, after={post_disable_sum:.4f})"
-                )
+            disabled_injections = injections(page) - enabled_injections
+            if disabled_injections:
+                raise AssertionError(f"A drag after disabling paint mode still injected {disabled_injections} stimuli")
+            if not enabled_injections:
+                raise AssertionError("The drag with paint mode on went uncounted, so this check proves nothing")
 
             if errors:
                 hard_errors = [

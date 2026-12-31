@@ -20,6 +20,9 @@ import { applySimulationMethods } from './sim-frame.js';
 import { StimulusQueue } from './stimulus-queue.js';
 import { RenderScale, applyRenderScaleMethods } from './render-scale.js';
 import { applyFieldPassMethods } from './brain-renderer/field-pass.js';
+import { applyFieldStatsMethods } from './brain-renderer/field-stats.js';
+import { applyFieldTelemetryMethods } from './telemetry/field-telemetry.js';
+import { FieldStatsSampler } from './telemetry/field-stats-sampler.js';
 import { DEFAULT_VOXEL_DIM, voxelCountFor } from './voxel-dim.js';
 import { createDefaultRendererParams } from './renderer-params.js';
 import { pendingCapabilities } from './renderer-capabilities.js';
@@ -128,12 +131,20 @@ export class BrainRenderer {
         // switch never needs a new device. Default is unchanged at 32³.
         this.voxelDim = DEFAULT_VOXEL_DIM;
         this.voxelCount = voxelCountFor(this.voxelDim);
+        // [Telemetry] Private: the CPU copy of the field, which GPU steps leave
+        // behind. App code reads getFieldStats() or getVoxelDataSnapshot().
         this._lastHumanTensor = new Float32Array(this.voxelCount);
+        /** Whether that copy is the newest field: true until the next GPU step. */
+        this._cpuFieldIsNewest = true;
         this._lastAITensor = new Float32Array(this.voxelCount);
         // [Anatomy] §3.1 The region atlas the field's regional physics comes
         // from — the procedural lobes until setRegionAtlas() replaces them.
         this.regionAtlas = defaultRegionAtlas(this.voxelDim);
         this.synaptixCouplingState = null;
+        // [Telemetry] Region statistics (docs/field-telemetry.md).
+        this.fieldStats = new FieldStatsSampler();
+        /** highlightCode() of the region the Scope tab points at. */
+        this.regionHighlight = 0;
 
         // [Sim Clock] Simulated time and what each field step consumes, shared by
         // both backends (docs/tensor-physics.md §12, src/sim-frame.js).
@@ -185,5 +196,7 @@ applyClipmapMethods(BrainRenderer);
 applyRegionAtlasMethods(BrainRenderer);
 applyCameraFramingMethods(BrainRenderer);
 applyFieldPassMethods(BrainRenderer);
+applyFieldStatsMethods(BrainRenderer);
+applyFieldTelemetryMethods(BrainRenderer);
 applySimulationMethods(BrainRenderer);
 applyRenderScaleMethods(BrainRenderer);

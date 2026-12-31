@@ -141,6 +141,7 @@ export function applyCoreMethods(Target) {
         this.createRenderBindGroups();
         this.initSynaptiXBridges();
         this.initComputeResources();
+        this.initFieldStats();
         // [Phase 7] Post-Processing layout + sampler.
         this.initPostResources();
 
@@ -203,6 +204,7 @@ export function applyCoreMethods(Target) {
         // instead of restarting from an empty volume.
         this.device.queue.writeBuffer(this.tensorBuffer, 0, this._lastHumanTensor);
         this.device.queue.writeBuffer(this.aiTensorBuffer, 0, this._lastAITensor);
+        this._cpuFieldIsNewest = true;
         return this;
     };
 
@@ -306,6 +308,8 @@ export function applyCoreMethods(Target) {
     return;
         }
         this._lastHumanTensor.set(float32Array);
+        this._cpuFieldIsNewest = true;
+        this.fieldStats.invalidate();
         this.discardPlannedSteps();
         if (!this.device || this.isContextLost) return; // reinitialize() uploads the CPU copy
         this.device.queue.writeBuffer(this.tensorBuffer, 0, float32Array);
@@ -323,7 +327,8 @@ export function applyCoreMethods(Target) {
             this.device.queue.submit([encoder.finish()]);
             await readback.mapAsync(GPUMapMode.READ);
             const tensor = new Float32Array(readback.getMappedRange().slice(0));
-            this._lastHumanTensor.set(tensor);
+            // Something newer may have replaced the field, or its size, meanwhile.
+            if (!this._cpuFieldIsNewest && tensor.length === this.voxelCount) this._lastHumanTensor.set(tensor);
             return tensor;
         } finally {
             if (readback.mapState === 'mapped') readback.unmap();
@@ -337,6 +342,7 @@ export function applyCoreMethods(Target) {
     return false;
         }
         this._lastAITensor.set(float32Array);
+        this.fieldStats.invalidate();
         if (!this.device || this.isContextLost) return true; // reinitialize() uploads the CPU copy
         this.device.queue.writeBuffer(this.aiTensorBuffer, 0, float32Array);
         return true;

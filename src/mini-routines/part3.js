@@ -53,6 +53,20 @@ export const MINI_ROUTINES_PART3 = {
         { time: 3.0, type: 'text', message: 'Descending to Theta', duration: 2.0 },
         { time: 3.0, type: 'binaural', targetBrainwave: 'theta' },
     ],
+    ';': [ // Field Feedback: branches on what the simulated field is doing (docs/field-telemetry.md)
+        { time: 0.0, type: 'text', message: 'Listening to the simulated frontal lobe', duration: 2.0 },
+        { time: 0.0, type: 'camera', target: 'frontal', duration: 2.0 },
+
+        { time: 2.0, if: 'live.field.frontal.mean > 0.05', type: 'text', message: 'Frontal activity is up: letting it settle', duration: 3.0 },
+        { time: 2.0, if: 'live.field.frontal.mean > 0.05', type: 'gaba', intensity: 1.0, duration: 4.0 },
+        { time: 2.0, if: 'live.field.frontal.mean <= 0.05', type: 'text', message: 'Frontal activity is low: stimulating it', duration: 3.0 },
+        { time: 2.0, if: 'live.field.frontal.mean <= 0.05', type: 'stimulus', target: 'frontal', intensity: 2.0 },
+
+        { time: 7.0, if: 'live.field.occipital.mean > 0.02', type: 'text', message: 'Activity has reached the occipital lobe', duration: 3.0 },
+        { time: 7.0, if: 'live.field.occipital.mean <= 0.02', type: 'text', message: 'The occipital lobe stayed quiet', duration: 3.0 },
+        { time: 10.0, type: 'calm' },
+        { time: 10.0, type: 'camera', target: 'overview', duration: 2.0 },
+    ],
     'neuro_inflammation_cleanup': [ // was a separate 'i' keydown listener in main.js
         { time: 0, type: 'text', message: 'Neuro-inflammation', duration: 2 },
         { time: 0, type: 'neuro_inflammation', target: 'frontal', intensity: 1.2, duration: 4 },

@@ -27,6 +27,8 @@ function makeRenderer() {
         params: { flowSpeed: 4, colorShift: 0 },
         setParams(patch) { Object.assign(this.params, patch); },
         setCameraParams(patch) { if (patch.zoom !== undefined) this.zoom = patch.zoom; },
+        getRegionAtlas: () => ({ regions: [] }),
+        getFieldStats: () => null,
     };
 }
 

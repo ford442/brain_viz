@@ -112,7 +112,7 @@ await test('heavyMetal (and every uniform-fed param) reaches the GPU', async () 
     // Uniforms the CPU fills from somewhere other than renderer.params.
     const DERIVED_RENDER = new Set(['mvpMatrix', 'modelMatrix', 'time', 'slicePlane', 'lightDir', 'zoom', 'synaptiXActive',
         'tmsCenter', 'lesionCenter', 'voxelDim', 'pixelRatio', 'brickLatticeOrigin', 'brickWeight', 'brickLatticeDim', 'brickDim',
-        'brickFineSteps', 'lodLoad', 'patchAxis', 'patchBlend', 'patchCosInner', 'patchCosOuter']);
+        'brickFineSteps', 'lodLoad', 'patchAxis', 'patchBlend', 'patchCosInner', 'patchCosOuter', 'regionHighlight']);
     for (const { name } of RENDER_UNIFORM_LAYOUT) {
         if (DERIVED_RENDER.has(name)) continue;
         assert.ok(Number.isFinite(DEFAULT_RENDERER_PARAMS[name]), `render uniform ${name} needs a finite default in DEFAULT_RENDERER_PARAMS (else it uploads NaN)`);

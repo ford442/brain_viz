@@ -166,6 +166,7 @@ export function applyUniformsMethods(Target) {
         // shader, so setVoxelDim() takes effect on the next frame.
         uData[R.voxelDim] = this.voxelDim;
         uData[R.pixelRatio] = this.getRenderScaleState().pixelRatio;
+        uData[R.regionHighlight] = this.regionHighlight;
 
         // [Clipmap] Fine brick + cortical patch (src/clipmap/clipmap-controller.js
         // decided this frame's values in updateClipmapFrame()). brickWeight 0

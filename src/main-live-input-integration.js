@@ -12,6 +12,7 @@ import { LiveMidiSource } from './live-midi-source.js';
 import { LiveHrSource } from './live-hr-source.js';
 import { setupLiveInputPanel } from './ui-live-input-panel.js';
 import { appWindow } from './app-window.js';
+import { registerFieldSignals } from './telemetry/field-signals.js';
 
 /** @typedef {Pick<import('./app-context.js').AppContext, 'renderer'|'player'|'audioReactor'|'synaptixEngine'>} LiveInputApp */
 
@@ -77,6 +78,9 @@ export function setupLiveInputIntegration({ renderer, player, audioReactor, syna
             return values;
         },
     });
+
+    // Sources: the field's own region statistics (field.<region>.<stat>).
+    registerFieldSignals(bus, renderer, player);
 
     // Source: Webcam emotion (mock). Provides real-time emotion features like 'stress' and 'calm'
     // to allow for adaptive routines branching on these signals.

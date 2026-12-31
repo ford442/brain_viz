@@ -17,6 +17,7 @@ export function applyLifecycleMethods(Klass) {
         beginXRFrame(timestamp) {
             if (this.isContextLost) return;
             this.advanceSimulation(timestamp);
+            this.sampleFieldStats();
             if (this.geometryDirty && (!this.lastGeometryRebuildTime || timestamp - this.lastGeometryRebuildTime >= this.geometryRebuildIntervalMs)) {
                 this.buildAndUploadGeometry();
             }
@@ -52,6 +53,7 @@ export function applyLifecycleMethods(Klass) {
             this._lastRenderAt = frameAt;
             this.advanceSimulation(timestamp);
             if (this.isContextLost) return;
+            this.sampleFieldStats();
             if (this.geometryDirty && (!this.lastGeometryRebuildTime || performance.now() - this.lastGeometryRebuildTime >= this.geometryRebuildIntervalMs)) {
                 this.buildAndUploadGeometry();
             }
@@ -74,6 +76,7 @@ export function applyLifecycleMethods(Klass) {
                 return;
             }
             this._lastHumanTensor.set(float32Array);
+            this.fieldStats.invalidate();
         },
 
         // Async to match the facade (BrainRenderer's WebGPU implementation awaits
@@ -87,6 +90,7 @@ export function applyLifecycleMethods(Klass) {
                 return false;
             }
             this._lastAITensor.set(float32Array);
+            this.fieldStats.invalidate();
             return true;
         },
 

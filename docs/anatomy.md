@@ -100,18 +100,31 @@ also sends the atlas to the engine, both when you enable WASM mode
 fails if it finds one. Its generator is itself, so 48³ and 64³ are the rules
 evaluated there.
 
-Other lobe classifiers in the codebase are *not* this one and were left alone:
-`computeLobeStats()` (`src/tensor-utils.js`, sonification), the SynaptiX
-coupling regions (`src/synaptix-coupling.js`) and the BCI resampler use their
-own cut-offs for statistics and projection, not for the field's physics.
-Folding them into the atlas is a phase-2 question.
+### One definition of a region
+
+"Frontal" used to mean something different to the physics, to SynaptiX, to
+sonification and to the BCI resampler. All of them read the atlas now, by zone, through
+`src/telemetry/` ([`field-telemetry.md`](field-telemetry.md)), and the guard fails on
+any other cut-off on a voxel position. **Some numbers changed**:
+
+| What | Before | Now |
+| --- | --- | --- |
+| SynaptiX energies, coupling, resonance | cut-offs at ±0.3 and 0.4: share of the volume frontal 34%, occipital 34%, temporal 13%, parietal 11%, deep 8% | the atlas: frontal 31%, occipital 34%, temporal 16%, parietal 5%, deep 13% |
+| Sonification lobe means and variances | nearest axis: temporal 36%, frontal 23%, occipital 21%, parietal 19%, deep 2% | the same atlas shares as SynaptiX |
+| SynaptiX phantoms and the layer projector | placed by the ±0.3 / 0.4 cut-offs | phantoms fill the atlas's own voxels; projected layers follow each region's extent and centre |
+| BCI projection | fixed electrode centres, on a grid spaced by `dim − 1` | same smooth falloff, around the atlas's centroid per hemisphere, on the field's own grid (§4.1). `deep` now covers the zone-0 rest, so its centre moved from y −0.1 to y −0.31 |
+| "Working memory" pattern | frontal from z 0.3, parietal from y 0.25 | from the edge of each lobe in the atlas |
+
+(Shares are of the procedural atlas at 32³.) A recording or a threshold tuned to the old
+numbers needs checking.
 
 ## Tests
 
 | Check | What it proves |
 | --- | --- |
 | `npm test` → `test_tensor_physics.js` | The two pre-atlas fixtures reproduce bit for bit through the lookup; the new `atlas-v1` fixture does too. |
-| `npm test` → `test_region_atlas.js` | Validation, packing, resampling (round trips, ties), the committed `.nwra` atlases match their generators, the no-atlas default, the WGSL bindings, and the one-generator guard. |
+| `npm test` → `test_region_atlas.js` | Validation, packing, resampling (round trips, ties), the committed `.nwra` atlases match their generators, the no-atlas default, the WGSL bindings, and the one-generator guard (which also refuses any other lobe cut-off on a voxel position). |
+| `npm test` → `test_field_stats.js`, `npm run verify:field-stats` | Statistics, coupling, sonification and BCI projection over the atlas; the GPU pass against the CPU twin. |
 | `npm run test:golden` | The C++ engine matches all three fixtures, bit-identical at 1–4 threads; baseline/neuromod hashes unchanged. |
 | `npm run test:wgsl` | The production compute shader matches the CPU reference over the procedural and the shells atlas. |
 | `npm run verify:region-atlas` | In the app: the label texture read back after `setVoxelDim(48/64)` and `setRegionAtlas()`, every bind group rebuilt, the brick stepping with the atlas, and the same on WebGL2. |

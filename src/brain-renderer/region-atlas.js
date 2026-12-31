@@ -75,6 +75,7 @@ export function applyRegionAtlasMethods(Target) {
     Target.prototype.setRegionAtlas = function(atlas) {
         const next = regionAtlasAt(atlas, this.voxelDim);
         this.regionAtlas = next;
+        this.fieldStats.invalidate();
         if (this.device && this.regionLabelTexture && this.regionTableBuffer) {
             this.writeRegionLabels();
             this.writeRegionTable();

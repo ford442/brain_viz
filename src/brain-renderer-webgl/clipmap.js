@@ -49,10 +49,12 @@ export function applyClipmapMethods(Klass) {
                 brickMs: null,
                 sceneMs: null,
                 postMs: null,
+                statsMs: null,
                 cpuFrameMs: this._lastIntervalMs ?? null,
                 cpuEncodeMs: null,
                 // The CPU reference stepper's own cost — the number that scales with voxelDim³ here.
                 cpuFieldStepMs: this._lastFieldStepMs ?? null,
+                cpuStatsMs: this._lastFieldStatsMs,
                 budgetMs: null,
                 pressure: 0,
                 lodLoad: Math.max(0, Math.min(1, Number(this.params?.cognitiveLoad) || 0)),

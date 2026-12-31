@@ -30,7 +30,7 @@ statically: one static import puts it, and all it imports, back in the entry chu
 
 | | Before | Now | Hard limit |
 |---|---|---|---|
-| Entry chunk | 779 kB | 365 kB (97.5 kB gzipped) | 400 kB |
+| Entry chunk | 779 kB | 371 kB (102 kB gzipped) | 400 kB |
 | First visit, gzipped, without the AI path | — | 234.5 kB in 18 files | 260 kB |
 | First visit, ONNX Runtime + model | 25.0 MB + 5.0 MB | not requested | not requested |
 | AI dreaming, on first use | 25.0 MB + 5.0 MB | 12.4 MB + 5.0 MB (3.7 MB + about 4.6 MB gzipped) | ±10 % |

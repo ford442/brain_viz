@@ -19,6 +19,8 @@ import { pendingCapabilities } from './renderer-capabilities.js';
 import { SimClock } from './sim-clock.js';
 import { applySimulationMethods } from './sim-frame.js';
 import { StimulusQueue } from './stimulus-queue.js';
+import { applyFieldTelemetryMethods } from './telemetry/field-telemetry.js';
+import { FieldStatsSampler } from './telemetry/field-stats-sampler.js';
 import { RenderScale, applyRenderScaleMethods } from './render-scale.js';
 import { DEFAULT_VOXEL_DIM, voxelCountFor } from './voxel-dim.js';
 import { BRIDGE_MAX_VERTICES } from './multi-brain-layout.js';
@@ -93,9 +95,16 @@ export class BrainRendererWebGL {
         // ./brain-renderer-webgl/resolution.js. Default unchanged at 32³.
         this.voxelDim = DEFAULT_VOXEL_DIM;
         this.voxelCount = voxelCountFor(this.voxelDim);
+        // Private, as on WebGPU: app code reads getFieldStats() or getVoxelDataSnapshot().
         this._lastHumanTensor = new Float32Array(this.voxelCount);
         this._lastAITensor = new Float32Array(this.voxelCount);
         this.synaptixCouplingState = null;
+        // [Telemetry] Region statistics (docs/field-telemetry.md).
+        this.fieldStats = new FieldStatsSampler();
+        /** @type {number|null} */
+        this._lastFieldStatsMs = null;
+        /** highlightCode() of the region the Scope tab points at. */
+        this.regionHighlight = 0;
         this._nextHumanTensor = new Float32Array(this.voxelCount);
         // [Anatomy] §3.1 The region atlas the CPU field steps with — the
         // procedural lobes until setRegionAtlas() replaces them.
@@ -256,6 +265,7 @@ applyTensorSimMethods(BrainRendererWebGL);
 applyDynamicBufferMethods(BrainRendererWebGL);
 applyDrawMethods(BrainRendererWebGL);
 applyLifecycleMethods(BrainRendererWebGL);
+applyFieldTelemetryMethods(BrainRendererWebGL);
 applyPathwayMethods(BrainRendererWebGL);
 applyResolutionMethods(BrainRendererWebGL);
 applyClipmapMethods(BrainRendererWebGL);

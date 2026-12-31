@@ -6,9 +6,14 @@
 // Future: WebSocket for real-time BCI devices.
 
 import { fitField, normalizeVoxelDim, voxelCountFor } from './voxel-dim.js';
+import { defaultRegionAtlas } from './anatomy/atlas-state.js';
+import { regionShapes } from './telemetry/region-shapes.js';
 import { readBinTensor, readNpyTensor, readRegionSeries, splitFrames } from './tensor-file.js';
 
 const BRAIN_RANGE = 1.6; // World-space brain radius
+
+/** Half the width of the medial band in generateDefaultMode, in ±1 field coordinates. */
+const MIDLINE_HALF_WIDTH = 0.4;
 
 export class TensorPlayer {
     constructor(renderer) {
@@ -75,6 +80,9 @@ export class TensorPlayer {
         const VOXEL_DIM = this.voxelDim; // [Field Resolution] was a module const 32
         const VOXEL_COUNT = voxelCountFor(VOXEL_DIM);
         const dim = VOXEL_DIM;
+        const shapes = regionShapes(this.renderer?.getRegionAtlas?.() ?? defaultRegionAtlas(dim));
+        const frontalEdge = shapes.frontal.both.min[2];
+        const parietalEdge = shapes.parietal.both.min[1];
         const frames = [];
         for (let f = 0; f < numFrames; f++) {
             const data = new Float32Array(VOXEL_COUNT);
@@ -93,10 +101,10 @@ export class TensorPlayer {
                 const dist = Math.sqrt(wx*wx + wy*wy + wz*wz);
                 if (dist > 1.0) { data[z * dim * dim + y * dim + x] = 0; continue; }
 
-                // Frontal (wz > 0.3): encoding + retrieval
-                const frontal = Math.max(0, wz - 0.3) / 0.7;
-                // Parietal (wy > 0.3, any z): maintenance hub
-                const parietal = Math.max(0, wy - 0.25) / 0.75;
+                // From the back edge of the frontal lobe forwards: encoding + retrieval
+                const frontal = Math.max(0, wz - frontalEdge) / (1 - frontalEdge);
+                // From the lower edge of the parietal lobe upwards: maintenance hub
+                const parietal = Math.max(0, wy - parietalEdge) / (1 - parietalEdge);
                 // Hippocampus-like deep medial (near center, slight negative z)
                 const hippo = Math.max(0, 0.3 - dist) / 0.3 * Math.max(0, -wz * 0.5);
 
@@ -210,8 +218,8 @@ export class TensorPlayer {
                 // Slow coherent wave with slight radial phase offset (synchrony)
                 const phase = dist * 1.5; // Small phase delay from center outward
                 const wave = Math.sin(t - phase) * 0.5 + 0.5;
-                // Default-mode network bias: medial + midline structures
-                const medial = Math.max(0, 0.4 - Math.abs(wx)) / 0.4;
+                // Default-mode network bias: a soft band either side of the midline (not a lobe)
+                const medial = Math.max(0, 1 - Math.abs(wx) / MIDLINE_HALF_WIDTH);
                 const activity = wave * (0.3 + medial * 0.5);
 
                 data[z * dim * dim + y * dim + x] = Math.min(1, activity * 0.8);

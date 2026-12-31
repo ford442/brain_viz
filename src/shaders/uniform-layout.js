@@ -126,6 +126,7 @@ export const RENDER_UNIFORM_LAYOUT = [
     // Float32Array; WGSL reads it back through `voxel_dim()` in render-shared.js.
     { name: 'voxelDim', type: 'f32', comment: '[Field Resolution] runtime grid resolution' },
     { name: 'pixelRatio', type: 'f32', comment: '[Render Scale] target pixels per CSS pixel: post effects measured in texels scale by it' },
+    { name: 'regionHighlight', type: 'f32', comment: '[Telemetry] region to tint: 0 none, n label n-1, -n zone n-1' },
     // [Clipmap] The fine brick (docs/field-resolution.md §7). Render shaders
     // turn a model-space position into a fine-lattice coordinate with these,
     // sample the brick's 3D texture (toroidally addressed, repeat sampler) and

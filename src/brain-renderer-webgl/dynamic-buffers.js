@@ -1,11 +1,25 @@
 // @ts-check
-import { clamp01 } from '../webgl-gl-utils.js';
+import { clamp01, mix } from '../webgl-gl-utils.js';
+import { isHighlighted } from '../telemetry/field-telemetry.js';
+import { BRAIN_RANGE } from './constants.js';
 import { computePathwayEmission } from '../pathway-renderer.js';
 import { forEachBridgeVertex } from '../multi-brain-layout.js';
+
+/** Tint of the region the Scope tab points at, as on WebGPU (mesh.js). */
+const HIGHLIGHT_COLOR = [1.0, 0.78, 0.25];
 
 /** @param {import('./types.js').WebGLRendererClass} Klass */
 export function applyDynamicBufferMethods(Klass) {
     Object.assign(Klass.prototype, /** @satisfies {import('./types.js').WebGLMixin} */ ({
+        // How much of the highlight colour a field-space position takes (0 when nothing is highlighted).
+        highlightAt(worldPos) {
+            if (!this.regionHighlight) return 0;
+            const { dim, labels, regions } = this.regionAtlas;
+            const [x, y, z] = [0, 1, 2].map((axis) => Math.min(dim - 1, Math.floor(clamp01((worldPos[axis] / BRAIN_RANGE) * 0.5 + 0.5) * dim)));
+            const label = labels[(z * dim + y) * dim + x];
+            return isHighlighted(this.regionHighlight, label, regions[label].zone) ? 0.55 : 0;
+        },
+
         updateDynamicBuffers() {
             const gl = this.gl;
             this.updateImmuneParticles();
@@ -30,10 +44,11 @@ export function applyDynamicBufferMethods(Klass) {
                 this.meshPositions[i + 0] = pos[0] + normal[0] * displacement;
                 this.meshPositions[i + 1] = pos[1] + normal[1] * displacement;
                 this.meshPositions[i + 2] = pos[2] + normal[2] * displacement;
+                const lit = this.highlightAt(pos);
                 const color = style >= 4.0 ? [0.02 + humanVal * 0.15, 0.28 + humanVal * 0.72, 0.38 + humanVal * 0.62] : this.getFieldColor(humanVal, aiVal, pos, style);
-                this.meshColors[i + 0] = color[0];
-                this.meshColors[i + 1] = color[1];
-                this.meshColors[i + 2] = color[2];
+                this.meshColors[i + 0] = mix(color[0], HIGHLIGHT_COLOR[0], lit);
+                this.meshColors[i + 1] = mix(color[1], HIGHLIGHT_COLOR[1], lit);
+                this.meshColors[i + 2] = mix(color[2], HIGHLIGHT_COLOR[2], lit);
                 if (style >= 4.0) {
                     const partnerDisplacement = aiVal * (0.018 + this.params.amplitude * 0.05);
                     const partnerGain = 0.18 + (this.params.partnerInfluence ?? 0.5) * 0.82;
@@ -74,9 +89,10 @@ export function applyDynamicBufferMethods(Klass) {
                     ? computePathwayEmission(pathwayMeta, pathwayRenderState, vertexPosition, noLesion)
                     : emission;
                 this.pathwayEmissions[vertexIndex] = emission;
-                this.fiberColors[i + 0] = clamp01(baseColor[0] + pathwayColor[0] * emission);
-                this.fiberColors[i + 1] = clamp01(baseColor[1] + pathwayColor[1] * emission);
-                this.fiberColors[i + 2] = clamp01(baseColor[2] + pathwayColor[2] * emission);
+                const lit = this.highlightAt(midpoint);
+                this.fiberColors[i + 0] = clamp01(mix(baseColor[0], HIGHLIGHT_COLOR[0], lit) + pathwayColor[0] * emission);
+                this.fiberColors[i + 1] = clamp01(mix(baseColor[1], HIGHLIGHT_COLOR[1], lit) + pathwayColor[1] * emission);
+                this.fiberColors[i + 2] = clamp01(mix(baseColor[2], HIGHLIGHT_COLOR[2], lit) + pathwayColor[2] * emission);
                 if (isSelectedPathway) {
                     pathwayMetrics.selectedVertexCount++;
                     if (emission > 0.01) pathwayMetrics.emissiveVertexCount++;

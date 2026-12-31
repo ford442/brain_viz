@@ -27,6 +27,7 @@
  * @property {ReturnType<typeof import('./ui-personality-panel.js').setupPersonality>} [personality]
  * @property {import('./training-engine.js').TrainingEngine} [training]
  * @property {import('./live-input-bus.js').LiveInputBus & Disposable} [liveInput]
+ * @property {Disposable} [scope]
  */
 
 /**

@@ -1,15 +1,38 @@
 import { SynaptiXCouplingModel, SYNAPTIX_REGIONS } from './synaptix-coupling.js';
+import { ZONE_REGIONS, regionMeans } from './telemetry/field-stats.js';
+import { regionShapes } from './telemetry/region-shapes.js';
+import { defaultRegionAtlas } from './anatomy/atlas-state.js';
 import { DEFAULT_VOXEL_DIM, fitField, normalizeVoxelDim, voxelCountFor } from './voxel-dim.js';
 import { readBinTensor, readCsvValues, readNpyTensor } from './tensor-file.js';
+
+/** Region an activation lands in, by quarter of the network's depth. */
+const DEPTH_REGIONS = ['occipital', 'temporal', 'parietal', 'frontal'];
+
+/**
+ * How strongly a projected activation shows at a position: full inside the
+ * region's extent, fading outside it and gently away from its centre.
+ * @param {import('./telemetry/region-shapes.js').RegionShape} shape
+ * @param {number[]} p Normalised, −1 to 1.
+ */
+function regionWeight(shape, p) {
+    if (!shape.count) return 0;
+    let outside = 0;
+    let offCentre = 0;
+    for (let axis = 0; axis < 3; axis++) {
+        outside += Math.max(0, shape.min[axis] - p[axis], p[axis] - shape.max[axis]) ** 2;
+        offCentre += (p[axis] - shape.center[axis]) ** 2;
+    }
+    return Math.exp(-outside * 8.0 - offCentre * 1.5);
+}
 
 /**
  * [SynaptiX] AITensorProjector — Maps transformer/ViT activation tensors into the voxelDim³ brain volume.
  *
- * Default anatomical mapping (layer depth → brain region):
- *   Early layers  (0–25%)   → Occipital  (Z < -0.3)   — visual/feature extraction
- *   Lower-mid     (25–50%)  → Temporal   (|X| > 0.4)  — language/sequence
- *   Upper-mid     (50–75%)  → Parietal   (Y > 0.3)    — integration/attention
- *   Deep layers   (75–100%) → Frontal    (Z > 0.3)    — reasoning/decision
+ * Default anatomical mapping (layer depth → region of the atlas in effect):
+ *   Early layers  (0–25%)   → Occipital  — visual/feature extraction
+ *   Lower-mid     (25–50%)  → Temporal   — language/sequence
+ *   Upper-mid     (50–75%)  → Parietal   — integration/attention
+ *   Deep layers   (75–100%) → Frontal    — reasoning/decision
  *
  * Extension point: pass a custom `projectorFn(activation, layerIdx, totalLayers)` to `setProjector()`.
  */
@@ -21,6 +44,8 @@ export class AITensorProjector {
     constructor(voxelDim = DEFAULT_VOXEL_DIM) {
         this.customProjector = null;
         this.voxelDim = normalizeVoxelDim(voxelDim);
+        /** Whose regions to project into; null is the default atlas. @type {Readonly<import('./anatomy/region-atlas.js').RegionAtlas>|null} */
+        this.regionAtlas = null;
     }
 
     setProjector(fn) {
@@ -65,6 +90,8 @@ export class AITensorProjector {
 
         // Determine target region based on layer depth
         const depthRatio = totalLayers > 1 ? layerIndex / (totalLayers - 1) : 0.5;
+        const region = DEPTH_REGIONS[Math.min(DEPTH_REGIONS.length - 1, Math.floor(depthRatio * DEPTH_REGIONS.length))];
+        const { left, right } = regionShapes(this.regionAtlas ?? defaultRegionAtlas(VOXEL_DIM))[region];
         const result = new Float32Array(VOXEL_COUNT);
 
         // Fill volume: interpolate normalized activations across the target region
@@ -78,21 +105,8 @@ export class AITensorProjector {
                 for (let x = 0; x < VOXEL_DIM; x++) {
                     const wx = (x / VOXEL_DIM) * 2.0 - 1.0;
 
-                    // Region mask based on layer depth
-                    let regionWeight = 0.0;
-                    if (depthRatio < 0.25) {
-                        // Occipital: rear of brain (Z < -0.3)
-                        regionWeight = Math.exp(-(Math.max(0, wz + 0.3) ** 2) * 8.0) * Math.exp(-(wx * wx + wy * wy) * 1.5);
-                    } else if (depthRatio < 0.50) {
-                        // Temporal: sides (|X| > 0.4)
-                        regionWeight = Math.exp(-((Math.abs(wx) - 0.6) ** 2) * 6.0) * Math.exp(-(wy * wy + wz * wz) * 1.0);
-                    } else if (depthRatio < 0.75) {
-                        // Parietal: top (Y > 0.3)
-                        regionWeight = Math.exp(-(Math.max(0, 0.3 - wy) ** 2) * 8.0) * Math.exp(-(wx * wx + wz * wz) * 1.5);
-                    } else {
-                        // Frontal: front (Z > 0.3)
-                        regionWeight = Math.exp(-(Math.max(0, 0.3 - wz) ** 2) * 8.0) * Math.exp(-(wx * wx + wy * wy) * 1.5);
-                    }
+                    const p = [wx, wy, wz];
+                    const weight = Math.max(regionWeight(left, p), regionWeight(right, p));
 
                     // Sample from normalized activation using a deterministic hash of position
                     const hash = Math.abs(
@@ -101,7 +115,7 @@ export class AITensorProjector {
                     const actIdx = Math.floor(hash * normalized.length);
                     const actVal = normalized[actIdx];
 
-                    result[idx++] = actVal * regionWeight;
+                    result[idx++] = actVal * weight;
                 }
             }
         }
@@ -133,10 +147,9 @@ export class SynaptiXEngine {
         this.couplingModel = new SynaptiXCouplingModel({ windowSeconds: 2, sampleRate: 10 });
         /** @type {{empathyPulse: {region: string, intensity: number, startedAt: number, endsAt: number}|null, divergenceStorm: {intensity: number, startedAt: number, endsAt: number}|null}} */
         this.effects = { empathyPulse: null, divergenceStorm: null };
-        // The coupling fields are only present when the coupling model produced
-        // the stats (_syncResonanceStats); the legacy fallbacks in
-        // computeResonanceStats() report resonance/energies alone.
-        /** @type {{resonance: number, humanEnergy: number, aiEnergy: number, avatarAEnergy?: number, partnerEnergy?: number, globalCoupling?: number, regions?: Record<string, number>}} */
+        /** @type {import('./telemetry/field-stats.js').FieldStats|null} */
+        this._lastFieldSample = null;
+        /** @type {{resonance: number, humanEnergy: number, aiEnergy: number, avatarAEnergy: number, partnerEnergy: number, globalCoupling: number, regions: Record<string, number>}} */
         this.resonanceStats = {        // Computed each update
             resonance: 0.0,
             humanEnergy: 0.0,
@@ -156,13 +169,30 @@ export class SynaptiXEngine {
      * @returns {number}
      */
     get voxelDim() {
-        const dim = this.renderer?.voxelDim;
-        const resolved = normalizeVoxelDim(dim);
-        // Keep the projector in step; it is constructed before the first read.
-        if (this.projector && this.projector.voxelDim !== resolved) {
-            this.projector.voxelDim = resolved;
-        }
-        return resolved;
+        return normalizeVoxelDim(this.renderer?.voxelDim);
+    }
+
+    /** The renderer's region atlas, which phantoms and projections are placed by. */
+    get regionAtlas() {
+        return this.renderer?.getRegionAtlas?.() ?? defaultRegionAtlas(this.voxelDim);
+    }
+
+    /** @param {any} activation @param {number} layerIndex @param {number} totalLayers */
+    _project(activation, layerIndex, totalLayers) {
+        this.projector.voxelDim = this.voxelDim;
+        this.projector.regionAtlas = this.regionAtlas;
+        return this.projector.project(activation, layerIndex, totalLayers);
+    }
+
+    /**
+     * Which voxels a phantom may light up: the atlas's own, as the statistics count them.
+     * @param {string} region
+     * @returns {(index: number) => boolean}
+     */
+    _inRegion(region) {
+        const { labels, regions } = this.regionAtlas;
+        const inside = regions.map((row) => ZONE_REGIONS[row.zone] === region);
+        return (index) => inside[labels[index]];
     }
 
     setPartnerTensorData(data, sourceType = this.partnerSourceType || 'external') {
@@ -226,7 +256,7 @@ export class SynaptiXEngine {
 
     // [SynaptiX] Project an external activation tensor into the voxelDim³ volume
     projectActivation(activation, layerIndex = 0, totalLayers = 1) {
-        const projected = this.projector.project(activation, layerIndex, totalLayers);
+        const projected = this._project(activation, layerIndex, totalLayers);
         this.layerCount = Math.max(1, totalLayers);
         this.lastSourceInfo = `Projected external activation (${layerIndex + 1}/${this.layerCount})`;
         this.setPartnerTensorData(projected, 'ai-projection');
@@ -294,12 +324,7 @@ export class SynaptiXEngine {
         }
 
         if ((this.renderer?.params?.style || 0) >= 4.0) {
-            const stats = this.couplingModel.update(
-                timestamp,
-                this.renderer?._lastHumanTensor,
-                this.renderer?._lastAITensor
-            );
-            this._syncResonanceStats(stats);
+            const stats = this._observeField();
             this._updateEffects(timestamp);
             this.renderer?.setSynaptiXCoupling?.({
                 ...stats,
@@ -393,67 +418,22 @@ export class SynaptiXEngine {
 
     // ── Resonance Stats ──
 
-    computeResonanceStats(humanTensor) {
-        const VOXEL_DIM = this.voxelDim; // [Field Resolution] was a module const 32
-        const VOXEL_COUNT = voxelCountFor(VOXEL_DIM);
-        if ((this.renderer?.params?.style || 0) < 4.0) return this.resonanceStats;
-        if (humanTensor && this.renderer?._lastAITensor) {
-            const stats = this.couplingModel.update(performance.now(), humanTensor, this.renderer._lastAITensor);
-            return this._syncResonanceStats(stats);
-        }
-        // humanTensor: Float32Array of VOXEL_COUNT (optional, samples from renderer if omitted)
-        if (!humanTensor && this.renderer?._lastHumanTensor?.length === VOXEL_COUNT) {
-            humanTensor = this.renderer._lastHumanTensor;
-        }
-
-        if (!humanTensor && this.renderer && this.renderer.tensorBuffer) {
-            // Can't read GPU buffer synchronously; use proxy values from params
-            const blended = this.renderer.params.aiInfluence || 0;
-            this.resonanceStats = {
-                resonance: blended * (1.0 - (this.renderer.params.resonanceThreshold || 0.2)) * 100,
-                humanEnergy: (1.0 - blended) * 100,
-                aiEnergy: blended * 100
-            };
-            return this.resonanceStats;
-        }
-
-        if (!humanTensor || humanTensor.length !== VOXEL_COUNT) {
-            return this.resonanceStats;
-        }
-
-        // Read AI tensor back from renderer (if available) or use last known
-        // Note: GPU→CPU readback is async; this is a best-effort approximation
-        let aiTensor = null;
-        try {
-            // Attempt to read from the renderer's internal state if it caches CPU-side
-            if (this.renderer._lastAITensor && this.renderer._lastAITensor.length === VOXEL_COUNT) {
-                aiTensor = this.renderer._lastAITensor;
-            }
-        } catch (e) { /* no cached tensor */ }
-
-        if (!aiTensor) {
-            this.resonanceStats = { resonance: 0, humanEnergy: 0, aiEnergy: 0 };
-            return this.resonanceStats;
-        }
-
-        let sumHuman = 0, sumAI = 0, sumResonance = 0, count = 0;
-        for (let i = 0; i < VOXEL_COUNT; i++) {
-            const h = humanTensor[i];
-            const a = aiTensor[i];
-            sumHuman += h;
-            sumAI += a;
-            const diff = Math.abs(h - a);
-            const thresh = this.renderer.params.resonanceThreshold || 0.2;
-            const resonance = Math.max(0, 1.0 - diff / Math.max(thresh, 0.001));
-            sumResonance += resonance;
-            count++;
-        }
-        this.resonanceStats = {
-            resonance: count > 0 ? (sumResonance / count) * 100 : 0,
-            humanEnergy: count > 0 ? (sumHuman / count) * 100 : 0,
-            aiEnergy: count > 0 ? (sumAI / count) * 100 : 0
-        };
+    /** The human/AI readouts, from the renderer's newest field statistics. */
+    computeResonanceStats() {
+        if ((this.renderer?.params?.style || 0) >= 4.0) this._observeField();
         return this.resonanceStats;
+    }
+
+    /** Feed the newest field sample to the coupling model. Several callers a frame are fine. */
+    _observeField() {
+        const sample = this.renderer?.getFieldStats?.();
+        if (sample && sample !== this._lastFieldSample) {
+            this._lastFieldSample = sample;
+            /** @param {'human'|'ai'} field */
+            const means = (field) => Object.fromEntries(SYNAPTIX_REGIONS.map((name) => [name, sample.regions[name][field].mean]));
+            this._syncResonanceStats(this.couplingModel.update(sample.time, means('human'), means('ai')));
+        }
+        return this.couplingModel.stats;
     }
 
     _syncResonanceStats(stats) {
@@ -570,8 +550,12 @@ export class SynaptiXEngine {
         this.loadFrameSequence(partnerFrames);
         this.avatarFrameSequence = avatarFrames;
         this.couplingModel.reset();
+        // As if the frames had just played, so the live samples continue the window.
+        const now = this.renderer?.simClock?.time ?? 0;
+        const atlas = this.regionAtlas;
         for (let i = 0; i < partnerFrames.length; i++) {
-            this.couplingModel.update(i * (1000 / this.couplingModel.sampleRate), avatarFrames[i], partnerFrames[i]);
+            const time = now - (partnerFrames.length - i) / this.couplingModel.sampleRate;
+            this.couplingModel.update(time, regionMeans(avatarFrames[i], atlas), regionMeans(partnerFrames[i], atlas));
         }
         this._syncResonanceStats(this.couplingModel.stats);
         this.scrubToFrame(0);
@@ -598,7 +582,7 @@ export class SynaptiXEngine {
             return { frames };
         }
 
-        const projected = this.projector.project(floatArray, 0, 1);
+        const projected = this._project(floatArray, 0, 1);
         console.warn(`[SynaptiX] Projected non-${this.voxelDim}^3 tensor payload of size ${floatArray.length} into ${this.voxelDim}^3 brain volume`);
         return {
             tensor: projected,
@@ -612,6 +596,7 @@ export class SynaptiXEngine {
 
     _fillAttentionFrontal(data) {
         const VOXEL_DIM = this.voxelDim; // [Field Resolution] was a module const 32
+        const inside = this._inRegion('frontal');
         let idx = 0;
         for (let z = 0; z < VOXEL_DIM; z++) {
             for (let y = 0; y < VOXEL_DIM; y++) {
@@ -620,7 +605,7 @@ export class SynaptiXEngine {
                     const wy = (y / VOXEL_DIM) * 2.0 - 1.0;
                     const wz = (z / VOXEL_DIM) * 2.0 - 1.0;
                     let val = 0.0;
-                    if (wz > 0.3) {
+                    if (inside(idx)) {
                         const d = Math.sqrt(wx*wx + wy*wy + (wz-0.8)*(wz-0.8));
                         val = Math.exp(-d * d * 4.0) * (0.7 + 0.3 * Math.sin(x * 3.7 + y * 2.3));
                     }
@@ -632,6 +617,7 @@ export class SynaptiXEngine {
 
     _fillAttentionOccipital(data) {
         const VOXEL_DIM = this.voxelDim; // [Field Resolution] was a module const 32
+        const inside = this._inRegion('occipital');
         let idx = 0;
         for (let z = 0; z < VOXEL_DIM; z++) {
             for (let y = 0; y < VOXEL_DIM; y++) {
@@ -640,7 +626,7 @@ export class SynaptiXEngine {
                     const wy = (y / VOXEL_DIM) * 2.0 - 1.0;
                     const wz = (z / VOXEL_DIM) * 2.0 - 1.0;
                     let val = 0.0;
-                    if (wz < -0.3) {
+                    if (inside(idx)) {
                         const d = Math.sqrt(wx*wx + wy*wy + (wz+0.8)*(wz+0.8));
                         val = Math.exp(-d * d * 6.0) * (0.8 + 0.2 * Math.sin(x * 8.0 + z * 5.0));
                     }
@@ -652,6 +638,7 @@ export class SynaptiXEngine {
 
     _fillAttentionTemporal(data) {
         const VOXEL_DIM = this.voxelDim; // [Field Resolution] was a module const 32
+        const inside = this._inRegion('temporal');
         let idx = 0;
         for (let z = 0; z < VOXEL_DIM; z++) {
             for (let y = 0; y < VOXEL_DIM; y++) {
@@ -660,7 +647,7 @@ export class SynaptiXEngine {
                     const wy = (y / VOXEL_DIM) * 2.0 - 1.0;
                     const wz = (z / VOXEL_DIM) * 2.0 - 1.0;
                     let val = 0.0;
-                    if (Math.abs(wx) > 0.4) {
+                    if (inside(idx)) {
                         const d = Math.sqrt((Math.abs(wx)-0.7)*(Math.abs(wx)-0.7) + wy*wy*0.5 + wz*wz*0.3);
                         val = Math.exp(-d * d * 3.0) * (0.6 + 0.4 * Math.sin(y * 2.0 + z * 4.0));
                     }
@@ -709,6 +696,7 @@ export class SynaptiXEngine {
     _fillAlignedPrefrontal(data) {
         const VOXEL_DIM = this.voxelDim; // [Field Resolution] was a module const 32
         // Human and AI agree: strong, clean frontal lobe activation
+        const inside = this._inRegion('frontal');
         let idx = 0;
         for (let z = 0; z < VOXEL_DIM; z++) {
             for (let y = 0; y < VOXEL_DIM; y++) {
@@ -717,7 +705,7 @@ export class SynaptiXEngine {
                     const wy = (y / VOXEL_DIM) * 2.0 - 1.0;
                     const wz = (z / VOXEL_DIM) * 2.0 - 1.0;
                     let val = 0.0;
-                    if (wz > 0.2) {
+                    if (inside(idx)) {
                         const d = Math.sqrt(wx*wx + (wy-0.2)*(wy-0.2) + (wz-0.7)*(wz-0.7));
                         val = Math.exp(-d * d * 5.0) * 0.95;
                     }
@@ -749,6 +737,7 @@ export class SynaptiXEngine {
     _fillVisualMismatch(data) {
         const VOXEL_DIM = this.voxelDim; // [Field Resolution] was a module const 32
         // Occipital strong, but with phase-inverted interference pattern
+        const inside = this._inRegion('occipital');
         let idx = 0;
         for (let z = 0; z < VOXEL_DIM; z++) {
             for (let y = 0; y < VOXEL_DIM; y++) {
@@ -757,7 +746,7 @@ export class SynaptiXEngine {
                     const wy = (y / VOXEL_DIM) * 2.0 - 1.0;
                     const wz = (z / VOXEL_DIM) * 2.0 - 1.0;
                     let val = 0.0;
-                    if (wz < -0.2) {
+                    if (inside(idx)) {
                         const d = Math.sqrt(wx*wx + wy*wy + (wz+0.7)*(wz+0.7));
                         const envelope = Math.exp(-d * d * 4.0);
                         const interference = Math.sin(x * 6.0) * Math.cos(y * 6.0) * Math.sin(z * 6.0);

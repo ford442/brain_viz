@@ -131,9 +131,12 @@ export function applyResolutionMethods(Target) {
         // dim-independent (it lives on the fine lattice) and keeps stepping;
         // only its coarse boundary condition is now read at the new dim.
         this.createBrickBindGroups();
+        this.createFieldStatsBindGroup();
+        this.fieldStats.invalidate();
 
         this.device.queue.writeBuffer(this.tensorBuffer, 0, this._lastHumanTensor);
         this.device.queue.writeBuffer(this.aiTensorBuffer, 0, this._lastAITensor);
+        this._cpuFieldIsNewest = true;
 
         // The WASM engine allocates its grid in bte_create(dim), so it has to be
         // replaced rather than reconfigured (dispose() terminates the old

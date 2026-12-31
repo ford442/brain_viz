@@ -1,67 +1,12 @@
-// [Field Resolution] Region membership is a function of the grid, so the index
-// lists are built per dimension and memoised rather than baked once at 32³.
-import { inferVoxelDim, voxelCountFor } from './voxel-dim.js';
+// [SynaptiX] How the human and AI fields' regions move together over a short
+// window. Regions are the region atlas's (src/telemetry/field-stats.js), so a
+// coupling number is about the same voxels the field's physics calls by that name.
+import { FIELD_REGIONS } from './telemetry/field-stats.js';
 
-export const SYNAPTIX_REGIONS = ['frontal', 'occipital', 'parietal', 'temporal', 'deep'];
+export const SYNAPTIX_REGIONS = FIELD_REGIONS;
 
 function clamp01(value) {
     return Math.max(0, Math.min(1, value));
-}
-
-function buildRegionIndices(VOXEL_DIM) {
-    /** @type {Record<string, number[]>} */
-    const regions = Object.fromEntries(SYNAPTIX_REGIONS.map((name) => [name, []]));
-    for (let z = 0; z < VOXEL_DIM; z++) {
-        const wz = (z / (VOXEL_DIM - 1)) * 2 - 1;
-        for (let y = 0; y < VOXEL_DIM; y++) {
-            const wy = (y / (VOXEL_DIM - 1)) * 2 - 1;
-            for (let x = 0; x < VOXEL_DIM; x++) {
-                const wx = (x / (VOXEL_DIM - 1)) * 2 - 1;
-                const index = z * VOXEL_DIM * VOXEL_DIM + y * VOXEL_DIM + x;
-                if (wz > 0.3) regions.frontal.push(index);
-                else if (wz < -0.3) regions.occipital.push(index);
-                else if (wy > 0.3) regions.parietal.push(index);
-                else if (Math.abs(wx) > 0.4) regions.temporal.push(index);
-                else regions.deep.push(index);
-            }
-        }
-    }
-    return regions;
-}
-
-/** @type {Map<number, Record<string, number[]>>} */
-const REGION_INDEX_CACHE = new Map();
-
-/**
- * Region -> voxel index lists for a given grid, built once per dimension.
- * @param {number} voxelDim
- */
-function regionIndicesFor(voxelDim) {
-    let cached = REGION_INDEX_CACHE.get(voxelDim);
-    if (!cached) {
-        cached = buildRegionIndices(voxelDim);
-        REGION_INDEX_CACHE.set(voxelDim, cached);
-    }
-    return cached;
-}
-
-/**
- * @param {Float32Array} tensor
- * @param {number} [voxelDim] - Defaults to the grid implied by `tensor.length`.
- */
-export function getAnatomicalRegionMeans(tensor, voxelDim = inferVoxelDim(tensor)) {
-    if (!tensor || tensor.length !== voxelCountFor(voxelDim)) {
-        return Object.fromEntries(SYNAPTIX_REGIONS.map((name) => [name, 0]));
-    }
-    const regionIndices = regionIndicesFor(voxelDim);
-    const means = {};
-    for (const name of SYNAPTIX_REGIONS) {
-        const indices = regionIndices[name];
-        let sum = 0;
-        for (let i = 0; i < indices.length; i++) sum += tensor[indices[i]];
-        means[name] = indices.length ? sum / indices.length : 0;
-    }
-    return means;
 }
 
 function positivePearson(samples, region) {
@@ -120,7 +65,7 @@ export class SynaptiXCouplingModel {
         if (windowSeconds !== undefined) {
             this.windowSeconds = Math.max(0.5, Math.min(10, Number(windowSeconds) || 2));
         }
-        this.trim(this.lastSampleTime);
+        this.trim();
     }
 
     reset() {
@@ -129,20 +74,20 @@ export class SynaptiXCouplingModel {
         this.stats = this.emptyStats();
     }
 
-    update(timestamp, avatarA, partner) {
-        // [Field Resolution] Both fields must be the same supported grid; the
-        // dimension comes from their length rather than a hardcoded 32³.
-        const voxelDim = inferVoxelDim(avatarA, 0);
-        if (!avatarA || !partner || !voxelDim
-            || avatarA.length !== voxelCountFor(voxelDim) || partner.length !== voxelCountFor(voxelDim)) {
-            return this.stats;
+    /**
+     * Take in one field sample. The window gets at most `sampleRate` of them per
+     * simulated second; the energies are always the newest.
+     * @param {number} time Simulated seconds. Going back starts a new window.
+     * @param {Record<string, number>} avatarAMeans By SYNAPTIX_REGIONS name.
+     * @param {Record<string, number>} partnerMeans
+     */
+    update(time, avatarAMeans, partnerMeans) {
+        if (time < this.lastSampleTime) this.reset();
+        if (time - this.lastSampleTime >= 0.95 / this.sampleRate) {
+            this.lastSampleTime = time;
+            this.samples.push({ time, avatarA: avatarAMeans, partner: partnerMeans });
+            this.trim();
         }
-        if (timestamp - this.lastSampleTime < 1000 / this.sampleRate) return this.stats;
-        this.lastSampleTime = timestamp;
-        const avatarAMeans = getAnatomicalRegionMeans(avatarA, voxelDim);
-        const partnerMeans = getAnatomicalRegionMeans(partner, voxelDim);
-        this.samples.push({ timestamp, avatarA: avatarAMeans, partner: partnerMeans });
-        this.trim(timestamp);
 
         const regions = {};
         let couplingSum = 0;
@@ -163,7 +108,7 @@ export class SynaptiXCouplingModel {
         return this.stats;
     }
 
-    trim(timestamp) {
+    trim() {
         const maxSamples = Math.max(3, Math.ceil(this.windowSeconds * this.sampleRate));
         while (this.samples.length > maxSamples) this.samples.shift();
     }

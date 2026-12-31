@@ -58,6 +58,7 @@ npm run verify:region-atlas
 
 # Simulation clock (WebGPU SwiftShader + WebGL2): same field at any frame rate, two stimuli in one frame, hidden tab, canvas at DPR 2
 npm run verify:sim-clock
+npm run verify:field-stats
 
 # Standalone: both renderer backends implement src/renderer-contract.js
 npm run check:facade
@@ -125,7 +126,7 @@ The volumetric field exists as the WGSL compute shader, the CPU reference in `sr
 
 #### 3b. **Anatomy Is Data — the Region Atlas**
 
-Region physics is a region atlas, not lobe thresholds in code: a `voxelDim`³ label volume plus a ≤256-row table of `(decay, diffusion, flowBias, zone)` (`docs/tensor-physics.md` §3.1, `docs/anatomy.md`). All three steppers read the same atlas; `renderer.setRegionAtlas(atlas | null)` / `getRegionAtlas()` are on the shared facade.
+Region physics is a region atlas, not lobe thresholds in code: a `voxelDim`³ label volume plus a ≤256-row table of `(decay, diffusion, flowBias, zone)` (`docs/tensor-physics.md` §3.1, `docs/anatomy.md`). All three steppers read the same atlas; `renderer.setRegionAtlas(atlas | null)` / `getRegionAtlas()` are on the shared facade. To know what the field is doing, use `renderer.getFieldStats()` / `subscribeFieldStats()` (`docs/field-telemetry.md`), never the renderer's private `_lastHumanTensor`, and never a lobe cut-off of your own.
 
 - The lobe rules live only in `src/anatomy/procedural-atlas.js` (the default atlas). `tests/test_region_atlas.js` fails the build on a threshold copy anywhere in `src/`, `wasm/` or `scripts/`.
 - On the GPU the labels are an `r8uint` 3D texture and the table a 4 KiB uniform array (not storage buffers: compatibility-mode limits). The label texture is `voxelDim`-sized, so `setVoxelDim()` resamples it and rebuilds every bind group holding it.

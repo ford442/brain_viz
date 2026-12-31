@@ -94,8 +94,8 @@ function registerFieldTasks({ renderer, inputs, tensorPlayer, synaptixEngine, in
         }
     });
 
-    frameTasks.add('sonification', (timestamp) => {
-        if (features.sonification?.isActive) features.sonification.update(renderer, player, synaptixEngine, timestamp);
+    frameTasks.add('sonification', () => {
+        if (features.sonification?.isActive) features.sonification.update(renderer, player, synaptixEngine);
     });
 
     // Live Input Bus (src/live-input-bus.js): one shared tick for every source.
@@ -144,8 +144,7 @@ function registerControlTasks({ renderer, inputs, labels, synaptixEngine, modeSe
 
     frameTasks.add('sync-synaptix', () => {
         setText(sourceStatus, synaptixEngine.lastSourceInfo);
-        // Every frame: the stats feed the coupling model's time window.
-        const stats = synaptixEngine.computeResonanceStats(renderer._lastHumanTensor);
+        const stats = synaptixEngine.computeResonanceStats();
         for (const [key, bar, value] of meters) {
             setStyle(bar, 'width', `${stats[key]}%`);
             setText(value, `${stats[key].toFixed(1)}%`);

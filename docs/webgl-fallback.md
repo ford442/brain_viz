@@ -71,6 +71,8 @@ backend is active:
 - `calmState()` / `resetActivity()` / `updateAltitudeState()`
 - `start()` / `stop()` / `render()` / `initialize()` / `destroy()` (removes canvas listeners via one `AbortController`; WebGPU also frees GPU objects)
 - `setVoxelDim()` / `getVoxelDim()`
+- `getFieldStats()` / `subscribeFieldStats()` / `setRegionHighlight()` — region
+  statistics of the field and the 3D highlight (`docs/field-telemetry.md`)
 - `setRegionAtlas()` / `getRegionAtlas()` — the §3.1 region atlas (`docs/anatomy.md`)
 - `setClipmapOptions()` / `getClipmapState()` / `getFrameTimings()` — present on
   both so the HUD needs no capability check; on WebGL2 they report the fine
@@ -119,6 +121,7 @@ only one backend, and say why the other doesn't need it.
 | Simulated time (`simClock`, `docs/tensor-physics.md` §12) | 0–8 field steps per frame in one submit | Same clock; fewer steps per frame when a CPU step is slow (at 64³, simulated time then runs slower than real time). XR frames use the XR timestamp | One batch of steps per frame |
 | Render resolution (`setRenderQuality()`, `docs/performance.md`) | `devicePixelRatio` up to 2, governor on GPU time or the frame interval | Same, governor on the frame interval less CPU time; XR views use the headset's own framebuffer | — |
 | SynaptiX performance stats (`getSynaptiXPerformanceStats()`) | Frame-time based | Work-unit based (different stat shape — see `synaptixPerformance` on each class) | — |
+| Region statistics (`getFieldStats()`, `subscribeFieldStats()`; `docs/field-telemetry.md`) | Compute pass plus a readback ring of three; samples trail the field by a frame or two | Same API and numbers, computed on the CPU when a sample is due | The CPU path, on the engine's field |
 | Clipmap fine brick (`setClipmapOptions()`, `getClipmapState()`; `docs/field-resolution.md` §7) | **Yes.** A 64³ brick of a 256³ fine lattice, stepped on the GPU by the same §6 body as the coarse field, nested one-way, zoom- and budget-gated | **No.** Both methods exist; `setClipmapOptions()` returns `false` and `getClipmapState()` reports `supported: false`. Coarse `setVoxelDim()` is unchanged. A fine brick would be another 262k voxels of scalar JS per frame on top of the CPU coarse step | Never runs the brick. Hybrid mode steps the *coarse* field; the brick still steps on the GPU around it |
 | Recursive-zoom cortical patch (Phase C) | Yes — mesh + laminar somas, point impostors at the reduced tier | No | — |
 | GPU frame timing (`getFrameTimings()`) | `GPUTimer` per pass (coarse field, brick, scene, post) when the adapter has `timestamp-query`; budget governor + Activity HUD | No GPU timing: rAF interval and the CPU field-step time | — |

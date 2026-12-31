@@ -68,6 +68,7 @@ export function applyStateMethods(Klass) {
 
         resetActivity() {
             this._lastHumanTensor.fill(0);
+            this.fieldStats.invalidate();
             this.stimulusQueue.clear();
             this._lastAITensor.fill(0);
         },

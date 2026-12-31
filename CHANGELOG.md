@@ -21,12 +21,16 @@ The first tagged release of Neuro-Weaver. It replaces the December 2025 build th
   slow display (`docs/tensor-physics.md` §12), and stimuli injected together all act.
 - **Sharp on high-density screens** (up to 2×), with a Render Quality setting that gives up pixels first when
   frames are slow.
+- **Scope tab:** traces, spectrum and correlation of every region of the simulated field, with CSV export; pointing at a
+  region lights it up. Routines can branch on the same numbers (`live.field.frontal.mean > 0.05`; press `;`).
+- **One definition of a region.** SynaptiX, sonification and BCI projection read the region atlas, so some of their
+  numbers differ from earlier builds (`docs/anatomy.md`). SynaptiX's human energy no longer reads 0 on WebGPU.
 - **Clipmap zoom** (WebGPU): a 64³ fine brick in a 256³ lattice, and a cortical patch when zoomed further.
 - **Inputs and extras:** Muse and OpenBCI headsets, microphone, webcam, MIDI, heart rate, WebXR,
   neurofeedback training, sessions and personality records.
 - **WASM engine:** in the source tree (C++, SIMD, worker), **not shipped** in this release build.
   `npm run build:full` includes it (needs emsdk).
-- **Smaller first load:** the entry chunk is 359 kB; ONNX Runtime and the model are not requested until used.
+- **Smaller first load:** the entry chunk is 371 kB; ONNX Runtime and the model are not requested until used.
 - **Designed failures:** a lost GPU device or WebGL context, uncaught errors, bad files and refused
   permissions end in a recovery, a message or an error card (`docs/performance.md`).
 

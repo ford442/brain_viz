@@ -18,7 +18,7 @@ Coupling is visual-only. It never writes partner activity into avatar A or modif
 
 ## Coupling Model
 
-At 10 Hz, SynaptiX calculates mean activation for frontal, occipital, parietal, temporal, and deep masks. Each region's bridge strength is its positive Pearson correlation over the configured 0.5–10 second sample window, gated against near-zero activity. Negative correlation becomes divergence rather than resonance. The global coupling score is the mean of the five regional scores.
+Ten times per simulated second, SynaptiX takes the mean activation of the frontal, occipital, parietal, temporal and deep regions of the region atlas from the renderer's field statistics ([`field-telemetry.md`](field-telemetry.md)). Each region's bridge strength is its positive Pearson correlation over the configured 0.5–10 second sample window, gated against near-zero activity. Negative correlation becomes divergence rather than resonance. The global coupling score is the mean of the five regional scores.
 
 The renderer draws five curved bridges between matching anatomical anchors. Gold flow indicates coupling and empathy pulses; violet jitter indicates divergence. `partnerInfluence` controls the partner signal's visibility and bridge response, while the partner shell remains faintly visible at zero.
 

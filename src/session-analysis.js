@@ -1,5 +1,7 @@
 import { SESSION_CHUNK_TYPES, decodeAudioPayload, decodeNotePayload, decodeTensorPayload } from './session-format.js';
-import { getAnatomicalRegionMeans } from './synaptix-coupling.js';
+import { csvCell } from './csv.js';
+import { defaultRegionAtlas } from './anatomy/atlas-state.js';
+import { regionMeans } from './telemetry/field-stats.js';
 import { DEFAULT_VOXEL_DIM } from './voxel-dim.js';
 
 function pearsonCorrelation(xs, ys) {
@@ -45,7 +47,9 @@ export function analyzeSession(chunks, maxAlignmentMs = 50, voxelDim = DEFAULT_V
     const audio = chunks.filter((chunk) => chunk.type === SESSION_CHUNK_TYPES.audio);
     const notes = chunks.filter((chunk) => chunk.type === SESSION_CHUNK_TYPES.note);
     const visuals = chunks.filter((chunk) => chunk.type === SESSION_CHUNK_TYPES.visual);
-    const tensorValues = tensors.map((chunk) => ({ ...chunk, occipital: getAnatomicalRegionMeans(decodeTensorPayload(chunk.payload, voxelDim), voxelDim).occipital }));
+    // A session does not record its atlas; the default one's lobes are what it is read against.
+    const atlas = defaultRegionAtlas(voxelDim);
+    const tensorValues = tensors.map((chunk) => ({ ...chunk, occipital: regionMeans(decodeTensorPayload(chunk.payload, voxelDim), atlas).occipital }));
     const pairs = [];
     for (const sample of audio) {
         /** @type {{tensor: {timestamp: number, occipital: number}, error: number}|null} */
@@ -82,11 +86,6 @@ export function analyzeSession(chunks, maxAlignmentMs = 50, voxelDim = DEFAULT_V
         pearsonRms: pearsonCorrelation(rms, occipital),
         pearsonEnergy: pearsonCorrelation(energy, occipital),
     };
-}
-
-function csvCell(value) {
-    const text = String(value ?? '');
-    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
 export function sessionAnalysisToCsv(analysis) {

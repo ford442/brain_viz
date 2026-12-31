@@ -20,7 +20,7 @@ import { writeTensorParams } from '../wasm-engine.js';
 import { COMPUTE_UNIFORM_SLOT_BYTES } from './constants.js';
 
 /** Bind groups that name the coarse field's buffers; `_fieldAlternates` holds the swapped twin of each. */
-const FIELD_BIND_GROUPS = ['bindGroup', 'avatarABindGroup', 'computeBindGroup', 'brickBindGroup'];
+const FIELD_BIND_GROUPS = ['bindGroup', 'avatarABindGroup', 'computeBindGroup', 'brickBindGroup', 'fieldStatsBindGroup'];
 
 export function applyFieldPassMethods(Target) {
     /**
@@ -107,6 +107,7 @@ export function applyFieldPassMethods(Target) {
                 pass.setBindGroup(0, this.computeBindGroup, [i * COMPUTE_UNIFORM_SLOT_BYTES]);
                 pass.dispatchWorkgroups(Math.ceil(this.voxelBufferSize / 64));
                 this.swapFieldBuffers();
+                this._cpuFieldIsNewest = false;
             }
             // The brick step reads the coarse field this step wrote (or the
             // upload above), and must run before the next one replaces it.
@@ -132,6 +133,7 @@ export function applyFieldPassMethods(Target) {
         const field = this.wasmEngine.getTensorData();
         if (!field) return;
         this._lastHumanTensor.set(field);
+        this._cpuFieldIsNewest = true;
         // The renderer's own copy: on an isolated page `field` is a view of the
         // engine's SharedArrayBuffer, valid only now.
         this.device.queue.writeBuffer(this.tensorBuffer, 0, this._lastHumanTensor);

@@ -298,6 +298,11 @@ jobs:
       - name: Simulation clock in the app (WebGPU + WebGL2)
         continue-on-error: true
         run: npm run verify:sim-clock
+      # Region statistics (docs/field-telemetry.md): the GPU pass against the CPU
+      # twin at every resolution, the readback ring, the highlight, the Scope tab.
+      - name: Field statistics in the app (WebGPU + WebGL2)
+        continue-on-error: true
+        run: npm run verify:field-stats
       - uses: actions/upload-artifact@v5
         if: always()
         with:
