@@ -6,6 +6,7 @@ import { AudioReactor } from './audio-reactor.js';
 import { MINI_ROUTINES } from './mini-routines.js';
 import { DOPAMINE_PATHWAY_DEMO } from './pathways.js';
 import { FIT_ZOOM } from './camera-framing.js';
+import { HEMISPHERE_X } from './anatomy/space.js';
 import { setupGpuRecovery } from './main-gpu-recovery.js';
 import { createFrameStepper } from './frame-stepper.js';
 import { showToast } from './ui/toast.js';
@@ -27,6 +28,9 @@ export function setupRoutineEngine(renderer, keymap) {
         'deep': [0, 0, 0]
     };
 
+    // Orbiting by −π/2 puts the camera at +x, which is the subject's left.
+    const sideView = { left: -Math.PI / 2 * HEMISPHERE_X.left, right: -Math.PI / 2 * HEMISPHERE_X.right };
+
     // Define a map of camera coordinates to easily jump to specific views
     const cameraCoordinatesMap = {
         'overview': { rotation: { x: 0.5, y: -0.5 }, zoom: 4.0 },
@@ -34,19 +38,19 @@ export function setupRoutineEngine(renderer, keymap) {
         'scan': { rotation: { x: 0.8, y: 0.2 }, zoom: 3.0 },
         'cortex-top': { rotation: { x: 1.5, y: 0 }, zoom: 3.0 },
         'brainstem': { rotation: { x: -0.5, y: 3.14 }, zoom: 2.5 },
-        'left-hemisphere': { rotation: { x: 0, y: 1.57 }, zoom: 3.5 },
-        'right-hemisphere': { rotation: { x: 0, y: -1.57 }, zoom: 3.5 },
+        'left-hemisphere': { rotation: { x: 0, y: sideView.left }, zoom: 3.5 },
+        'right-hemisphere': { rotation: { x: 0, y: sideView.right }, zoom: 3.5 },
         'frontal-lobe': { rotation: { x: 0.2, y: 0 }, zoom: 2.5 },
         'occipital-lobe': { rotation: { x: 0.2, y: 3.14 }, zoom: 2.5 },
         'parietal-lobe': { rotation: { x: 1.0, y: 0 }, zoom: 2.5 },
-        'temporal-lobe-left': { rotation: { x: 0.2, y: 1.57 }, zoom: 2.5 },
-        'temporal-lobe-right': { rotation: { x: 0.2, y: -1.57 }, zoom: 2.5 },
+        'temporal-lobe-left': { rotation: { x: 0.2, y: sideView.left }, zoom: 2.5 },
+        'temporal-lobe-right': { rotation: { x: 0.2, y: sideView.right }, zoom: 2.5 },
         'cerebellum': { rotation: { x: -0.8, y: 3.14 }, zoom: 2.5 },
         'amygdala': { rotation: { x: 0.0, y: 1.57 }, zoom: 1.2 },
         'hippocampus': { rotation: { x: 0.2, y: -1.57 }, zoom: 1.4 },
         'frontal': { rotation: { x: 0.1, y: 0 }, zoom: 3.0 },     // Face on
         'occipital': { rotation: { x: 0.2, y: Math.PI }, zoom: 3.0 }, // Back
-        'temporal': { rotation: { x: 0, y: -Math.PI / 2 }, zoom: 3.5 }, // Right Side
+        'temporal': { rotation: { x: 0, y: sideView.left }, zoom: 3.5 }, // Left side, where the 'temporal' stimulus is
         'parietal': { rotation: { x: 1.0, y: 0 }, zoom: 3.5 },    // Top-ish
         'deep': { rotation: { x: 0.3, y: 0.3 }, zoom: 2.5 },      // Close up angle
         'global': { rotation: { x: 0.3, y: 0 }, zoom: FIT_ZOOM },      // Standard view

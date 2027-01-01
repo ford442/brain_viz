@@ -113,6 +113,9 @@ export function supportedVoxelDimsFor(limits) {
  * @property {number} maxVoxelDim - Largest of `supportedVoxelDims` (0 before init).
  * @property {boolean} clipmapSupported - The fine brick + cortical patch can run (WebGPU, and the limits hold it).
  * @property {string} clipmapReason - Why not, when `clipmapSupported` is false.
+ * @property {boolean} corticalPatchSupported - The recursive-zoom cortical patch can be shown: the clipmap runs, and no loaded cortex replaces the surface it extends.
+ * @property {string} corticalPatchReason - Why not, when `corticalPatchSupported` is false.
+ * @property {number} maxCortexTriangles - The densest loaded cortex this backend draws at full frame rate; the importer simplifies to it (docs/anatomy.md).
  * @property {boolean} timestampQuery - Per-pass GPU timing (`getFrameTimings()` GPU spans) is available.
  * @property {boolean} hdrOutput - The canvas can be configured for extended-range (HDR) output: the API supports `toneMapping` and the display matched `(dynamic-range: high)` at init.
  * @property {boolean} asyncPipelines - Pipelines compile off the main thread (`create*PipelineAsync`).
@@ -153,6 +156,9 @@ export function createCapabilities(fields) {
         maxVoxelDim: 0,
         clipmapSupported: false,
         clipmapReason: 'renderer not initialised',
+        corticalPatchSupported: false,
+        corticalPatchReason: 'renderer not initialised',
+        maxCortexTriangles: 0,
         timestampQuery: false,
         hdrOutput: false,
         asyncPipelines: false,
@@ -177,6 +183,25 @@ export function pendingCapabilities(backend) {
     return createCapabilities({ backend });
 }
 
+/** The WebGL2 fallback recolours every vertex on the CPU, every frame. */
+const MAX_CORTEX_TRIANGLES = Object.freeze({ webgpu: 300_000, webgl: 40_000 });
+
+/** Why a loaded cortex turns the cortical patch off. */
+const PATCH_NEEDS_PROCEDURAL_SURFACE = 'The cortical patch adds detail to the procedural surface; a loaded cortex is drawn as it is.';
+
+/**
+ * The same device with a cortex loaded: the cortical patch is generated from the
+ * procedural surface's function, so it has nothing to extend.
+ * @param {Readonly<RendererCapabilities>} caps
+ */
+export function capabilitiesWithCortex(caps) {
+    return createCapabilities({
+        ...caps,
+        corticalPatchSupported: false,
+        corticalPatchReason: caps.corticalPatchSupported ? PATCH_NEEDS_PROCEDURAL_SURFACE : caps.corticalPatchReason,
+    });
+}
+
 /**
  * WebGPU capabilities from the device's granted limits.
  * @param {{
@@ -191,6 +216,7 @@ export function pendingCapabilities(backend) {
 export function webgpuCapabilities({ limits, shortfalls = [], features = [], adapter = null, hdrOutput = false }) {
     const supportedVoxelDims = supportedVoxelDimsFor(limits);
     const clipmapUnmet = unmetLimits(limits, clipmapLimitRequirements());
+    const clipmapReason = clipmapUnmet.length ? `device limits: ${describeShortfalls(clipmapUnmet)}` : '';
     const featureList = [...features].sort();
     /** @type {string[]} */
     const notes = [];
@@ -206,7 +232,10 @@ export function webgpuCapabilities({ limits, shortfalls = [], features = [], ada
         tier: shortfalls.length ? 'reduced' : 'full',
         supportedVoxelDims,
         clipmapSupported: clipmapUnmet.length === 0,
-        clipmapReason: clipmapUnmet.length ? `device limits: ${describeShortfalls(clipmapUnmet)}` : '',
+        clipmapReason,
+        corticalPatchSupported: clipmapUnmet.length === 0,
+        corticalPatchReason: clipmapReason,
+        maxCortexTriangles: MAX_CORTEX_TRIANGLES.webgpu,
         timestampQuery: featureList.includes('timestamp-query'),
         hdrOutput,
         asyncPipelines: true,
@@ -244,6 +273,9 @@ export function webglCapabilities({ limits = {}, extensions = [], adapter = null
         supportedVoxelDims: [...SUPPORTED_VOXEL_DIMS],
         clipmapSupported: false,
         clipmapReason: 'WebGPU only — the WebGL2 fallback has no fine brick',
+        corticalPatchSupported: false,
+        corticalPatchReason: 'WebGPU only — the WebGL2 fallback has no cortical patch',
+        maxCortexTriangles: MAX_CORTEX_TRIANGLES.webgl,
         timestampQuery: false,
         hdrOutput: false,
         asyncPipelines: false,
@@ -303,6 +335,7 @@ export function formatDiagnosticsReport(caps, extra = {}) {
     lines.push(`adapter: ${a ? [a.vendor, a.architecture, a.device, a.description].filter(Boolean).join(' / ') || '(not disclosed)' : '(unknown)'}`);
     lines.push(`field resolutions: ${caps.supportedVoxelDims.map((d) => `${d}³`).join(', ') || 'none'}`);
     lines.push(`clipmap: ${caps.clipmapSupported ? 'yes' : `no (${caps.clipmapReason})`}`);
+    lines.push(`cortical patch: ${caps.corticalPatchSupported ? 'yes' : `no (${caps.corticalPatchReason})`}`);
     lines.push(`timestamp-query: ${caps.timestampQuery ? 'yes' : 'no'}  hdr output: ${caps.hdrOutput ? 'yes' : 'no'}  async pipelines: ${caps.asyncPipelines ? 'yes' : 'no'}`);
     lines.push(`features: ${caps.features.join(', ') || 'none'}`);
     lines.push(`shortfalls: ${caps.shortfalls.length ? describeShortfalls([...caps.shortfalls]) : 'none'}`);

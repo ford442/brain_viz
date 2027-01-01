@@ -303,6 +303,12 @@ jobs:
       - name: Field statistics in the app (WebGPU + WebGL2)
         continue-on-error: true
         run: npm run verify:field-stats
+      # Loaded anatomy (docs/anatomy.md) through the Anatomy tab: a cortex in every
+      # style and after GPU loss, a parcellation at every resolution, a recording,
+      # and damaged files.
+      - name: Loaded anatomy in the app (WebGPU + WebGL2)
+        continue-on-error: true
+        run: npm run verify:anatomy
       - uses: actions/upload-artifact@v5
         if: always()
         with:

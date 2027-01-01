@@ -32,14 +32,14 @@ export const REGION_NAMES = Object.freeze([
 
 /**
  * Centre of an electrode region: its lobe's centroid in the atlas, on that side.
+ * A loaded atlas may lack a lobe; its electrodes then keep the built-in place.
  * @param {string} name A REGION_NAMES entry.
  * @param {Readonly<import('../anatomy/region-atlas.js').RegionAtlas>} atlas
  */
 function regionCenter(name, atlas) {
-    const shapes = regionShapes(atlas);
-    if (name === 'deep') return shapes.deep.both.center;
-    const side = name.endsWith('Left') ? 'left' : 'right';
-    return shapes[name.replace(/(Left|Right)$/, '')][side].center;
+    const side = name === 'deep' ? 'both' : name.endsWith('Left') ? 'left' : 'right';
+    const shape = regionShapes(atlas)[name.replace(/(Left|Right)$/, '')][side];
+    return shape.count ? shape.center : regionCenter(name, defaultRegionAtlas(DEFAULT_VOXEL_DIM));
 }
 
 export class TensorResampler {

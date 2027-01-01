@@ -8,8 +8,8 @@
 > **Scope — illustrative, not diagnostic.** Neuro-Weaver is a visualization
 > engine, not a medical device. Its regional physics comes from a *region
 > atlas* (`docs/anatomy.md`, `docs/tensor-physics.md` §3.1): by default four
-> stylised boxes, and in later phases possibly a published parcellation,
-> cortex mesh, tractography or recorded time series. Whatever the atlas, the
+> stylised boxes, or a parcellation, cortex mesh or recorded time series that
+> someone loads in the Anatomy tab. Whatever the atlas, the
 > field is a stylised model, and **atlas-driven visuals are illustrative, not
 > diagnostic**: a region's colour, activity or "vulnerability" in this app says
 > nothing about any real brain, and nothing here may be used to inform a
@@ -52,7 +52,7 @@ this.params.oxygenLevel = Math.max(0.3, 1.0 - (altFraction * 0.7));
 Since the region atlas (`docs/tensor-physics.md` §3.1) these tests are no
 longer in the shaders: they are written once, in the procedural atlas
 generator, baked into per-voxel labels, and every stepper reads the labels.
-A loaded atlas (a later phase, `docs/anatomy.md`) replaces them without
+A loaded atlas (`docs/anatomy.md`) replaces them without
 touching the physics.
 
 ```js

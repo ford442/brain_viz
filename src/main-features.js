@@ -2,7 +2,7 @@
 // [Neuro-Weaver] Features that are not needed for the first frame.
 //
 // Each entry is its own chunk, import()ed once the brain is on screen: the tabs'
-// logic (BCI, Session, XR, Training, Live, Scope, Exchange, Persona), the Neuro-Script
+// logic (BCI, Session, XR, Training, Live, Scope, Anatomy, Exchange, Persona), the Neuro-Script
 // gallery, sonification and the reactivity router. The tabs' markup ships with
 // the shell, so nothing jumps when the logic attaches a moment later.
 //
@@ -76,6 +76,11 @@ export const FEATURES = Object.freeze([
         id: 'scope', label: 'The Scope panel', tab: 'tab-scope',
         load: () => import('./ui-scope-panel.js'),
         setup: (m, c) => m.setupScopePanel(c),
+    },
+    {
+        id: 'anatomy', label: 'The Anatomy panel', tab: 'tab-anatomy',
+        load: () => import('./ui-anatomy-panel.js'),
+        setup: (m, c) => m.setupAnatomyPanel(c),
     },
     {
         id: 'liveInput', label: 'The Live Input panel', tab: 'tab-live', after: ['bci', 'training'],

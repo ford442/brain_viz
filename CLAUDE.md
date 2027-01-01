@@ -28,6 +28,7 @@ npm run verify:webgpu-styles   # WebGPU (SwiftShader) per-style screenshots vs v
 npm run verify:gpu-context     # WebGPU/WebGL context hardening: capabilities, reduced adapter, lazy pipelines, shader diagnostics, HDR, WebGL context loss
 npm run verify:region-atlas    # WebGPU (SwiftShader) + WebGL2: region atlas upload, setVoxelDim(48|64) resampling + bind-group rebuild, clipmap brick
 npm run verify:field-stats     # WebGPU (SwiftShader) + WebGL2: GPU region statistics vs the CPU twin, readback ring, highlight, Scope tab
+npm run verify:anatomy         # WebGPU (SwiftShader) + WebGL2: the Anatomy tab — cortex in every style and after GPU loss, parcellation at every resolution, recording, refused files
 npm run verify:sim-clock       # WebGPU (SwiftShader) + WebGL2: same field at any frame rate, two stimuli in one frame, hidden tab, canvas at DPR 2
 npm run check:facade           # Both renderer backends implement src/renderer-contract.js
 npm run dev                    # Start dev server (http://localhost:5173)
@@ -298,7 +299,7 @@ messages, and the WebGL2 context had no context-loss handling.
   hand-written byte count.
 - WebGPU pipelines are created with `create*PipelineAsync` in named groups
   (`PIPELINE_GROUP_BUILDERS` in `src/brain-renderer/pipelines.js`). Only `core`
-  is awaited by `initialize()`; `connectome`, `synaptix`, `clipmap` and `patch`
+  is awaited by `initialize()`; `connectome`, `synaptix`, `clipmap`, `patch` and `cortex`
   compile on first use via `ensurePipelineGroup()`, which returns `false` (draw
   nothing) until they are ready.
 - Every shader module goes through `createCheckedShaderModule()` and every
@@ -360,6 +361,14 @@ allows four storage buffers per stage and none in the vertex stage.
    compares them. Never await a readback in the render loop.
 5. Atlas-driven visuals are **illustrative, not diagnostic**
    (`docs/SCIENTIFIC_ACCURACY_REPORT.md`). Never present one as clinical.
+6. **Left and right come from `src/anatomy/space.js`**, the one transform from MNI
+   millimetres (RAS+) to engine space. The brain faces the viewer, so the subject's
+   left is x > 0: use `HEMISPHERE_X`, never a sign of your own.
+7. **Loaded anatomy** (the Anatomy tab) is untrusted input: parse it only in
+   `src/anatomy/import-worker.js`, check the header before inflating, never
+   interpolate labels, and send nothing anywhere. A cortex goes through
+   `renderer.setCortexMesh(mesh | null)` (facade, both backends). A derived file is
+   committed only with its licence and checksum in `public/anatomy/LICENSES.md`.
 
 ### 3g. Small First Load, Designed Failures
 **The Issue:** every tab's code, ONNX Runtime (25 MB) and the model loaded before
@@ -513,6 +522,6 @@ npm run dev
 - **docs/performance.md** — First-load and bundle budgets, caching policy, frame-time table, soak test, what happens on each kind of failure
 - **docs/nwroutine.md** — `.nwroutine` packages, the built-in gallery, the import sandbox and fork lineage
 - **docs/field-telemetry.md** — Region statistics of the field: API, GPU pass and CPU twin, tolerance, Scope tab, `field.*` signals
-- **docs/anatomy.md** — Anatomy as data: the region atlas (labels + table), the procedural default, and the phase plan for loaded atlases, meshes and tractography
+- **docs/anatomy.md** — Anatomy as data: the region atlas (labels + table), the MNI world space, loading a parcellation, cortex or recording, and the phase plan
 - **docs/personality.md** — Personality records (Weeks on Fire characters, Jokesters impersonations): schema, adapters, the Persona tab and the seed/sustain loader
 - **.github/copilot-instructions.md** — Comprehensive guide for AI agents

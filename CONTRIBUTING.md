@@ -23,7 +23,7 @@ This file is a map of "where to look" — the repo has grown a lot of documentat
 | WebGL2 fallback/debug renderer | [`docs/webgl-fallback.md`](docs/webgl-fallback.md) |
 | C++/WASM hybrid simulation engine | [`docs/wasm-engine.md`](docs/wasm-engine.md) |
 | Neural-field physics specification (normative) | [`docs/tensor-physics.md`](docs/tensor-physics.md) |
-| Anatomy as data: region atlas, procedural default, phase plan | [`docs/anatomy.md`](docs/anatomy.md) |
+| Anatomy as data: region atlas, MNI world space, loading a parcellation, cortex or recording | [`docs/anatomy.md`](docs/anatomy.md) |
 | Personality records: schema, weeks_on_fire / the_jokesters adapters, Persona tab | [`docs/personality.md`](docs/personality.md) |
 | Double Mirror `.nwsession` capture/replay format and privacy boundary | [`docs/session-format.md`](docs/session-format.md) |
 | Double Mirror implemented V1 and longer-term vision | [`docs/DOUBLE_MIRROR_VISION.md`](docs/DOUBLE_MIRROR_VISION.md) |
@@ -69,6 +69,7 @@ Run these before opening a PR; CI (`.github/workflows/ci.yml`) runs all of them.
 | `npm run verify:webgpu-styles` | WebGPU on SwiftShader: each style vs `verification/goldens/` with pixelmatch; `-- --update` rewrites goldens (reported in CI, not gating) |
 | `npm run verify:gpu-context` | WebGPU on SwiftShader + WebGL2: `renderer.capabilities`, a reduced-limits adapter (64³ disabled and refused), lazy pipeline groups, a broken WGSL edit naming itself, HDR output, WebGL context loss → restore |
 | `npm run verify:region-atlas` | WebGPU on SwiftShader + WebGL2: the region atlas in the running app — label texture contents read back, `setVoxelDim(48\|64)` resamples it and rebuilds the bind groups, the clipmap brick reads it (reported in CI, not gating) |
+| `npm run verify:anatomy` | WebGPU on SwiftShader + WebGL2, through the Anatomy tab: a cortex in every style and after GPU loss, a parcellation at every resolution, the region table, a recording, refused files (reported in CI, not gating) |
 | `python3 verification/verify_suite.py` | Playwright visual suite against the WebGL2 fallback |
 
 Rendering changes still need a manual look in a WebGPU browser (`npm run dev`) — nothing above can tell you a frame looks right. See `AGENTS.md` §7.

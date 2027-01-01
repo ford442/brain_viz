@@ -1,5 +1,7 @@
 // @ts-check
+import { drawnGeometry } from '../anatomy/surface.js';
 import { BrainGeometry } from '../brain-geometry.js';
+import { capabilitiesWithCortex } from '../renderer-capabilities.js';
 
 export function applyGeometryMethods(Target) {
     Target.prototype.buildGeometry = function() {
@@ -60,25 +62,55 @@ export function applyGeometryMethods(Target) {
         ].forEach((buffer) => buffer?.destroy?.());
     };
 
+    /**
+     * The buffers the scene pass draws from: all of `geometry`, or a loaded
+     * cortex and what of it lies inside.
+     * @param {any} geometry
+     */
+    Target.prototype.uploadGeometryBuffers = function(geometry) {
+        const drawn = drawnGeometry(this.cortexMesh, geometry);
+        this.vertexBuffer = this.createBuffer(drawn.getVertexData(), GPUBufferUsage.VERTEX);
+        this.normalBuffer = this.createBuffer(drawn.getNormalData(), GPUBufferUsage.VERTEX);
+        this.indexBuffer = this.createBuffer(drawn.getIndexData(), GPUBufferUsage.INDEX);
+        this.indexCount = drawn.getIndexCount();
+        this.fiberBuffer = this.createBuffer(drawn.getFiberData(), GPUBufferUsage.VERTEX);
+        this.fiberNormalBuffer = this.createBuffer(drawn.getFiberNormalData(), GPUBufferUsage.VERTEX);
+        this.fiberMetaBuffer = this.createBuffer(drawn.getFiberDataWithMetadata(), GPUBufferUsage.VERTEX);
+        this.fiberPathBuffer = this.createBuffer(drawn.getFiberPathData(), GPUBufferUsage.VERTEX);
+        this.pathwayMetaBuffer = this.createBuffer(drawn.getPathwayMetadata(), GPUBufferUsage.VERTEX);
+        this.pathwaySelections = geometry.getPathwaySelections();
+        this.fiberVertexCount = drawn.getFiberVertexCount();
+        this.initSomaResources(drawn);
+        this.initSparkResources(drawn);
+    };
+
+    /** @type {import('../renderer-contract.js').BrainRendererFacade['setCortexMesh']} */
+    Target.prototype.setCortexMesh = function(mesh) {
+        if (mesh === this.cortexMesh) return;
+        this.cortexMesh = mesh;
+        this.clipmap?.setCortex(mesh);
+        if (!this.device || this.isContextLost) return; // initialize() uploads it
+        this.applyCortexCapabilities();
+        this.rebuildGeometry();
+    };
+
+    /** @type {import('../renderer-contract.js').BrainRendererFacade['getCortexMesh']} */
+    Target.prototype.getCortexMesh = function() {
+        return this.cortexMesh;
+    };
+
+    /** `capabilities` for the surface in effect; the device's own are kept beside them. */
+    Target.prototype.applyCortexCapabilities = function() {
+        this.capabilities = this.cortexMesh ? capabilitiesWithCortex(this.deviceCapabilities) : this.deviceCapabilities;
+    };
+
     Target.prototype.rebuildGeometry = function() {
         if (!this.device) return;
         const startedAt = typeof performance !== 'undefined' ? performance.now() : 0;
         const geometry = this.buildGeometry();
         this.destroyGeometryBuffers();
 
-        this.vertexBuffer = this.createBuffer(geometry.getVertexData(), GPUBufferUsage.VERTEX);
-        this.normalBuffer = this.createBuffer(geometry.getNormalData(), GPUBufferUsage.VERTEX);
-        this.indexBuffer = this.createBuffer(geometry.getIndexData(), GPUBufferUsage.INDEX);
-        this.indexCount = geometry.getIndexCount();
-        this.fiberBuffer = this.createBuffer(geometry.getFiberData(), GPUBufferUsage.VERTEX);
-        this.fiberNormalBuffer = this.createBuffer(geometry.getFiberNormalData(), GPUBufferUsage.VERTEX);
-        this.fiberMetaBuffer = this.createBuffer(geometry.getFiberDataWithMetadata(), GPUBufferUsage.VERTEX);
-        this.fiberPathBuffer = this.createBuffer(geometry.getFiberPathData(), GPUBufferUsage.VERTEX);
-        this.pathwayMetaBuffer = this.createBuffer(geometry.getPathwayMetadata(), GPUBufferUsage.VERTEX);
-        this.pathwaySelections = geometry.getPathwaySelections();
-        this.fiberVertexCount = geometry.getFiberVertexCount();
-        this.initSomaResources(geometry);
-        this.initSparkResources(geometry);
+        this.uploadGeometryBuffers(geometry);
         this.uploadFiberDirections(geometry);
         this.adoptGeometry(geometry);
 

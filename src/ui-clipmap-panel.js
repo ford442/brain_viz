@@ -50,7 +50,7 @@ function describe(renderer) {
     }
     if (c.supported && c.patch) {
         const p = c.patch;
-        row('Patch', p.state === 'off' ? 'off'
+        row('Patch', p.state === 'off' ? (renderer.getCortexMesh() ? 'off — a loaded cortex is shown' : 'off')
             : p.state === 'building' ? 'generating…'
                 : `${p.state} · ${p.vertices} v · ${p.somas} somas`);
     }
@@ -91,6 +91,12 @@ export function setupClipmapPanel(renderer, frameTasks) {
     }
 
     const update = () => {
+        // Loading a cortex turns the patch off, and says why.
+        const { corticalPatchSupported, corticalPatchReason } = renderer.capabilities;
+        if (patch && supported && patch.disabled === corticalPatchSupported) {
+            patch.disabled = !corticalPatchSupported;
+            patch.title = corticalPatchReason;
+        }
         const { text, timings } = describe(renderer);
         setText(hud, text);
         if (fill) {

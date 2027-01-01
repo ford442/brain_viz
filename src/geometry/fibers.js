@@ -2,8 +2,8 @@ import { DEFAULT_VOXEL_DIM } from '../voxel-dim.js';
 export function applyFibersMethods(Target) {
     Target.prototype.generateOrganicConnectomeFibers = function() {
         // [V3.3] Bilateral connectome: midline-symmetric commissural bundles plus
-        // left-hemisphere lateral bundles whose right-hemisphere twin is mirror-generated.
-        // fiberSymmetry (0..1) blends each right fiber toward a mirror of its left partner;
+        // lateral bundles on the x < 0 side whose x > 0 twin is mirror-generated.
+        // fiberSymmetry (0..1) blends each x > 0 fiber toward a mirror of its partner;
         // bundleCoherence (0..1) tightens fibers within a bundle for a cleaner tractography look.
         const symmetry = this.saturate(this.options.fiberSymmetry ?? 0.85);
         const coherence = this.saturate(this.options.bundleCoherence ?? 0.6);
@@ -14,7 +14,7 @@ export function applyFibersMethods(Target) {
     { s:[-0.85, 0.2, -0.45], c:[ 0.0,  0.65, -0.6], e:[ 0.85, 0.2, -0.45], r:0.065, m:0.9, id:0, n:24, b:5 },
         ];
 
-        // Left-hemisphere lateral bundles; the right hemisphere is mirror-generated.
+        // Lateral bundles at x < 0 (the subject's right, src/anatomy/space.js); x > 0 is mirror-generated.
         const LATERAL = [
     { s:[-0.35, 0.85,  0.3], c:[-0.4,  0.05,  0.45], e:[-0.1, -0.85,  0.1], r:0.06, m:0.88, id:1, n:22, b:4 },
     { s:[-0.2,  0.05, -0.85], c:[-0.65, -0.3, -0.45], e:[-0.8, -0.05,  0.15], r:0.05, m:0.82, id:2, n:20, b:5 },

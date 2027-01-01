@@ -70,7 +70,8 @@ export function applyCoreMethods(Target) {
         this.gpuFeatures = gpu.features;
         this.isContextLost = false;
         // [Capabilities] Frozen; replaced (never mutated) on reinitialize().
-        this.capabilities = gpu.capabilities;
+        this.deviceCapabilities = gpu.capabilities;
+        this.applyCortexCapabilities();
         // SDR on every (re)init: HDR output is opt-in (setHdrOutput()).
         this.hdrOutput = false;
         this.sceneFormat = gpu.format;
@@ -82,24 +83,7 @@ export function applyCoreMethods(Target) {
         // Geometry
         const geometry = this.buildGeometry();
         
-        // 1. Solid Mesh Buffers
-        this.vertexBuffer = this.createBuffer(geometry.getVertexData(), GPUBufferUsage.VERTEX);
-        this.normalBuffer = this.createBuffer(geometry.getNormalData(), GPUBufferUsage.VERTEX);
-        this.indexBuffer = this.createBuffer(geometry.getIndexData(), GPUBufferUsage.INDEX);
-        this.indexCount = geometry.getIndexCount();
-        
-        // 2. Fiber Line Buffers
-        this.fiberBuffer = this.createBuffer(geometry.getFiberData(), GPUBufferUsage.VERTEX);
-        this.fiberNormalBuffer = this.createBuffer(geometry.getFiberNormalData(), GPUBufferUsage.VERTEX);
-        this.fiberMetaBuffer = this.createBuffer(geometry.getFiberDataWithMetadata(), GPUBufferUsage.VERTEX);
-        this.fiberPathBuffer = this.createBuffer(geometry.getFiberPathData(), GPUBufferUsage.VERTEX);
-        this.pathwayMetaBuffer = this.createBuffer(geometry.getPathwayMetadata(), GPUBufferUsage.VERTEX);
-        this.pathwaySelections = geometry.getPathwaySelections();
-        this.fiberVertexCount = geometry.getFiberVertexCount();
-        
-        // 3. Setup Resource Groups
-        this.initSomaResources(geometry);
-        this.initSparkResources(geometry);
+        this.uploadGeometryBuffers(geometry);
         this.initImmuneResources();
         this.initVolumetricResources();
         this.uploadFiberDirections(geometry);

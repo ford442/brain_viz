@@ -12,10 +12,11 @@ export const PATHWAYS = Object.freeze({
         schematic: true,
         landmarks: Object.freeze({
             vta: Object.freeze({ label: 'VTA', voxel: Object.freeze([16, 10, 14]) }),
-            nacLeft: Object.freeze({ label: 'Nucleus accumbens (left)', voxel: Object.freeze([12, 13, 19]) }),
-            nacRight: Object.freeze({ label: 'Nucleus accumbens (right)', voxel: Object.freeze([19, 13, 19]) }),
-            pfcLeft: Object.freeze({ label: 'Prefrontal cortex (left)', voxel: Object.freeze([11, 17, 26]) }),
-            pfcRight: Object.freeze({ label: 'Prefrontal cortex (right)', voxel: Object.freeze([20, 17, 26]) }),
+            // The subject's left is x > 0 (src/anatomy/space.js).
+            nacLeft: Object.freeze({ label: 'Nucleus accumbens (left)', voxel: Object.freeze([19, 13, 19]) }),
+            nacRight: Object.freeze({ label: 'Nucleus accumbens (right)', voxel: Object.freeze([12, 13, 19]) }),
+            pfcLeft: Object.freeze({ label: 'Prefrontal cortex (left)', voxel: Object.freeze([20, 17, 26]) }),
+            pfcRight: Object.freeze({ label: 'Prefrontal cortex (right)', voxel: Object.freeze([11, 17, 26]) }),
         }),
         edges: Object.freeze([
             Object.freeze({ id: 'vta-nac-left', numericId: 1, source: 'vta', target: 'nacLeft', branch: 'mesolimbic' }),

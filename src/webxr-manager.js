@@ -211,9 +211,19 @@ export class WebXRManager {
         const origin = [matrix[12], matrix[13], matrix[14]];
         const direction = [-matrix[8], -matrix[9], -matrix[10]];
         const model = this._getModelState();
-        const hit = raySphere(origin, direction, model.center, 1.55 * model.scale);
-        if (!hit) return false;
-        const local = this._worldToBrain(hit, model);
+        const cortex = this.renderer.getCortexMesh?.();
+        let local;
+        if (cortex) {
+            // The model may be scaled, so the direction is measured again in its space.
+            const from = this._worldToBrain(origin, model);
+            const ahead = this._worldToBrain(origin.map((c, i) => c + direction[i]), model).map((c, i) => c - from[i]);
+            const length = Math.hypot(ahead[0], ahead[1], ahead[2]) || 1;
+            local = cortex.hit(from, ahead.map((c) => c / length));
+        } else {
+            const hit = raySphere(origin, direction, model.center, 1.55 * model.scale);
+            local = hit && this._worldToBrain(hit, model);
+        }
+        if (!local) return false;
         this.renderer.injectStimulus(local[0], local[1], local[2], intensity);
         return true;
     }

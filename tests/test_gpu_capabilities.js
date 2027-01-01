@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 
 import { negotiateLimits, wantedLimits, deriveRequiredLimits, createGPUContext } from '../src/brain-renderer/gpu-context.js';
 import {
+    capabilitiesWithCortex,
     createCapabilities,
     formatDiagnosticsReport,
     pendingCapabilities,
@@ -218,6 +219,16 @@ await test('Capabilities are frozen, on both backends', async () => {
     assert.equal(gl.contextLossRecovery, true);
     assert.deepEqual(gl.supportedVoxelDims, [...SUPPORTED_VOXEL_DIMS], 'the CPU stepper runs every dim (at dim³ cost)');
 
+    // [Anatomy] A loaded cortex turns the cortical patch off, and nothing else; the
+    // reason stays the device's own where it never had one.
+    const cortex = capabilitiesWithCortex(caps);
+    assert.ok(caps.corticalPatchSupported && Object.isFrozen(cortex));
+    assert.deepEqual({ ...cortex, corticalPatchSupported: true, corticalPatchReason: '' }, { ...caps });
+    assert.match(cortex.corticalPatchReason, /loaded cortex/);
+    assert.match(formatDiagnosticsReport(cortex), /cortical patch: no \(.*loaded cortex/);
+    assert.match(capabilitiesWithCortex(gl).corticalPatchReason, /WebGPU only/);
+    assert.ok(caps.maxCortexTriangles > gl.maxCortexTriangles && gl.maxCortexTriangles > 0);
+
     const pending = pendingCapabilities('webgl');
     assert.equal(pending.initialized, false);
     assert.deepEqual(pending.supportedVoxelDims, []);
@@ -348,6 +359,27 @@ await test('Pipeline groups', async () => {
     assert.equal(await pending3, false);
     assert.equal(r3.patchPipeline, undefined, 'a pipeline for the old scene format is never assigned');
     await assert.rejects(r3.loadPipelineGroup('nope'), /Unknown pipeline group/);
+});
+
+await test('A loaded cortex lays down its depth before its colour; the procedural surface is one draw', async () => {
+    class StubRenderer {}
+    applyPipelineMethods(StubRenderer);
+    const r = /** @type {any} */ (new StubRenderer());
+    Object.assign(r, { device: {}, pipeline: 'mesh', indexCount: 9, cortexMesh: null });
+    r.buildCortexPipelines = async () => ({ cortexDepthPipeline: 'depth' });
+    r.resetPipelineGroups();
+    const drawn = () => {
+        const calls = [];
+        let pipeline = null;
+        r.drawSurface({ setVertexBuffer() {}, setIndexBuffer() {}, setPipeline(p) { pipeline = p; }, drawIndexed(n) { calls.push(`${pipeline}:${n}`); } });
+        return calls;
+    };
+    assert.deepEqual(drawn(), ['mesh:9']);
+    assert.deepEqual(r.getPipelineStatus().compiling, [], 'nothing is compiled for it either');
+    r.cortexMesh = {};
+    assert.deepEqual(drawn(), ['mesh:9'], 'it is visible while the depth pipeline compiles');
+    await r.loadPipelineGroup('cortex');
+    assert.deepEqual(drawn(), ['depth:9', 'mesh:9']);
 });
 
 // --- 6. WebGL2 lifecycle ------------------------------------------------------------

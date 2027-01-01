@@ -363,7 +363,7 @@ export function destroyGPUResources(renderer) {
     // references is what lets the old device be collected.
     for (const key of [
         'pipeline', 'fiberPipeline', 'somaPipeline', 'sparkPipeline', 'immunePipeline',
-        'pointCloudPipeline', 'postPipeline', 'computePipeline', 'synaptixBridgePipeline',
+        'pointCloudPipeline', 'postPipeline', 'computePipeline', 'synaptixBridgePipeline', 'cortexDepthPipeline',
         'bindGroup', 'avatarABindGroup', 'partnerBindGroup', 'computeBindGroup', 'postBindGroup',
         'synaptixBridgeBindGroup',
         // Layouts: dim-independent, but device-bound like everything else.

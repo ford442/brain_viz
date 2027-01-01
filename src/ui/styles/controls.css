@@ -437,6 +437,25 @@ hr { border: 0; border-top: 1px solid rgba(100, 150, 200, 0.1); margin: 12px 0; 
 .scope-key.ai { background: #e76624; }
 .scope-key.negative { background: #eb6263; }
 
+/* [Anatomy] Anatomy tab (src/ui-anatomy-panel.js) */
+#tab-anatomy .section-header.expanded + .section-content { max-height: 3000px; }
+.anatomy-drop { margin: 8px 0; padding: 12px 8px; border: 1px dashed #3a6a85; border-radius: 6px; background: #06111a; text-align: center; cursor: pointer; }
+.anatomy-drop:hover, .anatomy-drop:focus-within, .anatomy-over .anatomy-drop { border-color: var(--color-cyan); color: #fff; }
+.anatomy-drop input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.anatomy-progress { display: flex; align-items: center; gap: 8px; }
+.anatomy-progress[hidden] { display: none; }
+.anatomy-progress button, .anatomy-part button { width: auto; margin: 0; padding: 3px 8px; font-size: 10px; }
+.anatomy-progress progress { flex: 1; min-width: 0; accent-color: var(--color-cyan); }
+.anatomy-part { margin: 6px 0; padding: 6px 8px; border: 1px solid #24445a; border-radius: 5px; color: #9db0bd; font: 10px/1.5 var(--font-sans); overflow-wrap: anywhere; }
+.anatomy-part-head { display: flex; align-items: center; gap: 8px; color: #d5e6ee; font-size: 11px; }
+.anatomy-part-head span { flex: 1; min-width: 0; }
+.anatomy-part ul { margin: 4px 0 0; padding-left: 14px; }
+.anatomy-part .anatomy-warning { color: #e8b84e; }
+.anatomy-views { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.anatomy-view { margin: 0; color: #9db0bd; font: 10px var(--font-sans); text-align: center; }
+.anatomy-view canvas { display: block; box-sizing: border-box; width: 100%; height: auto; aspect-ratio: 1; background: #06111a; border: 1px solid #24445a; }
+.anatomy-sides { display: flex; justify-content: space-between; padding: 0 3px; color: #d5e6ee; font-weight: 600; }
+
 /* [Diagnostics] GPU diagnostics panel + compile status pill (src/ui-gpu-diagnostics.js) */
 .gpu-diagnostics-text { max-height: 260px; overflow: auto; }
 .gpu-shader-messages { margin-top: 6px; color: #ff8a7a; font: 10px/1.45 var(--font-mono); white-space: pre-wrap; }
